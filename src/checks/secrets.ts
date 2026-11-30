@@ -1,0 +1,226 @@
+import { createHash } from 'node:crypto';
+import { jwtPayload, isPlaceholder } from '../secret.js';
+import { KEY_PATTERNS } from '../config.js';
+import type { Ctx, Finding, KeyKind, Severity, SrcFile } from '../types.js';
+import { mk, isTestPath, isExampleFile } from '../finding.js';
+import { git, historyAdditions, isTopLevel } from '../git.js';
+import { MAX_SCANNED_LINE_LENGTH, GIT_PROBE_TIMEOUT_MS, HISTORY_RESOURCE_HASH_LENGTH, SHORT_SHA_LENGTH, PEM_BLOCK, CREDENTIAL_ASSIGN } from '../config.js';
+
+const SERVICE_ROLE_ENV_NAME = /\b((?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*SERVICE_?ROLE[A-Z0-9_]*)\b/;
+
+/** A variable in an env file whose public prefix makes the bundler inline it into client code. */
+const PUBLIC_ENV_LINE = /^\s*(?:export\s+)?((?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*)\s*[=:]/;
+
+const KEY_SEVERITY: Partial<Record<string, Severity>> = { stripe_live_secret: 'critical', supabase_sb_secret: 'critical', aws_access_key: 'critical', private_key: 'critical', supabase_service_role_jwt: 'critical' };
+
+const DEFAULT_KEY_SEVERITY: Severity = 'high';
+
+/** whsec_ is also used by other providers, so Stripe is named only when the file itself shows Stripe. */
+const PROVEN_STRIPE = /\bfrom\s+['"]stripe['"]|require\(\s*['"]stripe['"]|stripe\.webhooks|constructEvent|stripe-signature/i;
+
+const ENV_READ = /^[^'"`]*(?:process\.env|import\.meta\.env|os\.environ|os\.getenv|Deno\.env)\b/;
+
+const NAMED_WEBHOOK_SECRET = /\b([A-Za-z0-9_]*(?:webhook|signing)[_-]?secret[A-Za-z0-9_]*)\s*[:=]\s*(['"`])([A-Za-z0-9_\-+/=]{16,})\2/i;
+
+const DOC_FILE = /\.(md|mdx|txt|rst)$/i;
+
+const HISTORY_WEAK_DOC_FILE = /\.(md|mdx|txt)$/i;
+
+const NOT_A_CREDENTIAL_NAME = /(?:_|\b)(?:name|label|type|path|url|file|dir|header|prefix|field|column|id)$/i;
+
+const NOT_A_CREDENTIAL_VALUE_START = /^(https?:|\/|\.)/;
+
+const SERVICE_ROLE_JWT_TYPE = 'supabase_service_role_jwt';
+
+const FIX_ROTATE = 'Rotate this key now, move it to a server-only environment variable, and keep it out of the repository.';
+
+const FIX_MOVE_TO_ENV = 'Move the secret to an environment variable and rotate it.';
+
+const SECRETS_PYTHON_EXTENSION = '.py';
+
+export const id = 'secrets';
+
+/** True when idx sits inside an open '...', "..." or `...` string on this line. */
+function inString(line: string, idx: number): boolean {
+  for (const quote of ["'", '"', '`']) {
+    let count = 0;
+    for (let i = 0; i < idx; i++) if (line[i] === quote && line[i - 1] !== '\\') count++;
+    if (count % 2) return true;
+  }
+  return false;
+}
+
+export interface KeyHit { type: string; label: string; value: string; kind: KeyKind }
+
+export function matchLine(line: string): KeyHit[] {
+  const out: KeyHit[] = [];
+  for (const pattern of KEY_PATTERNS) {
+    pattern.re.lastIndex = 0;
+    for (const match of line.matchAll(pattern.re)) {
+      if (pattern.kind !== 'jwt') {
+        out.push({ type: pattern.type, label: pattern.label, value: match[0], kind: pattern.kind });
+        continue;
+      }
+      if (jwtPayload(match[0])?.['role'] !== 'service_role') continue;
+      out.push({ type: SERVICE_ROLE_JWT_TYPE, label: 'Supabase service-role key (JWT)', value: match[0], kind: 'live' });
+    }
+  }
+  return out;
+}
+
+/** What the scan has seen so far, shared across files. */
+interface ScanState { ctx: Ctx; treeValues: Set<string>; browserSeen: Set<string> }
+interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean }
+
+const severityOf = (type: string): Severity => KEY_SEVERITY[type] ?? DEFAULT_KEY_SEVERITY;
+
+function serviceRoleEnvFinding(state: ScanState, site: LineSite, envName: string): Finding[] {
+  if (state.browserSeen.has(site.file.rel)) return [];
+  state.browserSeen.add(site.file.rel);
+  return [mk(state.ctx, { check: 'secrets.service_role_browser', resource: envName, severity: 'critical', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+    title: `Env var ${envName} puts a service-role key in the browser bundle`, evidence: site.line, fix: 'Remove the NEXT_PUBLIC_/VITE_ prefix, rotate the key, and use it only in server code.' })];
+}
+
+function publicPrefixFinding(ctx: Ctx, site: LineSite, hit: KeyHit, variable: string): Finding {
+  const prefix = variable.split('_')[0];
+  return mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: severityOf(hit.type), confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+    title: `${hit.label} in ${variable}: the ${prefix}_ prefix ships this variable to every visitor's browser`, evidence: site.line,
+    fix: `Rotate this key now, because anyone who loaded the site can read it. Then remove the ${prefix}_ prefix and call the service from server code only.` });
+}
+
+function webhookFinding(ctx: Ctx, site: LineSite, hit: KeyHit, isTestKey: boolean): Finding {
+  const isStripe = PROVEN_STRIPE.test(site.file.text) && hit.type === 'webhook_signing_secret';
+  return mk(ctx, { check: 'secrets.webhook_secret', resource: hit.type, severity: isTestKey ? 'low' : 'high', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+    title: `Hardcoded ${isStripe ? 'Stripe webhook signing secret' : hit.label}${isTestKey ? ' (test value)' : ''}`, evidence: site.line, fix: FIX_MOVE_TO_ENV });
+}
+
+function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | null {
+  const { ctx } = state;
+  if (isPlaceholder(hit.value)) return null;
+  if (hit.type === SERVICE_ROLE_JWT_TYPE && ctx.browser.has(site.file.rel) && !site.isTestFile) {
+    if (state.browserSeen.has(site.file.rel)) return null;
+    state.browserSeen.add(site.file.rel);
+    return mk(ctx, { check: 'secrets.service_role_browser', resource: SERVICE_ROLE_JWT_TYPE, severity: 'critical', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+      title: 'Supabase service-role key in a file that reaches the browser', evidence: site.line, fix: FIX_ROTATE });
+  }
+  const isTestKey = hit.kind === 'test' || site.isTestFile;
+  const publicVariable = isTestKey ? null : PUBLIC_ENV_LINE.exec(site.line)?.[1];
+  if (publicVariable !== undefined && publicVariable !== null && hit.kind !== 'webhook') return publicPrefixFinding(ctx, site, hit, publicVariable);
+  if (hit.kind === 'webhook') return webhookFinding(ctx, site, hit, isTestKey);
+  return mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: isTestKey ? 'low' : severityOf(hit.type), confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+    title: `${hit.label} in source${isTestKey ? ' (test value)' : ''}`, evidence: site.line, fix: isTestKey ? 'Confirm this is a dummy value.' : FIX_ROTATE });
+}
+
+/** A credential name assigned a literal on a line where no known key format matched. */
+function credentialFindings(ctx: Ctx, site: LineSite): Finding[] {
+  const out: Finding[] = [];
+  CREDENTIAL_ASSIGN.lastIndex = 0;
+  for (const match of site.line.matchAll(CREDENTIAL_ASSIGN)) {
+    const name = match[1] ?? '';
+    const value = match[3] ?? '';
+    // The name must sit in code, not inside a quoted string (a URL-parsing line such as split('access_token=')),
+    // and the value must be a literal, never a read from the environment.
+    if (inString(site.line, match.index) || ENV_READ.test(site.line.slice(match.index))) continue;
+    if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value)) continue;
+    if (NOT_A_CREDENTIAL_NAME.test(name)) continue;
+    ctx.masker.register(value, 'credential');
+    out.push(mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
+      title: `Hardcoded value assigned to ${name}`, evidence: site.line, fix: 'Read it from an environment variable or secret store instead of source.' }));
+  }
+  return out;
+}
+
+function lineFindings(state: ScanState, site: LineSite, isDocFile: boolean): Finding[] {
+  const { ctx } = state;
+  const hits = matchLine(site.line);
+  for (const hit of hits) { ctx.masker.register(hit.value, hit.type); state.treeValues.add(hit.value); }
+  const envName = SERVICE_ROLE_ENV_NAME.exec(site.line)?.[1];
+  if (envName !== undefined && !site.file.rel.endsWith(SECRETS_PYTHON_EXTENSION)) return serviceRoleEnvFinding(state, site, envName);
+  const out = hits.flatMap((hit) => hitFinding(state, site, hit) ?? []);
+  if (!hits.length && !isDocFile && !site.isTestFile && envName === undefined) out.push(...credentialFindings(ctx, site));
+  return out;
+}
+
+/** Registers the body of every private key block, so no copy of it can leak. */
+function registerPrivateKeys(ctx: Ctx, file: SrcFile): void {
+  for (const match of file.text.matchAll(PEM_BLOCK)) {
+    const body = match[2] ?? '';
+    ctx.masker.register(body.replace(/\s+/g, ''), 'private key');
+    for (const line of body.split('\n')) ctx.masker.register(line.trim(), 'private key');
+  }
+}
+
+function namedWebhookFindings(ctx: Ctx, file: SrcFile): Finding[] {
+  const out: Finding[] = [];
+  file.lines.forEach((line, i) => {
+    const match = NAMED_WEBHOOK_SECRET.exec(line);
+    const value = match?.[3] ?? '';
+    if (!match || isPlaceholder(value) || matchLine(line).length) return;
+    const name = match[1] ?? '';
+    ctx.masker.register(value, 'webhook secret');
+    out.push(mk(ctx, { check: 'secrets.webhook_secret', resource: name, severity: 'high', confidence: 'likely', file: file.rel, line: i + 1, title: `Hardcoded signing secret in ${name}`, evidence: line, fix: FIX_MOVE_TO_ENV }));
+  });
+  return out;
+}
+
+function scanFile(state: ScanState, file: SrcFile): Finding[] {
+  const isTestFile = isTestPath(file.rel) || isExampleFile(file.rel);
+  const isDocFile = DOC_FILE.test(file.rel);
+  registerPrivateKeys(state.ctx, file);
+  const out: Finding[] = [];
+  file.lines.forEach((line, i) => {
+    if (line.length > MAX_SCANNED_LINE_LENGTH) return;
+    out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile }, isDocFile));
+  });
+  if (!isTestFile && !isDocFile) out.push(...namedWebhookFindings(state.ctx, file));
+  return out;
+}
+
+function historyFindings(ctx: Ctx, treeValues: ReadonlySet<string>, additions: { file: string; line: number; text: string; commit: string }[]): Finding[] {
+  const out: Finding[] = [];
+  const seen = new Set<string>();
+  for (const addition of additions) {
+    if (addition.text.length > MAX_SCANNED_LINE_LENGTH) continue;
+    const isWeak = isTestPath(addition.file) || isExampleFile(addition.file) || HISTORY_WEAK_DOC_FILE.test(addition.file);
+    for (const hit of matchLine(addition.text)) {
+      if (hit.kind === 'test' || isPlaceholder(hit.value) || treeValues.has(hit.value) || seen.has(hit.value)) continue;
+      seen.add(hit.value);
+      ctx.masker.register(hit.value, hit.type);
+      const valueHash = createHash('sha256').update(hit.value).digest('hex').slice(0, HISTORY_RESOURCE_HASH_LENGTH);
+      out.push(mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
+        title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), no longer in the tree${isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : ''}`, evidence: addition.text,
+        fix: 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' }));
+    }
+  }
+  return out;
+}
+
+function scanHistory(ctx: Ctx, treeValues: ReadonlySet<string>): Finding[] {
+  if (ctx.opts.history === false) {
+    ctx.tools['git'] = 'skipped: disabled';
+    ctx.notRun.push({ check: 'secrets.key_in_history', why: 'git history scan disabled (--no-history)' });
+    return [];
+  }
+  if (!isTopLevel(ctx.root)) {
+    const isInside = git(ctx.root, ['rev-parse', '--is-inside-work-tree'], { timeout: GIT_PROBE_TIMEOUT_MS }).stdout.trim() === 'true';
+    const why = isInside ? 'the scanned folder is a subdirectory of a git repository, so its history was not scanned (scan the repository root)' : 'the folder is not a git repository, so there is no history to scan';
+    ctx.tools['git'] = isInside ? 'skipped: not a repository root' : 'skipped: not a git repository';
+    ctx.notRun.push({ check: 'secrets.key_in_history', why });
+    return [];
+  }
+  const history = historyAdditions(ctx.root);
+  if (!history.ok) {
+    ctx.tools['git'] = `failed: ${history.error}`;
+    ctx.errors.push(`git history scan failed: ${history.error}`);
+    ctx.notRun.push({ check: 'secrets.key_in_history', why: `git history scan failed: ${history.error}` });
+    return [];
+  }
+  ctx.tools['git'] = 'ran';
+  return historyFindings(ctx, treeValues, history.adds);
+}
+
+export function run(ctx: Ctx): Finding[] {
+  const state: ScanState = { ctx, treeValues: new Set(), browserSeen: new Set() };
+  const out = ctx.files.flatMap((file) => scanFile(state, file));
+  return [...out, ...scanHistory(ctx, state.treeValues)];
+}

@@ -1,0 +1,9 @@
+# Stanch's own tests plant fake secrets on purpose, to prove the masking never leaks them.
+title = "stanch"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake secrets in tests and fixtures"
+paths = ['''^test/''']

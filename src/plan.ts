@@ -1,0 +1,179 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { isJs } from './context.js';
+import { sweepStanch } from './envelope.js';
+import { isTestPath } from './finding.js';
+import { readJsonFile } from './fsutil.js';
+import { isRecord, readPlannedPasses } from './parse.js';
+import type { Ctx, SrcFile, Claim, Finding, PassName, PassPlan, ScopePlan, ShardPlan, Severity } from './types.js';
+import { SHARD_MAX, AI_PASSES } from './config.js';
+
+/** Light mode runs these passes, one shard each. The rest are skipped by choice. */
+const LIGHT_PASSES: readonly PassName[] = ['access', 'money-data', 'general'];
+
+const SERVER_FN = /^(?:supabase\/functions\/|(?:src\/)?app\/actions?\b|(?:src\/)?(?:lib\/server|server)\/|(?:src\/)?middleware\.[a-z]+$)/;
+
+const USE_SERVER = /^\s*['"]use server['"]/;
+
+const DB_AUTH = /supabase|\.from\(|\.rpc\(|\.auth\.|getUser|getSession|signIn|signUp|signOut|fetch\(\s*['"`]\/api\//;
+
+const MONEY = /stripe|webhook|payment|checkout|refund|billing|invoice|subscription|\bcard\b|cookie|deleteUser|delete[_-]?account|storage\.from|upload/i;
+
+// Domain logic: where money, state, limits, imports and jobs live. UI-only files are left to the other passes.
+const LOGIC_DIR = /(^|\/)(?:lib|libs|services?|actions?|api|jobs?|workers?|cron|queues?|tasks?|domain|models?|server|functions|handlers?|controllers?|usecases?|utils?)\//i;
+
+const HOOK_DIR = /(^|\/)hooks?\//i;
+
+const DATA_LOGIC = /supabase|\.from\(|\.rpc\(|fetch\(|axios|useQuery|useMutation|insert\(|\.update\(|\.delete\(|\.upsert\(|localStorage|prisma|drizzle/;
+
+const FLOW = /signUp|signIn|signOut|resetPassword|updateUser|verifyOtp|checkout|deleteUser|delete[_-]?account|router\.(?:push|replace)|\bredirect\(/;
+
+/** Risk tiers for the access pass: a lower tier is read first. Tier 4 is everything else. */
+const TIER = { api: 0, server: 1, sql: 2, browserData: 3, other: 4 } as const;
+
+const PLAN_CLAIMS_PASS: PassName = 'claims';
+
+const PLAN_SEVERITY_RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+const isSql = (rel: string): boolean => rel.endsWith('.sql');
+const isPython = (rel: string): boolean => rel.endsWith('.py');
+const isPlannedCode = (rel: string): boolean => isJs(rel) || isSql(rel) || isPython(rel);
+
+/** Split a list into the fewest even, order-preserving shards of at most SHARD_MAX files. An empty list is one empty shard. */
+export function shard(files: string[], max = SHARD_MAX): ShardPlan[] {
+  const count = Math.max(1, Math.ceil(files.length / max));
+  const size = Math.max(1, Math.ceil(files.length / count));
+  return Array.from({ length: count }, (_, i) => ({ n: i + 1, files: files.slice(i * size, (i + 1) * size) }));
+}
+
+const plannedPass = (files: string[]): PassPlan => ({ files, shards: shard(files) });
+const skippedPass = (): PassPlan => ({ files: [], shards: [], skipped: true });
+
+/** Scope plan for the AI passes: explicit risk-ordered file lists and their shards. */
+export function buildScopePlan(ctx: Ctx, claims: Pick<Claim, 'claim_id' | 'file'>[], { light = false, findings = [] }: { light?: boolean; findings?: Finding[] } = {}): ScopePlan {
+  const api = new Set(ctx.routes.filter((r) => r.kind === 'api').map((r) => r.file));
+  const pages = new Set(ctx.routes.filter((r) => r.kind === 'page').map((r) => r.file));
+  const code = ctx.files.filter((f) => !isTestPath(f.rel) && isPlannedCode(f.rel));
+  const tier = (f: SrcFile): number => {
+    if (api.has(f.rel) || /^(?:src\/)?pages\/api\//.test(f.rel)) return TIER.api;
+    if (SERVER_FN.test(f.rel) || USE_SERVER.test(f.text)) return TIER.server;
+    if (isSql(f.rel)) return TIER.sql;
+    if (ctx.browser.has(f.rel) && DB_AUTH.test(f.text)) return TIER.browserData;
+    return TIER.other;
+  };
+  const order = (list: SrcFile[]): string[] => [...list].sort((a, b) => tier(a) - tier(b) || a.rel.localeCompare(b.rel)).map((f) => f.rel);
+  const notSql = code.filter((f) => !isSql(f.rel));
+  const access = order(code.filter((f) => tier(f) <= TIER.browserData && !isPython(f.rel)));
+  const money = order(notSql.filter((f) => MONEY.test(f.text)));
+  if (light) return lightPlan({ access, money, general: lightGeneral(ctx, code, tier, findings) });
+  const flows = order(notSql.filter((f) => pages.has(f.rel) || api.has(f.rel) || FLOW.test(f.text)));
+  const logic = order(notSql.filter((f) => api.has(f.rel) || tier(f) <= TIER.server || LOGIC_DIR.test(f.rel) || (HOOK_DIR.test(f.rel) && DATA_LOGIC.test(f.text))));
+  const inAnyPass = new Set([...access, ...money, ...flows, ...logic]);
+  const general = order(code.filter((f) => inAnyPass.has(f.rel)));
+  const claimFiles = [...new Set(claims.map((c) => c.file))].sort();
+  const claimShards = shard(claimFiles).map((s) => ({ ...s, claims: claims.filter((c) => s.files.includes(c.file)).map((c) => c.claim_id) }));
+  return {
+    mode: 'full',
+    shardMax: SHARD_MAX,
+    passes: { access: plannedPass(access), 'money-data': plannedPass(money), flows: plannedPass(flows), claims: { files: claimFiles, shards: claimShards }, logic: plannedPass(logic), general: plannedPass(general) },
+  };
+}
+
+/** Light general list: files the scan flagged (worst first), then routes, migrations and payment code, by risk tier then name. */
+function lightGeneral(ctx: Ctx, code: SrcFile[], tier: (f: SrcFile) => number, findings: Finding[]): string[] {
+  const severityByFile = new Map<string, number>();
+  for (const g of findings) if (g.devOnly !== true) severityByFile.set(g.file, Math.max(severityByFile.get(g.file) ?? 0, PLAN_SEVERITY_RANK[g.severity]));
+  const routes = new Set(ctx.routes.map((r) => r.file));
+  return code
+    .filter((f) => severityByFile.has(f.rel) || routes.has(f.rel) || isSql(f.rel) || MONEY.test(f.text))
+    .sort((a, b) => (severityByFile.get(b.rel) ?? 0) - (severityByFile.get(a.rel) ?? 0) || tier(a) - tier(b) || a.rel.localeCompare(b.rel))
+    .map((f) => f.rel);
+}
+
+/** Light plan: the top SHARD_MAX files of three passes, one shard each, and the rest declared skipped. */
+function lightPlan(lists: { access: string[]; money: string[]; general: string[] }): ScopePlan {
+  const onePass = (list: string[]): PassPlan => {
+    const files = list.slice(0, SHARD_MAX);
+    return { files, shards: [{ n: 1, files }] };
+  };
+  return {
+    mode: 'light',
+    shardMax: SHARD_MAX,
+    passes: { access: onePass(lists.access), 'money-data': onePass(lists.money), general: onePass(lists.general), flows: skippedPass(), claims: skippedPass(), logic: skippedPass() },
+  };
+}
+
+/** Planned shard files that do not exist yet: [{pass,n,file}]. A one-shard pass may use ai-<pass>.json or ai-<pass>-1.json. */
+export interface MissingShard { pass: string; n: number; file: string }
+export function missingShards(dir = '.'): MissingShard[] {
+  sweepStanch(dir);
+  const sd = path.join(dir, '.stanch');
+  let plan: ReturnType<typeof readPlannedPasses>;
+  try { plan = readPlannedPasses(readJsonFile(path.join(sd, 'map.json'))); } catch { plan = {}; }
+  const has = (f: string): boolean => fs.existsSync(path.join(sd, f));
+  const out: MissingShard[] = [];
+  for (const pass of AI_PASSES) {
+    const passPlan = plan[pass];
+    if (passPlan?.skipped) continue;
+    const shards: { n: number }[] = passPlan?.shards.length ? passPlan.shards : [{ n: 1 }];
+    if (shards.length === 1) { if (!has(`ai-${pass}.json`) && !has(`ai-${pass}-1.json`)) out.push({ pass, n: 1, file: `ai-${pass}.json` }); continue; }
+    for (const s of shards) if (!has(`ai-${pass}-${s.n}.json`)) out.push({ pass, n: s.n, file: `ai-${pass}-${s.n}.json` });
+  }
+  return out;
+}
+
+/** Every shard's file list, or null when a shard is not an object with one. */
+function shardFileLists(shards: unknown[]): unknown[][] | null {
+  const lists: unknown[][] = [];
+  for (const entry of shards) {
+    if (!isRecord(entry) || !Array.isArray(entry['files'])) return null;
+    lists.push(entry['files']);
+  }
+  return lists;
+}
+
+/** Why one pass of the plan cannot be trusted, as a list of reasons. */
+function passProblems(name: PassName, pass: Record<string, unknown>): string[] {
+  const { files, shards } = pass;
+  if (!Array.isArray(files)) return [`pass ${name} has no file list`];
+  if (!Array.isArray(shards) || shards.length === 0) return [`pass ${name} has no shards`];
+  const lists = shardFileLists(shards);
+  if (lists === null) return [`pass ${name} has a shard without a file list`];
+  const problems: string[] = [];
+  if (files.length > 0 && lists.some((list) => list.length === 0)) problems.push(`pass ${name} has an empty shard although it lists files`);
+  const inShards = new Set(lists.flat());
+  const lost = files.filter((file) => !inShards.has(file));
+  if (lost.length > 0) problems.push(`pass ${name} has ${lost.length} listed file${lost.length > 1 ? 's' : ''} in no shard`);
+  return problems;
+}
+
+/**
+ * Why a scope plan cannot be trusted, as a list of reasons (empty when it is sound). Every required pass must be named;
+ * a pass that lists files must split them into shards that each carry a file list and together cover them all;
+ * the claims pass must hold the files of every claim the map lists.
+ * `plan` is read from disk, so it is checked here field by field.
+ */
+export function planProblems(plan: unknown, claims: Pick<Claim, 'file'>[] | null): string[] {
+  const passes = isRecord(plan) ? plan['passes'] : undefined;
+  if (!isRecord(passes)) return ['it names no passes'];
+  const light = isRecord(plan) && plan['mode'] === 'light';
+  const problems: string[] = [];
+  for (const name of AI_PASSES) {
+    const pass = passes[name];
+    const isRequired = !light || LIGHT_PASSES.includes(name);
+    if (!isRecord(pass)) {
+      if (isRequired) problems.push(`pass ${name} is missing`);
+      continue;
+    }
+    if (!isRequired) {
+      if (pass['skipped'] !== true) problems.push(`pass ${name} is neither planned nor declared skipped`);
+      continue;
+    }
+    problems.push(...passProblems(name, pass));
+  }
+  if (!light && claims !== null && claims.length > 0) {
+    const claimsPass = passes[PLAN_CLAIMS_PASS];
+    const listed = new Set<unknown>(isRecord(claimsPass) && Array.isArray(claimsPass['files']) ? claimsPass['files'] : []);
+    if (claims.some((claim) => !listed.has(claim.file))) problems.push('the claims pass does not list the files of every claim');
+  }
+  return problems;
+}

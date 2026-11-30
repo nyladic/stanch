@@ -1,0 +1,13 @@
+{
+  "description": "Stanch fix guard: inside a fix worktree, deny writes outside the finding's scope",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/src/hooks/fix-guard.js\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

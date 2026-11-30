@@ -1,0 +1,23 @@
+{
+ "stanch": "0.1",
+ "kind": "ai",
+ "pass": "claims",
+ "status": "done",
+ "fingerprint": "sha256:aaaa",
+ "scope": [],
+ "excluded": [],
+ "errors": [],
+ "claims": [
+  {
+   "claim_id": "C-001",
+   "outcome": "kept",
+   "evidence": [
+    {
+     "file": "a.ts",
+     "line": 1
+    }
+   ]
+  }
+ ],
+ "findings": []
+}

@@ -1,0 +1,17 @@
+{
+  "name": "stanch",
+  "version": "0.2.0",
+  "description": "Launch audit for AI-built apps. Finds, explains, fixes and remembers.",
+  "author": {
+    "name": "Nyladic Labs"
+  },
+  "homepage": "https://nyladic.com",
+  "repository": "https://github.com/nyladic/stanch",
+  "license": "Apache-2.0",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "api.osv.dev"
+    ]
+  }
+}

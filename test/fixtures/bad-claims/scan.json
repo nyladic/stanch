@@ -1,0 +1,15 @@
+{
+ "stanch": "0.1",
+ "kind": "scan",
+ "pass": "scan",
+ "status": "done",
+ "fingerprint": "sha256:aaaa",
+ "scope": [],
+ "excluded": [],
+ "errors": [],
+ "claims": [],
+ "findings": [],
+ "checked": [
+  "scan"
+ ]
+}

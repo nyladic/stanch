@@ -1,0 +1,10 @@
+create table public.notes (id int, body text);
+alter table public.notes enable row level security;
+create table public.messages (id int, body text);
+alter table public.messages enable row level security;
+create policy "read all" on public.messages for select using (true);
+create table public.orders (id int, email text);
+alter table public.orders enable row level security;
+create policy "o1" on public.orders for select using (true);
+create policy "o2" on public.orders for insert with check (true);
+create table public.carts (id int, email text);

@@ -1,0 +1,128 @@
+// The one secret matcher. The scan's final sweep, the report masker and the pre-commit staged check all use it, so
+// what is masked and what is refused can never drift apart. Order of trust: exact formats, then URL userinfo, then
+// credential-named key/value pairs in any common syntax. A placeholder is an exact known form, never a substring.
+import { MASKING } from './config.js';
+import { asText } from './text.js';
+
+/** Whole words in a key that mark it as a credential. */
+const CREDENTIAL_WORDS: ReadonlySet<string> = new Set(['password', 'passwd', 'pwd', 'pw', 'pass', 'passphrase', 'secret', 'token', 'apikey', 'privatekey', 'secretkey', 'accesskey', 'auth', 'credential']);
+
+/** Word sequences that mark a key as a credential. */
+const CREDENTIAL_WORD_SEQUENCES: readonly (readonly string[])[] = [
+  ['api', 'key'], ['private', 'key'], ['secret', 'key'], ['access', 'key'], ['client', 'secret'], ['signing', 'key'], ['encryption', 'key'], ['service', 'role', 'key'], ['master', 'key'],
+];
+
+/** Values that are never real secrets, given as the end of a stored value or an environment lookup. */
+const ENV_REFERENCE = /^(?:process\.env|import\.meta\.env|Deno\.env|env\.|os\.environ|os\.getenv)/;
+
+/** Stanch's own redaction tokens. Only these count as already masked. */
+const MASK_TOKEN_SOURCE = String.raw`\[(?:[A-Za-z0-9_ -]+ )?secret, \d+ chars\]`;
+
+const KNOWN: [string, RegExp, boolean?][] = [
+  ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, true],
+  ['jwt', /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/g],
+  ['sk_live', /\bsk_live_[A-Za-z0-9]{4,}/g],
+  ['rk_live', /\brk_live_[A-Za-z0-9]{4,}/g],
+  ['whsec', /\bwhsec_[A-Za-z0-9]{4,}/g],
+  ['sb_secret', /\bsb_secret_[A-Za-z0-9_-]{4,}/g],
+  ['anthropic', /\bsk-ant-[A-Za-z0-9_-]{6,}/g],
+  ['openai', /\bsk-[A-Za-z0-9_-]{16,}/g],
+  ['aws', /\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g],
+];
+
+// key, optional quotes (also JSON escaped inside a string), separator, then a quoted value of any length or a bare one.
+// Quoted values are escape-aware: inside them \" and \' never end the value, only the first unescaped matching quote does
+// (a value opened with \" inside a JSON string ends at \" and skips \\\"). A quote that never closes masks to the end of the line.
+const KEYPART = String.raw`(\\?["']?)(?<![\w.-])([A-Za-z0-9_.-]+)(\\?["']?)(\s*[:=]\s*)`;
+
+const QA = String.raw`\\(?<aq>["'\x60])(?<av>(?:\\\\\\[^\n]|\\(?!\k<aq>)|[^\\\n])*?)\\\k<aq>`;
+
+const QB = String.raw`(?<bq>["'\x60])(?<bv>(?:\\[^\n]|[^\\\n])*?)\k<bq>`;
+
+const QC = String.raw`(?<ce>\\?)(?<cq>["'\x60])(?<cv>[^\n]*)`;
+
+const BARE = String.raw`(?![{(\s])(?<bare>\$\{[^}\s]*\}|(?:\[masked\]|[^\s"'\x60,;)}\]&])+)`;
+
+const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#"'`<>]+)@/gi;
+
+// Stanch's own redaction tokens, and nothing else, count as already masked. "..." in a value is part of the value.
+const TOKEN = MASK_TOKEN_SOURCE;
+const EXACT = [new RegExp(`^${TOKEN}$`), /^.{4}\[masked\]$/s, /^\[private key masked\]$/, /^\[[a-z0-9_ ]+ block\]$/, /^\[userinfo masked\]$/];
+const done = (v: string): boolean => EXACT.some((re) => re.test(v));
+
+/** Exact placeholders only: empty, changeme, your-...-here, xxx..., <...>, ${...}, example. */
+export function isPlaceholderValue(v: unknown): boolean {
+  const s = asText(v).trim();
+  return s === '' || /^changeme$/i.test(s) || /^your[-_ ].*[-_ ]here$/i.test(s) || /^x{3,}$/i.test(s) || /^<[^<>]*>$/.test(s) || /^\$\{[^}]*\}$/.test(s) || /^example$/i.test(s);
+}
+
+export function maskValue(v: string, type = 'secret'): string {
+  return v.length <= MASKING.fullReplaceMaxLength ? `[${type} secret, ${v.length} chars]`.replace('secret secret', 'secret') : `${v.slice(0, MASKING.keptPrefixLength)}[masked]`;
+}
+
+// Whole word parts of a key: snake, kebab, dotted and camelCase all split into lower case parts.
+const parts = (k: string): string[] => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Does this key name a credential, by whole word parts? */
+export function isCredentialKey(key: string): boolean {
+  const p = parts(key);
+  if (p.some((x) => CREDENTIAL_WORDS.has(x))) return true;
+  return CREDENTIAL_WORD_SEQUENCES.some((seq) => p.some((_, i) => seq.every((w, j) => p[i + j] === w)));
+}
+const PAIR = new RegExp(`${KEYPART}(?:(${TOKEN})|${QA}|${QB}|${QC}|${BARE})`, 'g');
+
+/** One pass over text. Every non-placeholder secret is reported through `hit(label)` and replaced by its masked form. */
+export function sweepSecrets(text: unknown, onHit?: (label: string) => void): string {
+  const hit = (label: string): void => { onHit?.(label); };
+  let out = asText(text).replace(USERINFO, (m: string, scheme: string, info: string) => {
+    if (info === MASKING.harmlessUserinfo) return m;
+    const pw = info.includes(':') ? info.slice(info.indexOf(':') + 1) : info;
+    if (isPlaceholderValue(pw) || done(`[${info}]`) || info === '[userinfo masked]') return m;
+    hit('url password');
+    return `${scheme}[userinfo masked]@`;
+  });
+  for (const [type, re, whole] of KNOWN) {
+    out = out.replace(new RegExp(re.source, re.flags), (m: string) => { if (done(m)) return m; hit(type); return whole ? '[private key masked]' : maskValue(m, type); });
+  }
+  // exec loop: a non-credential key must not swallow a credential pair that sits inside its value
+  const re = new RegExp(PAIR.source, 'g');
+  let res = ''; let at = 0; let m: RegExpExecArray | null;
+  while ((m = re.exec(out))) {
+    const [all, q1 = '', key = '', q2 = '', sep = '', tok] = m;
+    const g = m.groups ?? {};
+    const bare = g['bare'];
+    const open: [string, string, string, string | null] | null = g['aq'] ? ['\\', g['aq'], g['av'] ?? '', '\\'] : g['bq'] ? ['', g['bq'], g['bv'] ?? '', ''] : g['cq'] ? [g['ce'] ?? '', g['cq'], g['cv'] ?? '', null] : null;
+    const v = tok ?? open?.[2] ?? bare ?? '';
+    if (!isCredentialKey(key) || (bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) { re.lastIndex = m.index + q1.length + key.length + q2.length + sep.length || m.index + 1; continue; }
+    hit(`${key} value`);
+    const masked = maskValue(v);
+    res += out.slice(at, m.index) + `${q1}${key}${q2}${sep}${open ? `${open[0]}${open[1]}${masked}${open[3] === null ? '' : `${open[3]}${open[1]}`}` : masked}`;
+    at = m.index + all.length;
+  }
+  return res + out.slice(at);
+}
+
+export const maskSecrets = (text: unknown): string => sweepSecrets(text);
+/** What looks like a credential in text, as readable labels (never the value). */
+export function secretLabels(text: unknown): string[] { const l: string[] = []; sweepSecrets(text, (x) => l.push(x)); return l; }
+/** Mask the string value of a credential-named key in parsed data; null when the key is not a credential key or the value is fine. */
+export function maskKeyed(key: string, value: unknown): string | null {
+  if (!isCredentialKey(key)) return null;
+  const v = typeof value === 'number' ? String(value) : value;
+  if (typeof v !== 'string' || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) return null;
+  return maskValue(v);
+}
+
+// ---- helpers for the known key formats in KEY_PATTERNS (src/config.ts)
+
+/** Decode a JWT payload, or null when it is not a JSON object. */
+export function jwtPayload(jwt: string): Record<string, unknown> | null {
+  try {
+    const payload: unknown = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    return typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? Object.fromEntries(Object.entries(payload)) : null;
+  } catch { return null; }
+}
+
+/** Loose placeholder test for scan matches (substring). secret.ts `isPlaceholderValue` is the exact one used when masking. */
+export function isPlaceholder(v: string): boolean {
+  return /x{6,}|your[_-]|example|placeholder|changeme|<[^>]+>|0{10,}|\$\{|process\.env|os\.environ/i.test(v);
+}

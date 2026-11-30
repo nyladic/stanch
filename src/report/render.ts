@@ -1,0 +1,250 @@
+import { maskSecrets } from '../secret.js';
+import { verdictFor } from './merge.js';
+import { asText, codeRef } from '../text.js';
+import { buildProblems } from './problems.js';
+import { PASS_VALUES } from '../types.js';
+import type { PassName, Finding, JudgedClaim, ReportInput, Verdict, VerdictName, FindingClass, ClaimOutcome } from '../types.js';
+import { isAiFinding, labelFor } from './plain.js';
+import { HELP, WHO } from '../config.js';
+
+export const AI_AREA: Record<PassName, string> = { access: 'who can get in', 'money-data': 'payments and customer data', flows: 'customer journeys', claims: 'promises on your site', logic: 'business logic and data rules', general: 'everything else' };
+
+// The nine questions the money-data pass answers.
+const QUESTIONS: Record<`Q${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`, string> = {
+  Q1: 'Is the amount or price set server-side?', Q2: 'Is a payment marked paid only after a confirmed charge or a verified webhook?',
+  Q3: 'Is the webhook verified with an HMAC over the raw body and protected against replay?', Q4: 'Is card data ever sent to or stored by the app?',
+  Q5: 'Are cookie-authenticated writes protected against cross-site requests?', Q6: 'Are auth cookies HttpOnly, Secure and SameSite?',
+  Q7: 'Can a cached response be served to another user?', Q8: 'Are there open redirects?', Q9: 'Is account deletion complete?',
+};
+
+// Plain glossary. An entry is shown on page one only when its word is used there.
+const GLOSSARY: [RegExp, string, string][] = [
+  [/service[- ]role/i, 'Service-role key', 'a master key for your database that skips every access rule, so it must never reach a browser'],
+  [/\bRLS\b|row level security/i, 'RLS (row level security)', 'the lock on a database table that decides which rows each user may see'],
+  [/webhook/i, 'Webhook', 'a message another service, such as your payment provider, sends to your app when something happens'],
+  [/migration/i, 'Migration', 'a file that changes the structure of your database'],
+  [/\bCORS\b/i, 'CORS', 'the rule for which other websites may call your app from a browser'],
+  [/\brotate\b|rotation/i, 'Rotate a key', 'create a new key at the provider and switch the old one off'],
+  [/\bbucket\b/i, 'Bucket', 'a folder in your file storage'],
+  [/\bHMAC\b/i, 'HMAC', 'a signature that proves a message really came from the sender'],
+];
+
+const CLASS_NAMES: Record<FindingClass, string> = {
+  secrets: 'Leaked keys and passwords', database: 'Your database', auth: 'Who can get in',
+  flows: 'Customer journeys', claims: 'Promises your site makes', logic: 'Business logic and data rules', config: 'Settings and dependencies',
+};
+
+const VERDICT: Record<VerdictName, string> = {
+  'not yet': 'Not ready to launch',
+  inconclusive: 'Cannot say yet',
+  go: 'Ready to launch',
+};
+
+const GEN_RE = /^Excluded (.+): generated or vendored/;
+
+const LIGHT_BANNER = 'Light check. It looked at the riskiest files only. Run /stanch:check full for everything.';
+
+// One line per claim or question, once, worst outcome first; kept ones are only counted.
+const OUTCOME_RANK: Record<ClaimOutcome, number> = { broken: 0, cannot_tell: 1, kept: 2 };
+
+const OUTCOME_WORD = { broken: 'broken', cannot_tell: 'cannot tell', kept: 'kept' } satisfies Record<ClaimOutcome, string>;
+
+export const one = (s: unknown): string => maskSecrets(asText(s)).replace(/`/g, "'").replace(/\s+/g, ' ').trim().slice(0, 200);
+export const sidOf = (g: Finding): string => g.sid ?? g.id;
+const loc = (f: Finding) => `${f.file}:${f.line}`;
+// Generated, vendored and build-output files are never checked; list them by name.
+function genNote(notRun: string[]): string[] {
+  const names = [...new Set(notRun.map((x) => GEN_RE.exec(x)?.[1]).filter((n): n is string => !!n))];
+  if (!names.length) return [];
+  return [`Generated or vendored files were not checked: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}.`];
+}
+// A development tool with a known update is a note, not a problem: it never reaches a deployed app.
+const devLine = (g: Finding): string => `${g.resource}: ${one(g.title).replace(/ \((?:dev dependency|build-time only[^)]*)\)/, '')}. ${one(g.fix).replace(/[.\s]+$/, '')}.`;
+
+interface WhyInput { light: boolean; headline: string; openNow: number; smaller: number; unfinished: string[]; doubtful: Finding[] }
+
+function explainVerdict(verdict: VerdictName, { light, headline, openNow, smaller, unfinished, doubtful }: WhyInput): string {
+  const more = smaller ? ` ${smaller} smaller item${smaller > 1 ? 's' : ''} to fix.` : '';
+  switch (verdict) {
+    case 'not yet':
+      return `${headline} (${openNow} confirmed open right now). Any critical or high finding stops a launch.`;
+    case 'inconclusive':
+      if (light && !unfinished.length && !doubtful.length) return `The light check finished, but it covered only the riskiest files, so a go cannot be given.${more}`;
+      if (unfinished.length) return `${unfinished.length} required step${unfinished.length > 1 ? 's' : ''} did not finish, so a go cannot be given.${more}`;
+      return `${doubtful.length} likely critical finding${doubtful.length > 1 ? 's' : ''} could not be confirmed or cleared.${more}`;
+    case 'go':
+      return `Every step finished and nothing critical or high remains.${more}`;
+    default:
+      return verdict satisfies never;
+  }
+}
+
+const isPassName = (name: string): name is PassName => PASS_VALUES.some((pass) => pass === name);
+/** The plain name of an AI pass; a pass this version does not know is shown as written. */
+export const aiAreaOf = (pass: string): string => (isPassName(pass) ? AI_AREA[pass] : pass);
+const isQuestionId = (id: string): id is keyof typeof QUESTIONS => Object.hasOwn(QUESTIONS, id);
+const questionFor = (id: string): string | undefined => (isQuestionId(id) ? QUESTIONS[id] : undefined);
+
+function unfinishedLine(step: string): string {
+  if (step === 'scan') return 'The automated code scan did not finish.';
+  if (step === 'stack') return 'Your stack is only partly supported, so only general checks ran.';
+  if (step.startsWith('AI pass ')) return `The AI review of ${aiAreaOf(step.slice(8))} did not finish.`;
+  return `${step} did not finish.`;
+}
+
+interface NotCheckedInput { skipped: string[]; light: boolean; unfinished: string[]; notRun: string[]; unread: { files: string[] }[] }
+
+function listNotChecked({ skipped, light, unfinished, notRun, unread }: NotCheckedInput): string[] {
+  const skippedOnPurpose = notRun.filter((x) => /^(AI pass .+ )?[Ee]xcluded /.test(x) && !GEN_RE.test(x)).length;
+  return [
+    ...skipped.map((p) => `The AI review of ${aiAreaOf(p)} was not run, by choice, in this light check.`),
+    ...(light ? ['Files beyond the riskiest ones in each AI review were not read.'] : []),
+    ...unfinished.map(unfinishedLine),
+    ...genNote(notRun),
+    ...(notRun.some((x) => x.startsWith('claims coverage not checked')) ? ['Promises on your site were not checked.'] : []),
+    ...(skippedOnPurpose ? [`${skippedOnPurpose} files or folders were skipped on purpose.`] : []),
+    ...(unread.length ? [`${unread.reduce((n, u) => n + u.files.length, 0)} planned files were not read.`] : []),
+  ];
+}
+
+function judgeClaims(claims: JudgedClaim[], answers: JudgedClaim[]) {
+  const byId = new Map<string, JudgedClaim>();
+  for (const j of [...claims, ...answers]) {
+    const cur = byId.get(j.claim_id);
+    if (!cur || OUTCOME_RANK[j.outcome] < OUTCOME_RANK[cur.outcome]) byId.set(j.claim_id, j);
+  }
+  const all = [...byId.values()].map((j) => ({ ...j, text: questionFor(j.claim_id) ?? j.claim ?? null, isQuestion: questionFor(j.claim_id) !== undefined }));
+  return { judged: all.filter((j) => j.outcome !== 'kept' && j.text), keptN: all.filter((j) => j.outcome === 'kept').length };
+}
+
+// Everything both renderers show, computed once. Pure data, no markup.
+export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], claims = [], answers = [], unread = [], verdictInfo, footer = '', scanDone = false }: ReportInput) {
+  const v: Verdict = verdictInfo ?? verdictFor(findings, { unfinished: notRun });
+  const { verdict, blockers, doubtful, unfinished } = v;
+  const { problems, counts, total, openNow, headline } = buildProblems(findings, verdict, unfinished);
+  const urgent = problems.filter((p) => p.severity === 'critical' || p.severity === 'high');
+  const firstPool = urgent.length ? urgent : problems;
+  const top = firstPool.slice(0, 5);
+  const rest = problems.filter((p) => !top.includes(p));
+  const smaller = findings.filter((g) => !blockers.includes(g)).length;
+  const exposure = openNow
+    ? `Is your customers' data exposed right now? Yes. ${openNow} problem${openNow > 1 ? 's' : ''} confirmed in your code leave data, keys or accounts open to any stranger today.`
+    : problems.length ? 'Is your customers\' data exposed right now? Stanch found nothing confirmed that is open to any stranger today, but see the problems below.' : null;
+  const why = explainVerdict(verdict, { light, headline, openNow, smaller, unfinished, doubtful });
+  const ran = checked.filter((c) => labelFor(c));
+  const fired = new Set(findings.map((g) => labelFor(g.check)).filter(Boolean));
+  const labels = [...new Set(ran.map(labelFor))];
+  const passed = scanDone ? labels.filter((l) => !fired.has(l)) : [];
+  const checkedPlain = [...new Set([...labels, ...checked.filter((c) => !labelFor(c) && c.startsWith('AI pass ')).map((c) => `AI review of ${aiAreaOf(c.slice(8))}`)])];
+  const notChecked = listNotChecked({ skipped, light, unfinished, notRun, unread });
+  const caveat = `A clean result is not a promise that the app is safe. Stanch only reads the code it can see. Live settings in your dashboards, your running servers and anything outside this folder were not looked at.`;
+  const pageOne = [why, exposure ?? '', ...top.flatMap((p) => [p.head, p.why, p.first, p.leak ?? '', p.unknown, p.action.text])].join(' \n ');
+  const glossary = GLOSSARY.filter(([re]) => re.test(pageOne)).map(([, term, def]) => ({ term, def }));
+  const gaps = verdict === 'inconclusive' ? [...new Set(notChecked)] : [];
+  const classes = [...new Set(rest.map((p) => p.class))].sort().map((c) => ({ name: CLASS_NAMES[c], problems: rest.filter((p) => p.class === c) }));
+  const { judged, keptN } = judgeClaims(claims, answers);
+  // The help screen. Items that need a person: secrets and anything done outside the code, plus fixes that failed or could not be verified.
+  const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
+  const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
+  const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
+  return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, claims, answers, unread, footer, nOther: rest.length };
+}
+
+export type View = ReturnType<typeof buildView>;
+export type ProblemView = View['problems'][number];
+
+const detailsOf = (p: ProblemView): string => {
+  const g = p.top;
+  const parts = [`Finding: ${one(g.title)}`];
+  if (p.items.length === 1 && g.evidences?.length) parts.push(`Evidence: ${g.evidences.map((e) => `\`${one(e)}\``).join(', ')}`);
+  parts.push(`Fix: ${one(g.fix).replace(/[.\s]+$/, '')}`);
+  parts.push(`Found by ${[...new Set(p.items.flatMap((x) => x.sources))].join(', ')}`);
+  return parts.join('. ') + '.';
+};
+export const itemLine = (g: Finding): string => `\`${loc(g)}\` ${one(g.title)} (${g.severity}, ${g.confidence}) [${sidOf(g)}]`;
+
+function problemMd(p: ProblemView, n: number): string[] {
+  const out = [`${n ? `### ${n}. ` : '### '}${one(p.head)} (${p.severity})`, ''];
+  out.push(`- Urgency: ${p.urgency}`);
+  out.push(`- Why it matters: ${one(p.why)}`);
+  out.push(`- Who acts: ${p.who}`);
+  out.push(`- First action: ${one(p.first)}`);
+  out.push(`- Certainty: ${p.state}`);
+  if (n) out.push(`- Rough effort: ${p.effort}`);
+  if (p.leak) out.push(`- ${p.leak}`);
+  out.push(p.action.type === 'fix' ? `- Fix: \`${p.action.text}\`` : `- ${p.action.text}. Stanch never edits secrets.`);
+  if (n) out.push(`- Still unknown: ${p.unknown}`);
+  if (p.keys.length) out.push(`- Keys to rotate, each one separately: ${p.keys.map((k) => `\`${k}\``).join(', ')}`);
+  if (p.items.length > 1) out.push(`- Found in ${p.items.length} places:`, ...p.items.map((g) => `  - ${itemLine(g)}`));
+  else out.push(`- Where: \`${loc(p.top)}\` [${sidOf(p.top)}]`);
+  out.push(`  - Details: ${detailsOf(p)}`);
+  out.push('');
+  return out;
+}
+
+function incompleteMd(w: View): string[] {
+  const out = ['## This check is not complete', '', 'Stanch could not look at everything, so it cannot say your app is safe. What was missed:', ''];
+  out.push(...(w.gaps.length ? w.gaps.slice(0, 12).map((x) => `- ${one(x)}`) : ['- A likely critical finding could not be confirmed. See "Needs a human look".']));
+  if (w.gaps.length > 12) out.push(`- and ${w.gaps.length - 12} more under "What could not run" below.`);
+  out.push('');
+  return out;
+}
+
+function claimsMd(w: View): string[] {
+  if (!w.judged.length && !w.keptN) return [];
+  const out = ['## Claims and questions judged', ''];
+  for (const j of w.judged) {
+    const ev = (j.evidence ?? []).map((e) => `\`${codeRef(e)}\``).join(', ');
+    out.push(`- ${OUTCOME_WORD[j.outcome]}: ${one(j.text)}${ev ? ` (${ev})` : ''}`);
+  }
+  if (w.keptN) out.push(`- ${w.keptN} other promise${w.keptN > 1 ? 's' : ''} or question${w.keptN > 1 ? 's' : ''} checked and kept.`);
+  out.push('');
+  return out;
+}
+
+function unreadMd(w: View): string[] {
+  if (!w.unread.length) return [];
+  const out = ['## Planned files not read', '', 'The scope plan listed these files, but no shard read them or excluded them with a reason, so their pass is partial.', ''];
+  for (const u of w.unread) out.push(`- ${u.pass}: ${u.files.slice(0, 40).map((x) => `\`${x}\``).join(', ')}${u.files.length > 40 ? ` and ${u.files.length - 40} more` : ''}`);
+  out.push('');
+  return out;
+}
+
+export function renderReport(input: ReportInput): string {
+  const w = buildView(input);
+  const out = [`# Stanch: ${w.verdict.toUpperCase()}`, '', ...(w.light ? [`**${w.banner}**`, ''] : []), `**${w.label}.** ${w.why}`, ''];
+  if (w.exposure && w.verdict !== 'inconclusive') out.push(`**${w.exposure}**`, '');
+  if (w.verdict === 'inconclusive') out.push(...incompleteMd(w));
+  if (w.verdict === 'inconclusive' && w.exposure) out.push(`**${w.exposure}**`, '');
+  if (w.top.length) {
+    out.push('## Fix these first', '');
+    w.top.forEach((p, i) => out.push(...problemMd(p, i + 1)));
+  }
+  out.push(w.nOther ? `${w.nOther} other problem${w.nOther > 1 ? 's' : ''} below.` : 'No other problems below.', '');
+  if (w.glossary.length) out.push('### Words used above', '', ...w.glossary.map((x) => `- ${x.term}: ${x.def}.`), '');
+
+  out.push('## All other problems, by class', '');
+  if (!w.classes.length) out.push('None.', '');
+  for (const c of w.classes) {
+    out.push(`### ${c.name}`, '');
+    for (const p of c.problems) out.push(...problemMd(p, 0).map((l) => (l.startsWith('### ') ? `#### ${l.slice(4)}` : l)));
+  }
+  if (w.doubtful.length) out.push('## Needs a human look', '', 'Likely critical, but Stanch could not confirm them.', '', ...w.doubtful.map((g) => `- ${itemLine(g)}`), '');
+
+  out.push(...claimsMd(w), ...unreadMd(w));
+  out.push('## What passed', '', ...(w.passed.length ? [`No problems found in: ${w.passed.join(', ')}.`] : ['Nothing was cleared with certainty.']), '', w.caveat, '');
+  out.push('## Not checked', '', ...(w.notChecked.length ? w.notChecked.map((c) => `- ${c}`) : ['- Nothing was skipped.']), '');
+  if (w.devTools.length) out.push('## Development tools with updates', '', 'These tools only run while you build or test. They never reach your live app, so they are not counted as problems.', '', ...w.devTools.map((x) => `- ${x}`), '');
+  out.push('## What was checked', '', ...(w.checkedPlain.length ? w.checkedPlain.map((c) => `- ${c}`) : ['- Nothing recorded.']));
+  out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : ['- Everything ran.']));
+  out.push('', ...helpMd(w.help));
+  if (w.footer) out.push('', '---', w.footer);
+  return maskSecrets(out.join('\n') + '\n'); // final sweep, spec R6.3
+}
+export { isAiFinding };
+
+function helpMd(h: View['help']): string[] {
+  if (!h.show) return [HELP.one];
+  const list = (title: string, xs: { id: string; title: string }[]) => (xs.length ? ['', title, '', ...xs.map((x) => `- ${x.id} ${x.title}`)] : []);
+  return [`## ${HELP.head}`, '', HELP.free, '', HELP.person, '', HELP.runfor, ...list(HELP.you, h.needYou), ...list(HELP.human, h.needHuman), ''];
+}

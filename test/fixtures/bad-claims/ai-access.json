@@ -1,0 +1,69 @@
+{
+ "stanch": "0.1",
+ "kind": "ai",
+ "pass": "access",
+ "status": "done",
+ "fingerprint": "sha256:aaaa",
+ "scope": [],
+ "excluded": [],
+ "errors": [],
+ "claims": [
+  {
+   "claim": "Delete your account",
+   "file": "app/page.tsx",
+   "line": 10,
+   "verdict": "false",
+   "evidence": "text not a list"
+  },
+  {
+   "claim": "Rate limited API",
+   "file": "app/page.tsx",
+   "line": 11,
+   "verdict": "unsupported"
+  },
+  {
+   "claim_id": "C-003",
+   "outcome": "Kept ",
+   "evidence": [
+    {
+     "file": "app/page.tsx",
+     "line": 8
+    }
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "A-001",
+   "check": "ai.access.webhook-unsigned",
+   "resource": "webhook-unsigned",
+   "class": "auth",
+   "severity": "high",
+   "confidence": "certain",
+   "file": "app/api/x/route.ts",
+   "line": 5,
+   "title": "t webhook-unsigned",
+   "evidence": "e",
+   "fix": "f",
+   "sources": [
+    "ai:access"
+   ]
+  },
+  {
+   "id": "A-002",
+   "check": "ai.access.role-escalation",
+   "resource": "role-escalation",
+   "class": "auth",
+   "severity": "medium",
+   "confidence": "likely",
+   "file": "app/api/x/route.ts",
+   "line": 5,
+   "title": "t role-escalation",
+   "evidence": "e",
+   "fix": "f",
+   "sources": [
+    "ai:access"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,283 @@
+// Shared types. Anything read from disk or from an agent is `unknown` until a validator has checked it.
+import type { Masker } from './mask.js';
+import type { SqlState } from './checks/database.js';
+
+// Each closed set is written once, as a value list. The type is derived from it, so the list that guards JSON input
+// (parse.ts) and the type the compiler checks can never disagree.
+export const SEVERITY_VALUES = ['critical', 'high', 'medium', 'low'] as const;
+export const CONFIDENCE_VALUES = ['certain', 'likely'] as const;
+export const CLASS_VALUES = ['secrets', 'database', 'auth', 'flows', 'claims', 'config', 'logic'] as const;
+export const ENVELOPE_STATUS_VALUES = ['done', 'partial', 'failed'] as const;
+export const OUTCOME_VALUES = ['kept', 'broken', 'cannot_tell'] as const;
+export const PASS_VALUES = ['access', 'money-data', 'flows', 'claims', 'logic', 'general'] as const;
+/** The lifecycle of a stored finding. The allowed moves between these are in store/index.ts. */
+export const STATUS_VALUES = ['open', 'in_progress', 'fixed', 'verified', 'unverified', 'failed', 'wont_fix', 'gone', 'rotated_by_user'] as const;
+export const VERDICT_VALUES = ['go', 'not yet', 'inconclusive'] as const;
+
+export type Severity = (typeof SEVERITY_VALUES)[number];
+export type Confidence = (typeof CONFIDENCE_VALUES)[number];
+export type FindingClass = (typeof CLASS_VALUES)[number];
+export type EnvelopeStatus = (typeof ENVELOPE_STATUS_VALUES)[number];
+export type ClaimOutcome = (typeof OUTCOME_VALUES)[number];
+export type PassName = (typeof PASS_VALUES)[number];
+export type Status = (typeof STATUS_VALUES)[number];
+export type VerdictName = (typeof VERDICT_VALUES)[number];
+
+/** One problem. Scan checks build it with `mk`; AI passes write the same shape into their envelopes. */
+export interface Finding {
+  id: string;
+  check: string;
+  resource: string;
+  class: FindingClass;
+  severity: Severity;
+  confidence: Confidence;
+  file: string;
+  line: number;
+  title: string;
+  evidence: string;
+  fix: string;
+  sources: string[];
+  end_line?: number;
+  devOnly?: boolean;
+  same_as?: string;
+  claim_id?: string;
+  why?: string;
+  first_action?: string;
+  who_acts?: string;
+  /** Set by mergeFindings. */
+  evidences?: string[];
+  anchor?: string;
+  sid?: string;
+  check_version?: string;
+}
+
+export interface ClaimAnswer { claim_id: string; outcome: ClaimOutcome; evidence?: unknown[]; [k: string]: unknown }
+export interface Claim { claim_id: string; file: string; line: number; text: string; category?: string; [k: string]: unknown }
+export interface Excluded { path: string; why: string }
+export interface NotRun { check: string; why: string }
+
+interface EnvelopeBase {
+  stanch: string;
+  status: EnvelopeStatus;
+  fingerprint: string;
+  scope: string[];
+  excluded: Excluded[];
+  errors: string[];
+  findings: Finding[];
+  footer?: string;
+}
+
+/** `scan.json`: written by the scan, never carries claim answers. */
+export interface ScanEnvelope extends EnvelopeBase {
+  kind: 'scan';
+  pass: 'scan';
+  claims: Claim[];
+  stack: { name: string; supported: boolean };
+  tools: Record<string, string>;
+  checked: string[];
+  notRun: NotRun[];
+  notApplicable: NotRun[];
+}
+
+/** `ai-<pass>[-<n>].json` and `verify-*.json`: written by an agent, so claims are answers. */
+export interface AiEnvelope extends EnvelopeBase {
+  kind: 'ai' | 'verify';
+  pass: string;
+  shard?: number;
+  claims: ClaimAnswer[];
+}
+
+export type Envelope = ScanEnvelope | AiEnvelope;
+
+/** `.stanch/verify-<id>.json`, written by the fresh check. A field that is missing or not text is the empty string, which matches nothing. */
+export interface VerifyEnvelope { stanch: string; kind: string; id: string; commit: string; check: string; result: string; evidence: string }
+
+/** What a reader checks an envelope against. */
+export interface EnvelopeSpec { kind: Envelope['kind']; pass: string; shard?: number | undefined; shardRequired?: boolean }
+
+export interface SrcFile { rel: string; text: string; lines: string[] }
+
+export interface Stack { name: string; supported: boolean; framework: string; supabase: boolean }
+
+export interface Route { kind: 'page' | 'api'; path: string; file: string; router: string; methods?: string[] }
+
+export interface ScanOptions { audit?: boolean; history?: boolean; light?: boolean; auditSnapshot?: string; npmBin?: string; osvBin?: string }
+
+export interface Ctx {
+  root: string;
+  opts: ScanOptions;
+  files: SrcFile[];
+  allPaths: string[];
+  byRel: globalThis.Map<string, SrcFile>;
+  /** Parsed package.json, or null when it is missing or not valid. */
+  pkg: PackageJson | null;
+  stack: Stack;
+  masker: Masker;
+  errors: string[];
+  excluded: Excluded[];
+  browser: Set<string>;
+  routes: Route[];
+  tools: Record<string, string>;
+  notRun: NotRun[];
+  notApplicable?: NotRun[];
+  cache: ScanCache;
+}
+
+/** Results a check computes once and others reuse. */
+export interface ScanCache { alias?: [string, string[]][]; importUse?: { runtime: Set<string>; build: Set<string> }; sql?: SqlState }
+
+/** The parts of package.json Stanch reads. */
+export interface PackageJson {
+  name?: string;
+  version?: string;
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}
+
+export interface CheckModule { id: string; run(ctx: Ctx): Finding[] }
+
+export interface ShardPlan { n: number; files: string[]; claims?: string[] }
+export interface PassPlan { files: string[]; shards: ShardPlan[]; skipped?: boolean }
+export interface ScopePlan {
+  mode: 'full' | 'light';
+  shardMax: number;
+  passes: Record<PassName, PassPlan>;
+  fingerprint?: string | null;
+}
+
+export interface Map {
+  stanch: string;
+  stack: { name: string; supported: boolean; genericOnly: boolean };
+  routes: Pick<Route, 'kind' | 'path' | 'file' | 'methods'>[];
+  migrations: { file: string; tables: string[] }[];
+  tables: { name: string; file: string; line: number; columns: unknown; rls: unknown; policies: string[] }[];
+  buckets: { name: string; public: boolean; file: string; line: number }[];
+  env: { name: string; declared: boolean; uses: { file: string; line: number }[] }[];
+  claims: Claim[];
+  clientFiles: string[];
+  fingerprint: string | null;
+  scopePlan: ScopePlan;
+}
+
+export interface ScanResult { scan: ScanEnvelope; map: Map; ctx: { fileCount: number } }
+
+/** The id the findings memory gives a finding: S-001, S-002, ... */
+export type StoredFindingId = `S-${string}`;
+
+export const isStoredFindingId = (value: string): value is StoredFindingId => /^S-\d+$/.test(value);
+
+/** One finding as the findings memory keeps it. */
+export interface StoredFinding {
+  id: StoredFindingId;
+  n: number;
+  key: string;
+  status: Status;
+  firstSeen: string;
+  lastSeen?: string;
+  file?: string;
+  line?: number;
+  severity?: Severity;
+  confidence?: Confidence;
+  class?: FindingClass;
+  check?: string;
+  resource?: string;
+  title?: string;
+  evidence?: string;
+  flags?: string[];
+}
+export interface RunRecord { at: string; complete: boolean; fingerprint: string | null; head: string | null; added: number; kept: number; gone: number }
+export interface StoreState { schema: number; nextId: number; findings: Record<string, StoredFinding>; runs: RunRecord[] }
+
+/** One line of `events.jsonl`: the store's append-only log. */
+export type StoreEvent = { t: string } & (
+  | { type: 'added'; id: string; status: 'open' }
+  | { type: 'status'; id: string; from: Status; to: Status; why: string; by: string }
+  | { type: 'moved'; id: string; from: string | undefined; to: string; why: string }
+  | ({ type: 'run'; inconclusive: boolean } & RunRecord)
+);
+
+/**
+ * Invariants verdictFor keeps: `go` has no blockers, doubts or unfinished work; `not yet` has at least one blocker;
+ * only `inconclusive` carries doubts. Not a union because readers call `.includes` on these lists for any verdict.
+ */
+export interface Verdict { verdict: VerdictName; blockers: Finding[]; doubtful: Finding[]; unfinished: string[] }
+
+/** The PreToolUse payload that arrives as JSON on stdin. Every field may be absent. */
+export interface HookInput { cwd?: string; agent_type?: string; tool_name?: string; tool_input?: { file_path?: string; notebook_path?: string } }
+
+/** One root cause: findings grouped by report/group.ts. */
+export interface Problem {
+  key: string;
+  top: Finding;
+  items: Finding[];
+  id: string;
+  class: FindingClass;
+  severity: Severity;
+  confidence: Confidence;
+  secret: boolean;
+  testOnly: boolean;
+  exposed: boolean;
+  keys: string[];
+}
+
+export type WhoKey = 'code' | 'supabase' | 'payments' | 'provider' | 'hosting';
+/** The plain-language wording for a finding (report/plain.ts). */
+export interface Plain { known: boolean; head: string; why: string; who: WhoKey; whoLabel: string; first: string }
+
+/** A fix scope, as `.stanch-fix/scope.json` holds it. */
+export interface FixScope {
+  version: number;
+  id: string;
+  branch: string;
+  base: string;
+  projectDir: string;
+  allowedFiles: string[];
+  allowedDirs: string[];
+  denied: string[];
+  deniedExisting: string[];
+}
+
+/** What `.stanch-fix/baseline.json` holds (an older layout was a bare list of findings). */
+export interface BaseEntry { key: string; check: string; severity: string }
+export interface BaselineFile { status?: string; checked?: string[]; notRun?: string[]; findings?: BaseEntry[] }
+
+/** `.stanch-fix/result.json`: what fix-finish found, read again by fix-verify. */
+export interface FixResult {
+  id: string;
+  commit: string;
+  base: string;
+  requiredCheck: { check: string; resource: string; file: string };
+  awaiting: boolean;
+  checkComplete: boolean;
+  aiOnly: boolean;
+  coverage: { baselineComplete: boolean; postFixComplete: boolean; postFixStatus: string; postFixNotRun: string[] };
+  checkStillPresent: boolean;
+  newHigh: string[];
+}
+
+/** A claim or question outcome joined with the claim text. */
+export type JudgedClaim = ClaimAnswer & { claim?: string | undefined };
+
+/** What buildReport hands to the renderers. */
+export interface ReportInput {
+  light?: boolean;
+  skipped?: string[];
+  stuck?: { id: string; title?: string; status: Status }[];
+  devTools?: Finding[];
+  findings: Finding[];
+  checked?: string[];
+  notRun?: string[];
+  claims?: JudgedClaim[];
+  answers?: JudgedClaim[];
+  unread?: { pass: string; files: string[] }[];
+  verdictInfo?: Verdict;
+  footer?: string;
+  scanDone?: boolean;
+}
+
+/** What a known key format means for severity: live keys are the worst, test keys the mildest. */
+export type KeyKind = 'live' | 'test' | 'webhook' | 'jwt' | 'pem';
+export interface KeyPattern { type: string; label: string; re: RegExp; kind: KeyKind }

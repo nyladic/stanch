@@ -1,0 +1,35 @@
+export const collapse = (s: unknown): string => asText(s).replace(/\s+/g, ' ').trim();
+
+/**
+ * Text of a value that may be absent or not a string. Objects become JSON rather than "[object Object]", so a secret
+ * inside one is still visible to the maskers.
+ */
+export function asText(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v);
+  return '';
+}
+
+/** The message of anything that was thrown. */
+export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : asText(e));
+
+/** `file:line` for a claim's evidence entry. Entries come from an agent and are only known to be list items. */
+export function codeRef(e: unknown): string {
+  if (typeof e !== 'object' || e === null) return '?:?';
+  const ref: { file?: unknown; line?: unknown } = e;
+  return `${asText(ref.file) || '?'}:${asText(ref.line) || '?'}`;
+}
+
+/** Group `group` of a match that is known to have taken part, or '' under noUncheckedIndexedAccess. */
+export const captured = (match: RegExpExecArray | RegExpMatchArray, group: number): string => match[group] ?? '';
+
+/** A string that is not empty: an empty option or variable counts as unset. */
+export const emptyToUndefined = (value: string | undefined): string | undefined => (value === '' ? undefined : value);
+
+/** The code or message of a failed system call, for a plain failure note. */
+export function errorDetail(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error.code;
+  return error instanceof Error ? error.message : 'unknown error';
+}

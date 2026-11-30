@@ -1,0 +1,53 @@
+{
+ "stanch": "0.1",
+ "kind": "ai",
+ "pass": "flows",
+ "status": "done",
+ "fingerprint": "sha256:aaaa",
+ "scope": [],
+ "excluded": [],
+ "errors": [],
+ "claims": [
+  {
+   "claim": "Password reset exists",
+   "file": "app/login/page.tsx",
+   "line": 24,
+   "verdict": "absent",
+   "finding": "F-009"
+  }
+ ],
+ "findings": [
+  {
+   "id": "F-001",
+   "check": "ai.flows.delete-noop",
+   "resource": "delete-noop",
+   "class": "auth",
+   "severity": "medium",
+   "confidence": "certain",
+   "file": "app/api/x/route.ts",
+   "line": 5,
+   "title": "t delete-noop",
+   "evidence": "e",
+   "fix": "f",
+   "sources": [
+    "ai:flows"
+   ]
+  },
+  {
+   "id": "F-002",
+   "check": "ai.flows.bad",
+   "resource": "bad",
+   "class": "auth",
+   "severity": "high",
+   "confidence": "certain",
+   "file": "app/api/x/route.ts",
+   "line": "five",
+   "title": "t bad",
+   "evidence": "e",
+   "fix": "f",
+   "sources": [
+    "ai:flows"
+   ]
+  }
+ ]
+}

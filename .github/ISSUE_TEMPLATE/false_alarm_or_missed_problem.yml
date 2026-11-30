@@ -1,0 +1,28 @@
+name: False alarm or missed problem
+description: Stanch flagged something that is fine, or missed something that is a real problem
+labels: [accuracy]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Use a small made-up example, never your real code, keys or customer data.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which is it
+      options: [False alarm, Missed problem]
+    validations: {required: true}
+  - type: input
+    id: check
+    attributes: {label: Check id, description: For a false alarm, the check shown in the report, such as db.rls_missing. Leave empty for a missed problem.}
+  - type: input
+    id: stack
+    attributes: {label: Stack, placeholder: Next.js with Supabase}
+    validations: {required: true}
+  - type: textarea
+    id: example
+    attributes: {label: Smallest example that shows it, description: A few lines of made-up code or config}
+    validations: {required: true}
+  - type: textarea
+    id: why
+    attributes: {label: Why it is a false alarm, or why it is a real problem}
+    validations: {required: true}

@@ -1,0 +1,167 @@
+import { isAiFinding } from './plain.js';
+import { collapse } from '../text.js';
+import { isTableName } from './rank.js';
+import { NEAR_LINE_GAP, NEARBY_LINE_GAP, SAME_PROBLEM_LINE_GAP, CROSS_CLASS_LINE_GAP, SHARED_WORDS_SAME_CLASS, SHARED_WORDS_CROSS_CLASS, STEM_LENGTH, MIN_SIGNIFICANT_WORD_LENGTH, MAX_EVIDENCE_LENGTH, MAX_EVIDENCES, CONFIDENCE_RANK as CONF, REPORT_SEVERITY_RANK as SEV } from '../config.js';
+const IDENTIFIER = /^[a-z_][a-z0-9_]{2,}$/;
+const QUALIFIED_NAME = /^[\w$"]+\.[\w$"]+$/;
+const FAMILY_OF_CHECK = /^(?:ai\.[a-z-]+\.)?(secrets|db|auth)(?:[._]|$)/;
+// Extra rule beside R3, for AI findings only: same class and file, lines within 5 of
+// each other, and a shared key noun in resource or title. Two different tables never merge.
+const NOUNS = new Set(['card', 'webhook', 'delete', 'bucket', 'policy', 'rls', 'storage', 'payment', 'refund', 'session', 'cookie', 'token', 'signup', 'login', 'password', 'upload', 'invoice', 'subscription', 'checkout', 'admin', 'redirect', 'cors']);
+const STEMS = { deletion: 'delete', deleted: 'delete', deletes: 'delete', deleting: 'delete', policies: 'policy', cards: 'card', webhooks: 'webhook', buckets: 'bucket', payments: 'payment', refunds: 'refund', tokens: 'token' };
+// Rule 3 (one problem, phrased several ways): findings from the AI passes that sit in one file within 3 lines
+// and share at least 2 significant words across check, resource and title are one problem seen by
+// several passes (any class). Different tables never merge. Words are cut to 5 letters so
+// "subscription(s)", "cancel(led)" and "submit(s)" compare equal. This is a heuristic and says so here.
+const STOP_WORDS = new Set('a an the of is are was be to and or in on at with without not no never but for any all it its as by from that this so when even only can does do doesn did has have had will would should into than then there their they them you your user users page route function endpoint table row rows field fields value values data after before while still just also more most once same other new own get set via per each both either'.split(' '));
+// Spec R3. Two findings are one when check and resource are the same, or when
+// one names the other's id in same_as. Line distance never merges anything.
+const same = (a, b) => (a.check === b.check && a.resource === b.resource) ||
+    (!!b.same_as && b.same_as === a.id) ||
+    (!!a.same_as && a.same_as === b.id);
+const words = (text) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => STEMS[word] ?? word);
+const nounsOf = (g) => new Set(words(`${g.resource} ${g.title}`).filter((word) => NOUNS.has(word)));
+const isQualified = (resource) => QUALIFIED_NAME.test(resource);
+const tableOf = (resource) => resource.toLowerCase().split('.').at(-1) ?? '';
+const lineGap = (a, b) => Math.max(a.line, b.line) - Math.min(a.end_line ?? a.line, b.end_line ?? b.line);
+function near(a, b) {
+    if (!isAiFinding(a) || !isAiFinding(b) || a.class !== b.class || a.file !== b.file)
+        return false;
+    if (lineGap(a, b) > NEAR_LINE_GAP)
+        return false;
+    if (isQualified(a.resource) && isQualified(b.resource) && tableOf(a.resource) !== tableOf(b.resource))
+        return false;
+    const nounsOfB = nounsOf(b);
+    return [...nounsOf(a)].some((word) => nounsOfB.has(word)) || (tableOf(a.resource) === tableOf(b.resource) && IDENTIFIER.test(tableOf(a.resource)));
+}
+// Rule 2 (same family in one place): findings in one file whose line ranges overlap and whose checks
+// are in the same family (secrets.*, db.*, auth.*) are one problem seen twice. A scan and an AI
+// finding in the same class and file within 3 lines are the same even when same_as is missing.
+// Neither rule merges findings that are about two different tables.
+const familyOf = (g) => FAMILY_OF_CHECK.exec(g.check)?.[1] ?? null;
+const differentTables = (a, b) => isTableName(a.resource) && isTableName(b.resource) && tableOf(a.resource) !== tableOf(b.resource);
+const isScan = (g) => g.sources.some((source) => source.startsWith('scan:'));
+const isAiOnly = (g) => g.sources.length > 0 && g.sources.every((source) => source.startsWith('ai:'));
+function nearby(a, b) {
+    if (a.file !== b.file || differentTables(a, b))
+        return false;
+    const gap = lineGap(a, b);
+    if (a.class === b.class && ((isScan(a) && isAiOnly(b)) || (isScan(b) && isAiOnly(a))) && gap <= NEARBY_LINE_GAP)
+        return true;
+    const family = familyOf(a);
+    return !!family && family === familyOf(b) && a.check !== b.check && gap <= 0;
+}
+const stem = (word) => word.slice(0, STEM_LENGTH);
+const significantWords = (g) => {
+    const checkName = g.check.split('.').at(-1) ?? '';
+    const text = `${g.resource} ${checkName.replace(/[-_]/g, ' ')} ${g.title}`;
+    return new Set(words(text).filter((word) => word.length > MIN_SIGNIFICANT_WORD_LENGTH && !STOP_WORDS.has(word) && !/^\d+$/.test(word)).map(stem));
+};
+const sharedCount = (a, b) => [...a].filter((word) => b.has(word)).length;
+function sameProblem(a, b) {
+    if (!isAiFinding(a) && !isAiFinding(b))
+        return false;
+    if (a.file !== b.file || differentTables(a, b) || lineGap(a, b) > SAME_PROBLEM_LINE_GAP)
+        return false;
+    if (a.claim_id && b.claim_id && a.claim_id !== b.claim_id)
+        return false; // two different promises are two problems
+    // A scan finding keeps its class; the AI passes file one problem under different classes, so between AI
+    // copies a class change needs 3 shared words and a gap of at most 1 line.
+    const isCrossClass = a.class !== b.class;
+    if (isCrossClass && (isScan(a) || isScan(b) || lineGap(a, b) > CROSS_CLASS_LINE_GAP))
+        return false;
+    return sharedCount(significantWords(a), significantWords(b)) >= (isCrossClass ? SHARED_WORDS_CROSS_CLASS : SHARED_WORDS_SAME_CLASS);
+}
+const trimEvidence = (evidence) => collapse(evidence).slice(0, MAX_EVIDENCE_LENGTH);
+/** Fold a duplicate into the finding that already stands for it: the higher rating wins, empty fields are filled. */
+function absorb(into, duplicate) {
+    (into.merged ??= []).push(duplicate);
+    for (const source of duplicate.sources)
+        if (!into.sources.includes(source))
+            into.sources.push(source);
+    if (duplicate.evidence && !into.evidences.includes(duplicate.evidence))
+        into.evidences.push(duplicate.evidence);
+    if (SEV[duplicate.severity] > SEV[into.severity])
+        into.severity = duplicate.severity;
+    if (CONF[duplicate.confidence] > CONF[into.confidence])
+        into.confidence = duplicate.confidence;
+    if (!into.fix && duplicate.fix)
+        into.fix = duplicate.fix;
+    if (!into.claim_id && duplicate.claim_id)
+        into.claim_id = duplicate.claim_id;
+    if (!into.why && duplicate.why)
+        into.why = duplicate.why;
+    if (!into.first_action && duplicate.first_action)
+        into.first_action = duplicate.first_action;
+    if (!into.who_acts && duplicate.who_acts)
+        into.who_acts = duplicate.who_acts;
+}
+/** The copy that shares the most significant words with the others (the common phrasing), then the shorter title. */
+function clearestPhrasing(copies) {
+    const wordSets = copies.map(significantWords);
+    const scored = copies.map((copy, index) => {
+        const own = significantWords(copy);
+        return { copy, score: wordSets.reduce((total, other, otherIndex) => total + (index === otherIndex ? 0 : sharedCount(own, other)), 0) };
+    });
+    return scored.sort((x, y) => y.score - x.score || x.copy.title.length - y.copy.title.length).at(0)?.copy;
+}
+/** Evidence without lines that another line already contains, at most three, in sorted order. */
+function distinctEvidence(evidences) {
+    const kept = [];
+    for (const evidence of evidences.map(trimEvidence).sort()) {
+        if (evidence && !kept.some((other) => other === evidence || other.includes(evidence) || evidence.includes(other)))
+            kept.push(evidence);
+    }
+    return kept.slice(0, MAX_EVIDENCES);
+}
+function settle(merged) {
+    const copies = merged.merged ?? [];
+    // A scan finding's own title stays; among AI copies the clearest phrasing wins.
+    if (copies.length > 1 && !isScan(merged)) {
+        const best = clearestPhrasing(copies);
+        if (best) {
+            merged.title = best.title;
+            if (best.fix)
+                merged.fix = best.fix;
+        }
+    }
+    merged.evidences = distinctEvidence(merged.evidences);
+    // Identity anchor (spec 0.2 R1.3): the scan finding's own matched text when a scan source exists, else the
+    // smallest evidence line in sorted order. Never the order the passes happened to arrive in.
+    const scanEvidence = copies.filter(isScan).map((copy) => copy.evidence).filter(Boolean).map(trimEvidence).sort();
+    merged.evidences = [...merged.evidences].sort();
+    merged.anchor = scanEvidence[0] ?? merged.evidences[0] ?? '';
+    delete merged.merged;
+}
+export function mergeFindings(findings) {
+    const scanFirst = (g) => (isScan(g) ? 0 : 1);
+    const kept = [];
+    for (const finding of [...findings].sort((a, b) => scanFirst(a) - scanFirst(b))) {
+        const hit = kept.find((k) => same(k, finding) || (k.merged ?? []).some((copy) => same(copy, finding) || near(copy, finding) || nearby(copy, finding) || sameProblem(copy, finding)));
+        if (hit)
+            absorb(hit, finding);
+        else
+            kept.push({ ...finding, sources: [...finding.sources], evidences: finding.evidence ? [finding.evidence] : [], merged: [finding] });
+    }
+    const seenIds = new Map();
+    for (const merged of kept) {
+        settle(merged);
+        const count = (seenIds.get(merged.id) ?? 0) + 1;
+        seenIds.set(merged.id, count);
+        if (count > 1)
+            merged.id = `${merged.id}-${count}`;
+    }
+    return kept.sort((a, b) => SEV[b.severity] - SEV[a.severity] || a.file.localeCompare(b.file) || a.line - b.line);
+}
+const isCriticalDoubt = (g, cannotTell) => g.severity === 'critical' && g.confidence === 'likely' && !!g.claim_id && cannotTell.has(g.claim_id);
+// Spec R1. Any critical or high blocks, certain or likely. A likely critical
+// whose claim came back cannot_tell is not counted as a blocker; it makes the
+// verdict inconclusive instead. A real blocker beats inconclusive.
+export function verdictFor(findings, { unfinished = [], cannotTell = new Set(), light = false } = {}) {
+    const doubtful = findings.filter((g) => isCriticalDoubt(g, cannotTell));
+    const blockers = findings.filter((g) => (g.severity === 'critical' || g.severity === 'high') && !doubtful.includes(g));
+    // A light check has partial coverage, so it can never be a go.
+    const isIncomplete = unfinished.length > 0 || doubtful.length > 0 || light;
+    const verdict = blockers.length > 0 ? 'not yet' : isIncomplete ? 'inconclusive' : 'go';
+    return { verdict, blockers, doubtful, unfinished };
+}

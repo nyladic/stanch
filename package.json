@@ -1,0 +1,27 @@
+{
+  "name": "stanch",
+  "version": "0.2.0",
+  "description": "Launch audit for AI-built apps. 0.1: deterministic scan stage.",
+  "type": "module",
+  "bin": {
+    "stanch": "dist/bin/stanch.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "check": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
+    "lint": "eslint src bin test --max-warnings 0",
+    "lint:file": "eslint --max-warnings 0"
+  },
+  "license": "Apache-2.0",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

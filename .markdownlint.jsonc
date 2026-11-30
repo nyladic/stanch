@@ -1,0 +1,8 @@
+{
+  // Paragraphs are one line each, and README opens with inline HTML.
+  "MD013": false,
+  "MD033": false,
+  "MD041": false,
+  // The contact address is exact help wording, so it stays a bare address.
+  "MD034": false
+}

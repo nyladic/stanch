@@ -1,0 +1,1 @@
+export default function H(){ return <><a href="/app/pricing">a</a><a href="/fr/pricing">b</a><a href="/old/x/y">c</a><a href="/legacy">d</a><a href="/files/guide.pdf">e</a><a href="/missing">f</a></>; }

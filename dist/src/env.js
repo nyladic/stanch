@@ -1,0 +1,7 @@
+// The one place environment variables are read. Everything else asks for a named value or a copy.
+/** The value of one variable, or undefined when it is not set. */
+export const readEnv = (name) => process.env[name];
+/** Every variable that is set, as a plain object a child process can be given. */
+export function copyEnv() {
+    return Object.fromEntries(Object.entries(process.env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]])));
+}

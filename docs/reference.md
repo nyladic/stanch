@@ -1,0 +1,155 @@
+# Reference
+
+Everything Stanch does, what it writes, and where it stops. For the design behind it, see [architecture.md](architecture.md). For a short start, see the [README](../README.md).
+
+## Commands
+
+Four commands run inside Claude Code. The rest are terminal commands that those commands call, and you can run them yourself too. From the plugin folder, run them as `node dist/bin/stanch.js <command>`.
+
+| Command | What it does |
+| --- | --- |
+| `/stanch:check` | Runs a light check by default. It tells you what leaves your computer, runs the full free scan, launches at most 3 AI subagents as foreground subagents, checks that every shard finished, writes the report and shows the verdict. See [Light and full modes](#light-and-full-modes). |
+| `/stanch:check full` | Runs the whole audit, every AI pass over every planned file. It warns you first that it uses much more of your plan. |
+| `/stanch:status` | Runs `node dist/bin/stanch.js status .` and shows the counts and the next open problem. |
+| `/stanch:report` | Rebuilds the report from the stored state and shows the verdict and the report path. |
+| `/stanch:fix S-001` | Fixes one finding on its own branch in a separate worktree, re-checks it, and tells you how to review and merge it. Only you can run it, Claude never starts it alone. |
+| `node dist/bin/stanch.js scan [dir] [--light] [--no-audit] [--no-history] [--audit-snapshot=FILE]` | The deterministic stage. Reads the project, runs every check, and writes `.stanch/scan.json` and `.stanch/map.json`. `--light` makes the shard plan a light plan (see below). `--no-audit` skips the dependency advisory lookup, `--no-history` skips the git history scan for keys, and `--audit-snapshot` reads advisories from a saved file so a run can be repeated offline. |
+| `node dist/bin/stanch.js report [dir]` | Merges the scan and the AI pass files, decides the verdict, syncs the findings memory, and writes `.stanch/report.md` and `.stanch/report.html`. It prints the verdict and up to five blockers. |
+| `node dist/bin/stanch.js status [dir]` | Prints how many findings are in each status and the next open one. It only reads the memory. |
+| `node dist/bin/stanch.js shards [dir]` | Lists planned AI shard files that are missing. It exits 0 when all are present and 1 when some are not. |
+| `node dist/bin/stanch.js fix-prepare <dir> <id>` | Makes the fix worktree and branch for one finding and records the allowed paths. It refuses secrets, dirty files and protected files. |
+| `node dist/bin/stanch.js fix-finish <dir> <id>` | Checks the diff against the allowed paths, commits it, scans again, and compares with the scan taken before. |
+| `node dist/bin/stanch.js fix-verify <dir> <id>` | Reads the fresh-context check file and marks the finding verified only if that file proves it. |
+
+`dir` defaults to the current folder. `fix-finish` and `fix-verify` accept the project folder or the fix worktree.
+
+## Light and full modes
+
+A light check is the default, so a run stays small on your Claude plan. The scan is free in both modes, because it is plain code and uses none of your plan. Only the AI passes cost anything.
+
+| | Light (`/stanch:check`) | Full (`/stanch:check full`) |
+| --- | --- | --- |
+| Scan | All of it | All of it |
+| AI subagents | At most 3 | Every pass, split into shards of 25 files |
+| Passes | `access`, `money-data` and `general` | All six |
+| Files | Up to 25 per shard, the riskiest first | Every planned file |
+| Cost | A few minutes and a small part of a Pro plan | Much more, and on a large app a big share of a Pro plan's limit |
+| Verdict | `not yet` or `inconclusive`, never `go` | `go`, `not yet` or `inconclusive` |
+
+The `access` shard takes the first 25 files of the access plan, which is ordered by risk (API routes, then server functions, then SQL, then browser files that touch the database). The `money-data` shard takes the first 25 files that mention payments, webhooks, cookies, uploads or account deletion. The `general` shard takes up to 25 files, first those the scan flagged (worst severity first) and then routes, migrations and payment code, each group ordered by risk and then by name.
+
+Light mode is a declared scope. `map.json` carries `scopePlan.mode` as `light` and marks the skipped passes (`flows`, `claims` and `logic`) as skipped. The report treats a skipped pass as not run by choice and not as a failure, so it does not turn the verdict into a false inconclusive for that reason. It still lists them under not checked, and says at the top "Light check. It looked at the riskiest files only. Run /stanch:check full for everything." A light run never marks a stored finding as gone, because it did not read every file. A pass that light mode did run and that fails to finish still makes the verdict inconclusive.
+
+To compute a light plan yourself, run `node dist/bin/stanch.js scan . --light`.
+
+## The report
+
+The verdict is one of three words.
+
+| Verdict | Meaning |
+| --- | --- |
+| `go` | Every step finished, and nothing at the blocking level was found. |
+| `not yet` | At least one blocker was found. |
+| `inconclusive` | No blocker was found, but a step did not finish or a serious promise could not be judged. |
+
+How it is decided, in order.
+
+1. A blocker is a critical or high finding that is not marked as development only. Any blocker gives `not yet`, even when other steps did not finish.
+2. Without a blocker, an unfinished step gives `inconclusive`. A step is unfinished when its file is missing, is not valid JSON, is stale (its fingerprint differs from the current files), has status failed or partial, or did not read every planned file and did not exclude it with a reason. An unsupported stack also counts. So does any deterministic check the scan skipped (`scan.json` `notRun`, each with a reason): dependency advisories without a lockfile, with an unsupported lockfile (`bun.lockb`), with `--no-audit` or after an audit failure, and git history in a folder that is not a git repository, is a subdirectory of one, or was scanned with `--no-history`. A project with no `package.json` has no dependencies to audit. That is listed in `notApplicable` and is not unfinished. A run is also unfinished without a valid `map.json` whose scope plan carries the scan's fingerprint.
+
+The fingerprint hashes every file a scan may read. These are tracked files and untracked files that are not ignored (never `.stanch`, `.git` or `node_modules`). `stanch report` recomputes it and compares it with the scan, the plan and every AI envelope, so an edit or a new file after the scan makes the run unfinished and nothing is marked `gone`.
+3. Without a blocker, a critical but only likely finding about a promise the claims pass could not judge also gives `inconclusive`.
+4. Otherwise the verdict is `go`.
+
+A missing or broken step never counts as zero findings. A clean `go` means Stanch found nothing in what it could see, not that the app is safe.
+
+The markdown report starts with the verdict and one sentence of why, then "Fix these first" with at most five items, then findings grouped by cause, what was checked, what could not run, and a "Need a hand?" section. `report.html` is the same content as one self-contained page with no network calls.
+
+Some AI findings are capped. A finding that says a route lacks authentication and is rated high or critical needs a reason the route should not be public, or it is capped at medium. A logic finding needs a concrete failing scenario, or it is capped at medium and marked likely.
+
+## The findings memory
+
+Findings are remembered between runs in `.stanch/state.json`, with every change appended to `.stanch/events.jsonl`.
+
+Ids look like `S-001` and are never reused. A finding keeps its id when its key matches. The key is built from the check id, the check version, the resource, a hash of the matched text and an occurrence number. The file path is not part of the key, so a finding follows a file that is renamed in git or whose old path no longer exists. When Stanch cannot tell, it makes a new id and flags the old one as possibly moved. A finding found only by an AI pass has no stable matched text, so a model that quotes different lines on a rerun can produce a new id.
+
+Statuses.
+
+| Status | Meaning |
+| --- | --- |
+| `open` | Seen and not handled. |
+| `in_progress` | A fix is being made. |
+| `fixed` | A fix is committed and waits for the fresh re-check. |
+| `verified` | The fresh re-check said the problem is absent. |
+| `unverified` | A fix was made but proof is missing or negative. |
+| `failed` | A fix attempt changed nothing, went out of scope, or added a serious finding. |
+| `wont_fix` | You decided to leave it. |
+| `rotated_by_user` | You rotated a leaked secret. Only secrets may use it. |
+| `gone` | No longer found. |
+
+A finding is marked `gone` only when the run was complete and read the finding's file. An inconclusive run marks nothing gone, and `stanch status` says so. A gone finding that comes back is reopened. Illegal moves, such as `verified` to `failed`, are refused.
+
+## The fix flow
+
+1. `fix-prepare` refuses a secret and prints the rotation steps instead. It also refuses when the file has uncommitted changes, when the file is protected, or when the branch or worktree already exists.
+2. It makes a worktree beside the project, in `.stanch-worktrees/<project>-<id>`, on a new branch `stanch/fix-<id>` from the current commit. Your working folder is not touched. It also takes a baseline scan.
+3. One fixer subagent works inside the worktree. A guard hook runs before every Edit, Write, MultiEdit and NotebookEdit there. It is active only for a valid `.stanch-fix/scope.json` in the folder `fix-prepare` made, while that finding is `in_progress` in the store. Any other folder, even under `.stanch-worktrees`, is left alone. When active it denies a write outside the finding's file, outside new files in its folder, through a symlink, or to a protected path.
+4. Protected paths are always denied. They are tests and specs, `.stanch` folders, `.git`, env files, lockfiles, CI files, Docker files, migrations (except new migration files for database findings), and Stanch's own plugin files.
+5. `fix-finish` checks the diff again and inspects the staged diff for credentials (the secret formats Stanch knows, passwords in URLs, hardcoded password and token values). If it finds one it refuses, commits nothing and gives `failed`. Otherwise it commits with `fix(stanch): <id> <title>` and scans the worktree. New critical or high findings give `failed`. A check that still reports the finding gives `unverified`. The finding's check must also have completed in both the baseline and the post-fix scan (scan status `done`, and the check not in `notRun`). A crashed or skipped check gives `unverified`, never `fixed`. Otherwise the status is `fixed`.
+6. A fresh subagent, with no view of the fixer's reasoning, answers one question and writes `.stanch/verify-<id>.json`. `fix-verify` marks the finding `verified` only when the post-fix check was complete (`checkComplete` in `result.json`) and that file names this commit and this check and says `absent`. A missing, stale or partial file means unverified.
+7. You review the branch with `git diff main...stanch/fix-<id>` and merge it yourself, or remove it with `git worktree remove` and `git branch -D`. Stanch never merges and never pushes.
+
+## Files Stanch writes
+
+| File | Written by | Contents |
+| --- | --- | --- |
+| `.stanch/scan.json` | scan | Checks, findings, scope, tool versions and the project fingerprint. |
+| `.stanch/map.json` | scan | Routes, claims, and the scope plan with its shards. |
+| `.stanch/ai-<pass>.json` or `ai-<pass>-<n>.json` | AI passes | One envelope for each shard. |
+| `.stanch/report.md` and `.stanch/report.html` | report | The report, mode 0600. |
+| `.stanch/state.json` | report and fix | The findings memory. |
+| `.stanch/events.jsonl` | report and fix | The append-only change log. |
+| `.stanch/state.lock` | any writer | Held while a process writes, removed after. |
+| `.stanch/verify-<id>.json` | the fresh check | Proof for one fix. |
+| `.stanch-worktrees/<project>-<id>/` | fix-prepare | The fix worktree, next to the project folder. Inside it `.stanch-fix/` holds `scope.json`, `baseline.json` and `result.json`. |
+| branch `stanch/fix-<id>` | fix-prepare, fix-finish | The fix commit. |
+
+The `.stanch` folder is mode 0700 and its files 0600 (also `.stanch-fix` in a fix worktree). Stanch creates them that way and corrects older ones on every run. On Windows modes do not apply. Add `.stanch/` to your `.gitignore`.
+
+Secret values are masked in everything Stanch writes. That covers `scan.json`, `map.json` (claims included), `state.json`, `events.jsonl`, `report.md`, `report.html` and what the commands print. Masking covers the known key formats, `password`, `token` and `secret` assignments of any length, and the whole user part of a URL (`scheme://user:password@host`, except a bare `git@`). Only Stanch's own tokens, such as `[credential secret, 12 chars]` or `sk_l[masked]`, count as already masked. `...` inside a value does not. AI agents write their envelopes themselves, so the report masks every string of every envelope and verify file on read, before using or storing it.
+
+Paths in a fix scope are compared as the file system does. They are case-sensitive on Linux, so allowing `src/foo.ts` does not allow a tracked `src/FOO.ts`. On macOS and Windows a path is first mapped to the spelling git tracks.
+
+## What leaves the computer
+
+1. The code Claude reads goes to Anthropic under your own Claude terms, as in any Claude Code session.
+2. `npm audit` sends package names and versions to your npm registry, which is `registry.npmjs.org` by default.
+3. `osv-scanner`, when installed, sends package names and versions to `api.osv.dev`. Both hosts are declared in `plugin.json` under `network.hosts`.
+4. Nothing goes to Nyladic. Stanch has no server and no account.
+
+## Limits
+
+1. Stanch reads code only. It cannot see your Supabase dashboard, hosting settings or live environment values, and marks what depends on them as unknown.
+2. It does not run your app or attack it.
+3. AI passes can miss things and can be wrong. Likely findings are a prompt to look.
+4. A pass file list is at most 25 files for each shard, ordered by risk.
+5. Stanch never edits a secret. You rotate it.
+6. A fix touches one finding in one file. A change that needs several files needs a person.
+7. The findings memory keeps the last 50 runs.
+8. Node 20 or later is needed, and a fix needs a git repository with at least one commit.
+
+## Supported stacks
+
+Next.js or Vite with Supabase gets every check. Any other stack gets the generic checks only, such as leaked keys, CI settings, Docker settings, dependency advisories and promises. The report says so and the verdict is `inconclusive` unless a blocker is found.
+
+## Ids and help
+
+Ids are shown as S-001. Lowercase works, and leading zeros are optional, so `s-001`, `S-001`, `s001` and ` S-1 ` all mean S-001, in `/stanch:fix` and in `fix-prepare`, `fix-finish` and `fix-verify`. An id that does not exist prints the closest open ids.
+
+Every slash command first runs `node --version` and stops with a plain message when Node is missing or older than 20.
+
+Stanch is free and runs on your own Claude. Most of this you can fix yourself, and /stanch:fix helps.
+
+Stuck on anything, a key to rotate, a dashboard setting, a fix that will not pass? Write to hello@nyladic.com. A person reads every message and replies within two days.
+
+Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the repository link and we will run the check for you.

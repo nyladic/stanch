@@ -1,0 +1,57 @@
+{
+ "stanch": "0.1",
+ "kind": "ai",
+ "pass": "money-data",
+ "status": "done",
+ "fingerprint": "sha256:aaaa",
+ "scope": [],
+ "excluded": [],
+ "errors": [],
+ "claims": [
+  {
+   "claim_id": "Q1",
+   "claim": "Is the amount set server-side?",
+   "outcome": "kept (safe)",
+   "evidence": [
+    {
+     "file": "lib/plans.ts",
+     "line": 2
+    }
+   ]
+  },
+  {
+   "claim_id": "Q2",
+   "claim": "Paid after charge?",
+   "outcome": "broken (unsafe)",
+   "evidence": [
+    {
+     "file": "app/api/checkout/route.ts",
+     "line": 11
+    }
+   ]
+  },
+  {
+   "claim_id": "Q3",
+   "outcome": "cannot_tell",
+   "evidence": []
+  }
+ ],
+ "findings": [
+  {
+   "id": "M-001",
+   "check": "ai.money-data.checkout-card-stored",
+   "resource": "checkout-card-stored",
+   "class": "auth",
+   "severity": "critical",
+   "confidence": "certain",
+   "file": "app/api/x/route.ts",
+   "line": 5,
+   "title": "t checkout-card-stored",
+   "evidence": "e",
+   "fix": "f",
+   "sources": [
+    "ai:money-data"
+   ]
+  }
+ ]
+}

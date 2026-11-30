@@ -1,0 +1,58 @@
+import { replay } from './checks/database.js';
+import { extractClaims } from './checks/claims.js';
+import { buildScopePlan } from './plan.js';
+import { captured } from './text.js';
+const ENV_USE = [/process\.env\.([A-Z_][A-Z0-9_]*)/g, /process\.env\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\]/g, /import\.meta\.env\.([A-Z_][A-Z0-9_]*)/g,
+    /os\.environ(?:\.get)?[\[(]\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g, /os\.getenv\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g];
+const ENV_DECLARATION = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
+const ENV_USE_FILE = /\.(js|jsx|ts|tsx|mjs|cjs|mts|vue|svelte|py)$/;
+const MAP_ENV_FILE = /(^|\/)\.env(\.[\w.]+)?$/;
+/** Every environment variable the project declares in a .env file or reads in code, by name. */
+function collectEnv(ctx) {
+    const env = new Map();
+    const entry = (name) => {
+        const known = env.get(name);
+        if (known)
+            return known;
+        const created = { name, declared: false, uses: [] };
+        env.set(name, created);
+        return created;
+    };
+    for (const f of ctx.files) {
+        if (MAP_ENV_FILE.test(f.rel)) {
+            for (const line of f.lines) {
+                const declaration = ENV_DECLARATION.exec(line);
+                if (declaration)
+                    entry(captured(declaration, 1)).declared = true;
+            }
+            continue;
+        }
+        if (!ENV_USE_FILE.test(f.rel))
+            continue;
+        f.lines.forEach((line, i) => {
+            for (const pattern of ENV_USE)
+                for (const match of line.matchAll(pattern))
+                    entry(captured(match, 1)).uses.push({ file: f.rel, line: i + 1 });
+        });
+    }
+    return [...env.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+export function buildMap(ctx, { light = false, findings = [], fingerprint = null } = {}) {
+    const state = replay(ctx);
+    const tables = [...state.tables.values()].filter((t) => t.declared).sort((a, b) => a.name.localeCompare(b.name))
+        .map((t) => ({ name: t.name, file: t.file, line: t.line, columns: t.columns, rls: t.rls, policies: [...t.policies.keys()].sort() }));
+    const claims = extractClaims(ctx);
+    return {
+        stanch: '0.1',
+        stack: { name: ctx.stack.name, supported: ctx.stack.supported, genericOnly: !ctx.stack.supported },
+        routes: ctx.routes.map((r) => ({ kind: r.kind, path: r.path, file: r.file, ...(r.methods ? { methods: r.methods } : {}) })),
+        migrations: state.files.map((file) => ({ file, tables: tables.filter((t) => t.file === file).map((t) => t.name) })),
+        tables,
+        buckets: [...state.buckets.values()].map((b) => ({ name: b.name, public: b.public, file: b.file, line: b.line })).sort((a, b) => a.name.localeCompare(b.name)),
+        env: collectEnv(ctx),
+        claims,
+        clientFiles: [...ctx.browser].sort(),
+        fingerprint,
+        scopePlan: { ...buildScopePlan(ctx, claims, { light, findings }), fingerprint },
+    };
+}
