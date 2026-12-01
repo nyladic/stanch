@@ -1,7 +1,7 @@
 {
   "name": "stanch",
   "version": "0.2.0",
-  "description": "Launch audit for AI-built apps. 0.1: deterministic scan stage.",
+  "description": "A launch check for apps built with AI. Finds, explains, fixes and remembers the problems that hurt real users.",
   "type": "module",
   "bin": {
     "stanch": "dist/bin/stanch.js"
