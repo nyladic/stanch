@@ -16,12 +16,12 @@ test('windows paths match across slash style, drive letter case and trailing sep
 });
 
 test('posix paths stay case sensitive', () => {
-  assert.ok(isSamePath('/work/app/', '/work/app'));
-  assert.ok(!isSamePath('/work/App', '/work/app'));
+  assert.ok(isSamePath('/work/app/', '/work/app', path.posix));
+  assert.ok(!isSamePath('/work/App', '/work/app', path.posix));
 });
 
 test('canonicalPath resolves a link and a relative segment to the real folder', () => {
-  const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-canon-')));
+  const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-canon-')));
   fs.mkdirSync(path.join(real, 'a'));
   const link = path.join(real, 'link');
   try { fs.symlinkSync(path.join(real, 'a'), link, 'dir'); } catch { return; }

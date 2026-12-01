@@ -28,6 +28,8 @@ test('fix-finish without a git identity throws a plain StanchError that says how
   assert.ok(prepared.ok);
   fs.appendFileSync(path.join(prepared.worktree, 'supabase/migrations/001.sql'), 'alter table public.orders enable row level security;\n');
   for (const key of ['user.name', 'user.email']) execFileSync('git', ['config', '--unset', key], { cwd: dir });
+  // macOS and some Linux hosts invent a name from the login and host name. This makes git refuse to guess everywhere.
+  execFileSync('git', ['config', 'user.useConfigOnly', 'true'], { cwd: dir });
   await withoutGitIdentity(async () => {
     await assert.rejects(finish(dir, 'S-003', { store }), (error: unknown) => {
       assert.ok(error instanceof StanchError);
