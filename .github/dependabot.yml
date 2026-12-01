@@ -17,6 +17,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: build
+    # Majors are a deliberate upgrade, never a weekly bump. @types/node stays on 20 to match the oldest Node we support.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       dev:
         patterns: ["*"]
