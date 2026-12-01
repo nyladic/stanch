@@ -1,5 +1,6 @@
 import { mk, lineOf } from '../finding.js';
 import { isJs, hasUseClient, patternRegex } from '../context.js';
+import { escapeRegExp } from '../text.js';
 const SESSION_CHECK = /\b(?:getUser|getSession|getServerSession|getToken|jwtVerify|verifyToken|currentUser)\s*\(|\bauth\s*\(\s*\)|auth\.getUser|auth\.getSession/;
 const UNGUARDED_PATH = /webhook|\bhook\b|-hook|cron|callback/i;
 /** Endpoints that are public by design: never critical on missing auth alone. */
@@ -32,7 +33,7 @@ function helpersMatching(ctx, pattern) {
     }
     return names;
 }
-const callPattern = (name) => new RegExp(`\\b${name}\\s*\\(`);
+const callPattern = (name) => new RegExp(`\\b${escapeRegExp(name)}\\s*\\(`);
 const callsAny = (text, names) => [...names].some((name) => callPattern(name).test(text));
 function checkServiceRoleRoutes(ctx, routes, serviceHelpers, hasIdentity) {
     const out = [];

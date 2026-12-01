@@ -1,6 +1,7 @@
 import type { Ctx, Finding } from '../types.js';
 import { mk } from '../finding.js';
 import { isJs } from '../context.js';
+import { escapeRegExp } from '../text.js';
 import { isTrueExpression } from './sql-parse.js';
 import { replay } from './sql-replay.js';
 import type { Fn, Policy, SqlState, Table } from './sql-replay.js';
@@ -96,7 +97,7 @@ function isTokenLookup(sql: string): boolean {
   const name = tokenParameter(signature[1] ?? '');
   if (!name) return false;
   const body = (DOLLAR_BODY.exec(sql)?.[2] ?? '').toLowerCase();
-  if (!new RegExp(`\\bwhere\\s+[\\w."]+\\s*=\\s*${name.toLowerCase()}\\b`).test(body)) return false;
+  if (!new RegExp(`\\bwhere\\s+[\\w."]+\\s*=\\s*${escapeRegExp(name.toLowerCase())}\\b`).test(body)) return false;
   if (TOKEN_LISTING.test(body)) return false;
   return (body.match(/\bfrom\b/g) ?? []).length === 1 && !/\blimit\s+(?!1\b)\d+/.test(body);
 }

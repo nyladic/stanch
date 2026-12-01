@@ -1,5 +1,6 @@
 import { mk } from '../finding.js';
 import { isJs } from '../context.js';
+import { escapeRegExp } from '../text.js';
 import { isTrueExpression } from './sql-parse.js';
 import { replay } from './sql-replay.js';
 const PUBLIC_SCHEMA = 'public';
@@ -63,7 +64,7 @@ function isTokenLookup(sql) {
     if (!name)
         return false;
     const body = (DOLLAR_BODY.exec(sql)?.[2] ?? '').toLowerCase();
-    if (!new RegExp(`\\bwhere\\s+[\\w."]+\\s*=\\s*${name.toLowerCase()}\\b`).test(body))
+    if (!new RegExp(`\\bwhere\\s+[\\w."]+\\s*=\\s*${escapeRegExp(name.toLowerCase())}\\b`).test(body))
         return false;
     if (TOKEN_LISTING.test(body))
         return false;

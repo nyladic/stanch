@@ -20,7 +20,7 @@ const USING_CLAUSE = /\busing\s*\(/i;
 
 const WITH_CHECK_CLAUSE = /\bwith check\s*\(/i;
 
-const POLICY_ROLES = /\bto ((?:[\w"]+ ?,? ?)+?)(?= using| with check|$)/i;
+const POLICY_ROLES = /\bto ([\w"][\w", ]*?)(?= using| with check|$)/i;
 
 const POLICY_COMMAND = /\bfor (all|select|insert|update|delete)\b/i;
 

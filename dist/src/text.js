@@ -35,3 +35,7 @@ export function errorDetail(error) {
 }
 /** Text with Windows line endings turned into Unix ones, so every reader can split and match on \n alone. */
 export const withUnixLineEndings = (text) => text.replace(/\r\n/g, '\n');
+/** Text with every regular expression special character escaped, so it matches only itself. */
+export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+/** A pattern for `name` as a whole identifier, not part of a longer name or a property access. */
+export const identifierPattern = (name) => new RegExp(`(?<![\\w$.])${escapeRegExp(name)}(?![\\w$])`);

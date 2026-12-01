@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+1. A file built to make a pattern backtrack can no longer slow the scan. The 'use client' check is a plain scan now, and the policy role pattern is flat.
+2. Every pattern built from a name found in your code escapes that name in full, through one shared helper.
+
 ## 0.2.0 (2026-12-01)
 
 1. The source is TypeScript in `src/` and `bin/`, compiled to a committed `dist/`. Behaviour is unchanged, and nothing changes for users, who now need Node 20 or newer.

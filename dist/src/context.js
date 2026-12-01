@@ -5,7 +5,7 @@ import { Masker } from './mask.js';
 import { toPosix } from './paths.js';
 import { isRecord, parseJson, parsePackageJson } from './parse.js';
 import { MAX_BYTES, BINARY_SNIFF_BYTES } from './config.js';
-import { captured, withUnixLineEndings } from './text.js';
+import { captured, escapeRegExp, withUnixLineEndings } from './text.js';
 // Never listed: dependencies and our own output. GENERATED_DIRS are build output or vendored code: skipped, but listed as not checked.
 const HIDDEN_DIRS = new Set(['node_modules', '.git', '.stanch']);
 const GENERATED_DIRS = new Set(['.next', 'dist', 'build', '.venv', 'venv', '__pycache__', '.turbo', 'coverage', '.svelte-kit', '.nuxt', '.output', '.vercel', 'vendor', 'third_party', 'bower_components']);
@@ -178,7 +178,7 @@ export function patternRegex(pattern) {
         else if (seg.startsWith(':'))
             re += '/[^/]+';
         else
-            re += '/' + seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            re += '/' + escapeRegExp(seg);
     }
     return new RegExp(`^${re || '/'}/?$`);
 }
@@ -228,8 +228,29 @@ function buildRoutes(ctx) {
         routes.push(...reactRouterRoutes(ctx.files));
     return routes.sort((a, b) => (a.kind + a.path + a.file).localeCompare(b.kind + b.path + b.file));
 }
+const USE_CLIENT = /^['"]use client['"]/;
+const USE_CLIENT_LENGTH = "'use client'".length;
+/** Whether the file opens with a 'use client' directive, after any whitespace and comments. A scan, not a regex, so no input can make it slow. */
 export function hasUseClient(text) {
-    return /^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*['"]use client['"]/.test(text);
+    let at = 0;
+    for (;;) {
+        while (at < text.length && /\s/.test(text.charAt(at)))
+            at++;
+        if (text.startsWith('/*', at)) {
+            const close = text.indexOf('*/', at + 2);
+            if (close === -1)
+                return false;
+            at = close + 2;
+        }
+        else if (text.startsWith('//', at)) {
+            const close = text.indexOf('\n', at + 2);
+            if (close === -1)
+                return false;
+            at = close + 1;
+        }
+        else
+            return USE_CLIENT.test(text.slice(at, at + USE_CLIENT_LENGTH));
+    }
 }
 /** tsconfig.json is JSONC: comments and trailing commas are removed before parsing. */
 function parseTsconfig(text) {

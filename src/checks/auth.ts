@@ -1,6 +1,7 @@
 import { mk, lineOf } from '../finding.js';
 import type { Ctx, Finding, Route, SrcFile } from '../types.js';
 import { isJs, hasUseClient, patternRegex } from '../context.js';
+import { escapeRegExp } from '../text.js';
 
 const SESSION_CHECK = /\b(?:getUser|getSession|getServerSession|getToken|jwtVerify|verifyToken|currentUser)\s*\(|\bauth\s*\(\s*\)|auth\.getUser|auth\.getSession/;
 
@@ -47,7 +48,7 @@ function helpersMatching(ctx: Ctx, pattern: RegExp): Set<string> {
   return names;
 }
 
-const callPattern = (name: string): RegExp => new RegExp(`\\b${name}\\s*\\(`);
+const callPattern = (name: string): RegExp => new RegExp(`\\b${escapeRegExp(name)}\\s*\\(`);
 const callsAny = (text: string, names: ReadonlySet<string>): boolean => [...names].some((name) => callPattern(name).test(text));
 
 function checkServiceRoleRoutes(ctx: Ctx, routes: readonly Route[], serviceHelpers: ReadonlySet<string>, hasIdentity: (text: string) => boolean): Finding[] {

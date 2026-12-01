@@ -1,5 +1,6 @@
 import { mk, isTestPath, isExampleFile } from '../finding.js';
 import { isJs } from '../context.js';
+import { identifierPattern } from '../text.js';
 import { NEARBY_LINES_BEFORE, NEARBY_LINES_AFTER } from '../config.js';
 const LOCAL_HOST_TEXT = /localhost|127\.0\.0\.1|0\.0\.0\.0/;
 const LOCAL_FALLBACK = /(?:process\.env\.([A-Z_][A-Z0-9_]*)|import\.meta\.env\.([A-Z_][A-Z0-9_]*)|process\.env\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\])\s*(?:\|\||\?\?)\s*(['"`])(https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)[^'"`]*)\4/g;
@@ -15,7 +16,7 @@ function usageText(file, lineIndex, before) {
     const bound = BOUND_NAME_BEFORE.exec(before)?.[1];
     if (bound === undefined)
         return file.lines.slice(Math.max(0, lineIndex - NEARBY_LINES_BEFORE), lineIndex + NEARBY_LINES_AFTER).join('\n');
-    const reference = new RegExp(`(?<![\\w$.])${bound.replace(/\$/g, '\\$')}(?![\\w$])`);
+    const reference = identifierPattern(bound);
     return file.lines.filter((line, j) => j !== lineIndex && reference.test(line)).join('\n');
 }
 function findFileFallbacks(ctx, file) {
