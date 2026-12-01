@@ -1,12 +1,14 @@
 // Single-finding fix flow: prepare (isolated worktree), finish (scope diff, commit, rescan), verify (fresh-context check).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, isTopLevel } from '../git.js';
+import { git, hasCommitIdentity, isTopLevel } from '../git.js';
+import { ERROR_CODES, StanchError } from '../errors.js';
 import { scan } from '../scan.js';
 import { Masker } from '../mask.js';
 import { secretLabels } from '../secret.js';
 import { closestIds, isSafeId } from '../ids.js';
 import { asText, collapse } from '../text.js';
+import { canonicalPath } from '../paths.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
 import { privateDir, harden, readJsonFile, writeJsonFile } from '../fsutil.js';
 import { open as openStore } from '../store/index.js';
@@ -53,7 +55,7 @@ const fixFile = (worktree: string, name: string): string => path.join(worktree, 
 export const loadStore = (dir: string): FixStore => openStore(dir);
 
 export const worktreePath = (dir: string, id: string): string => {
-  const root = fs.realpathSync(path.resolve(dir));
+  const root = canonicalPath(dir);
   return path.join(path.dirname(root), WORKTREES_DIR, `${path.basename(root)}-${id}`);
 };
 
@@ -246,6 +248,7 @@ function rescan(worktree: string, scope: FixScope, finding: StoredFinding, commi
 async function finishFinding(store: FixStore, worktree: string, scope: FixScope, id: string, scanFn: typeof scan): Promise<Fail | FinishOk> {
   const finding = await store.get(id);
   if (!finding) return fail(await unknownId(store, id));
+  if (!hasCommitIdentity(worktree)) throw new StanchError(ERROR_CODES.fixRefused, 'Stanch cannot commit the fix because git does not know who you are.', 'Set git user.name and user.email, then run fix-finish again.');
   const changed = changedPaths(worktree, scope.base);
   if (!changed.length) { await store.setStatus(id, 'failed', 'the fixer changed nothing'); return fail('no change was made, so there is nothing to commit', { status: 'failed' }); }
   const bad = pathsOutsideScope(worktree, scope, changed);

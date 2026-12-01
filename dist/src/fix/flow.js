@@ -1,12 +1,14 @@
 // Single-finding fix flow: prepare (isolated worktree), finish (scope diff, commit, rescan), verify (fresh-context check).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, isTopLevel } from '../git.js';
+import { git, hasCommitIdentity, isTopLevel } from '../git.js';
+import { ERROR_CODES, StanchError } from '../errors.js';
 import { scan } from '../scan.js';
 import { Masker } from '../mask.js';
 import { secretLabels } from '../secret.js';
 import { closestIds, isSafeId } from '../ids.js';
 import { asText, collapse } from '../text.js';
+import { canonicalPath } from '../paths.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
 import { privateDir, harden, readJsonFile, writeJsonFile } from '../fsutil.js';
 import { open as openStore } from '../store/index.js';
@@ -26,7 +28,7 @@ const fixFile = (worktree, name) => path.join(worktree, FIX_DIR, name);
 /** Open the real findings store. Tests inject a fake through the `store` option instead. */
 export const loadStore = (dir) => openStore(dir);
 export const worktreePath = (dir, id) => {
-    const root = fs.realpathSync(path.resolve(dir));
+    const root = canonicalPath(dir);
     return path.join(path.dirname(root), WORKTREES_DIR, `${path.basename(root)}-${id}`);
 };
 async function unknownId(store, id) {
@@ -227,6 +229,8 @@ async function finishFinding(store, worktree, scope, id, scanFn) {
     const finding = await store.get(id);
     if (!finding)
         return fail(await unknownId(store, id));
+    if (!hasCommitIdentity(worktree))
+        throw new StanchError(ERROR_CODES.fixRefused, 'Stanch cannot commit the fix because git does not know who you are.', 'Set git user.name and user.email, then run fix-finish again.');
     const changed = changedPaths(worktree, scope.base);
     if (!changed.length) {
         await store.setStatus(id, 'failed', 'the fixer changed nothing');

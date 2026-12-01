@@ -11,8 +11,8 @@
 //    (Exit 2 with the reason on stderr also blocks; we use the JSON form.)
 // PreToolUse guard for single-finding fixes. It sits outside the model: inside a .stanch-worktrees fix worktree it
 // denies any write outside the finding's scope, to a protected path, or through a symlink. Elsewhere, including any other folder under .stanch-worktrees, it does nothing.
-import fs from 'node:fs';
 import path from 'node:path';
+import { canonicalPath, isSamePath } from '../paths.js';
 import { checkPath, existsAtBase, readScope, symlinkOnPath, trackedSpelling } from '../fix/scope.js';
 import { open as openStore } from '../store/index.js';
 import { isSafeId } from '../ids.js';
@@ -32,7 +32,7 @@ function resolveExisting(target) {
     const missing = [];
     for (;;) {
         try {
-            return path.join(fs.realpathSync(current), ...missing.reverse());
+            return path.join(canonicalPath(current), ...missing.reverse());
         }
         catch {
             const parent = path.dirname(current);
@@ -73,9 +73,9 @@ function inProgressInStore(scope) {
 /** Is `worktree` the folder fix-prepare makes for this scope? */
 function isPreparedWorktree(scope, worktree) {
     try {
-        const project = fs.realpathSync(path.resolve(scope.projectDir));
+        const project = canonicalPath(scope.projectDir);
         const expected = path.join(path.dirname(project), FIX_WORKTREES_DIR, `${path.basename(project)}-${scope.id}`);
-        return fs.realpathSync(expected) === fs.realpathSync(worktree);
+        return isSamePath(canonicalPath(expected), canonicalPath(worktree));
     }
     catch {
         return false;

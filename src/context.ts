@@ -6,7 +6,7 @@ import { toPosix } from './paths.js';
 import { isRecord, parseJson, parsePackageJson } from './parse.js';
 import type { Ctx, Excluded, PackageJson, SrcFile, Route, ScanOptions, Stack } from './types.js';
 import { MAX_BYTES, BINARY_SNIFF_BYTES } from './config.js';
-import { captured } from './text.js';
+import { captured, withUnixLineEndings } from './text.js';
 
 // Never listed: dependencies and our own output. GENERATED_DIRS are build output or vendored code: skipped, but listed as not checked.
 const HIDDEN_DIRS = new Set(['node_modules', '.git', '.stanch']);
@@ -102,7 +102,7 @@ function readSources(root: string, listed: string[], generated: Map<string, numb
       buf = fs.readFileSync(path.join(root, rel));
     } catch { errors.push(`cannot read ${rel}`); excluded.push({ path: rel, why: 'unreadable' }); continue; }
     if (buf.subarray(0, BINARY_SNIFF_BYTES).includes(0)) { countBinary(ext || 'bin'); continue; }
-    const text = buf.toString('utf8');
+    const text = withUnixLineEndings(buf.toString('utf8'));
     if (isGeneratedHeader(rel, text)) { excluded.push({ path: rel, why: GENERATED_REASON }); continue; }
     files.push({ rel, text, lines: text.split('\n') });
   }
