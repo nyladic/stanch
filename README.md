@@ -60,7 +60,7 @@ Each finding has a stable id, a place in your code, a reason and a next step.
 
 ## How fixes work
 
-1. `/stanch:fix S-005` makes a separate git worktree on its own branch, `stanch/fix-S-005`. Your working folder is not touched. Lowercase ids such as `s-005` work too.
+1. `/stanch:fix S-005` makes a separate git worktree on its own branch, `stanch/fix-S-005`. Your working folder is not touched. Lowercase and short ids such as `s-005`, `s005` or just `5` work too.
 2. A guard allows edits only to the files the finding names. Tests, env files, lockfiles and CI files are always blocked.
 3. Stanch re-checks the project and asks a fresh reviewer whether the problem is gone. A fix with a missing or partial check is marked unverified.
 4. You read the change and merge it yourself. Stanch never merges and never pushes. It never edits secrets, so for a leaked key it tells you how to rotate it.
@@ -127,3 +127,5 @@ Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the reposi
 4. [Security policy](SECURITY.md) to report a problem in Stanch.
 5. [Contributing](CONTRIBUTING.md)
 6. License is Apache-2.0. See [LICENSE](LICENSE).
+
+Built by [Yateesh R](https://github.com/yatysh), founder of [Nyladic Labs](https://nyladic.com).

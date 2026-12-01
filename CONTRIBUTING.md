@@ -16,7 +16,7 @@ Before a release, run `scripts/release-check.sh`.
 
 ## Style
 
-Code follows [docs/style.md](docs/style.md). `npm run lint` runs typescript-eslint in strict mode over `src`, `bin` and `test`. Files not yet cleaned still have findings, so lint your own files with `npm run lint:file -- src/report/merge.ts src/report/render.ts`.
+Code follows [docs/style.md](docs/style.md). `npm run lint` runs typescript-eslint in strict mode over `src`, `bin` and `test`, and must pass with no warnings. To lint only the files you changed, run `npm run lint:file -- src/report/merge.ts`. [REVIEW.md](REVIEW.md) says what reviewers look for.
 
 ## Checks
 

@@ -1,0 +1,16 @@
+# Every PR asks the maintainer for review.
+* @yatysh
+
+# These paths always get a careful human read, as REVIEW.md explains.
+/.github/ @yatysh
+/scripts/ @yatysh
+/hooks/ @yatysh
+/src/hooks/ @yatysh
+/src/fix/ @yatysh
+/src/git.ts @yatysh
+/src/secret.ts @yatysh
+/src/redact.ts @yatysh
+/src/mask.ts @yatysh
+/agents/ @yatysh
+/skills/ @yatysh
+/.claude-plugin/ @yatysh
