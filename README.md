@@ -127,3 +127,5 @@ Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the reposi
 4. [Security policy](SECURITY.md) to report a problem in Stanch.
 5. [Contributing](CONTRIBUTING.md)
 6. License is Apache-2.0. See [LICENSE](LICENSE).
+
+Built by [Yateesh R](https://github.com/yatysh), founder of [Nyladic Labs](https://nyladic.com).
