@@ -1,9 +1,10 @@
 {
   "name": "stanch",
   "version": "0.2.0",
-  "description": "Launch audit for AI-built apps. Finds, explains, fixes and remembers.",
+  "description": "A launch check for apps built with AI. Finds, explains, fixes and remembers the problems that hurt real users.",
   "author": {
-    "name": "Nyladic Labs"
+    "name": "Nyladic Labs",
+    "url": "https://nyladic.com"
   },
   "homepage": "https://nyladic.com",
   "repository": "https://github.com/nyladic/stanch",
