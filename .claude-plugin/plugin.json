@@ -1,12 +1,13 @@
 {
   "name": "stanch",
+  "displayName": "Stanch",
   "version": "0.2.0",
   "description": "A launch check for apps built with AI. Finds, explains, fixes and remembers the problems that hurt real users.",
   "author": {
     "name": "Nyladic Labs",
     "url": "https://nyladic.com"
   },
-  "homepage": "https://nyladic.com",
+  "homepage": "https://github.com/nyladic/stanch",
   "repository": "https://github.com/nyladic/stanch",
   "license": "Apache-2.0",
   "network": {
@@ -14,5 +15,8 @@
       "registry.npmjs.org",
       "api.osv.dev"
     ]
-  }
+  },
+  "documentationUrl": "https://github.com/nyladic/stanch/blob/main/docs/reference.md",
+  "supportUrl": "https://github.com/nyladic/stanch/issues",
+  "privacyPolicyUrl": "https://github.com/nyladic/stanch#privacy"
 }

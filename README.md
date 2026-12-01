@@ -26,6 +26,8 @@ Stanch is a free, open-source plugin for Claude Code. Run it inside your project
 
 Then run `/stanch:check` inside your project. Light mode is the default. You need Node 20 or later and Claude Code. Claude Code's native installer may not include Node, so run `node --version` to check, and install Node from nodejs.org if it is missing or older than 20.
 
+To get a newer Stanch, run `/plugin marketplace update stanch`, or turn on auto-update for the stanch marketplace under Marketplaces in `/plugin`. Claude Code leaves auto-update off for marketplaces like this one.
+
 ## A finding
 
 ```text
@@ -82,6 +84,8 @@ The folder is gitignored because it holds paths and evidence from your code, whi
 | Sent to us | Nothing. There is no server, account or telemetry |
 
 You can check this yourself. The hosts above are the `network.hosts` list in `.claude-plugin/plugin.json`, and the plugin declares no others.
+
+What Stanch runs on your machine is `git`, `npm audit` and, when installed, `osv-scanner`, each as a child process. Its one hook only blocks a write during `/stanch:fix` when the file is outside the finding's scope. Everywhere else the hook does nothing.
 
 ## How well it works
 

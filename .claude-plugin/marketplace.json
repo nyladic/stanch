@@ -13,11 +13,10 @@
       "name": "stanch",
       "source": "./",
       "description": "A launch check for apps built with AI. Finds, explains, fixes and remembers the problems that hurt real users.",
-      "version": "0.2.0",
       "author": {
         "name": "Nyladic Labs"
       },
-      "homepage": "https://nyladic.com",
+      "homepage": "https://github.com/nyladic/stanch",
       "repository": "https://github.com/nyladic/stanch",
       "category": "security",
       "keywords": [
