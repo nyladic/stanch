@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-01)
 
 1. A file built to make a pattern backtrack can no longer slow the scan. The 'use client' check is a plain scan now, and the policy role pattern is flat.
 2. Every pattern built from a name found in your code escapes that name in full, through one shared helper.
+3. The plugin file carries the fields the Claude plugin directory asks for, and the README says how to update.
 
 ## 0.2.0 (2026-12-01)
 
