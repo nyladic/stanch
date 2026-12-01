@@ -1,5 +1,6 @@
 import { mk, isTestPath, lineOf } from '../finding.js';
 import { isJs } from '../context.js';
+import { identifierPattern } from '../text.js';
 import { TAINT_PASSES, MAX_CALL_ARGUMENT_LENGTH } from '../config.js';
 const CHUNK_START = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\b|^(?:export\s+)?(?:const|let)\s+\w+\s*=\s*(?:async\s*)?(?:\(|function\b|\w+\s*=>)/;
 const REQUEST_VALUE = /\b(?:req|request)\b[\w.?]*(?:\.json\(|\.text\(|\.formData\(|\.body\b|\.query\b|\.params\b|\.nextUrl\b|\.url\b|\.searchParams\b)|searchParams|\bparams\b|\bformData\b|\bquery\b|\.body\b/;
@@ -13,7 +14,6 @@ const FIX_RPC = 'Pass a fixed function name, and send request values only as nam
 const FIX_FILTER = 'Use the typed filter methods (.eq, .ilike, .in) with the value as an argument, or escape and validate the value before it goes into the filter string.';
 const INJECTION_TABLE_NAME = /\.from\(\s*['"`]([\w.]+)['"`]\s*\)/;
 export const id = 'injection';
-const identifierPattern = (name) => new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
 /** The text between the parentheses of the call that opens at `open`, or null when it does not close. */
 function callArguments(text, open) {
     let depth = 0;

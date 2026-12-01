@@ -1,6 +1,7 @@
 import type { Ctx, Finding, SrcFile } from '../types.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
 import { isJs } from '../context.js';
+import { identifierPattern } from '../text.js';
 import { NEARBY_LINES_BEFORE, NEARBY_LINES_AFTER } from '../config.js';
 
 const LOCAL_HOST_TEXT = /localhost|127\.0\.0\.1|0\.0\.0\.0/;
@@ -25,7 +26,7 @@ export const id = 'urls';
 function usageText(file: SrcFile, lineIndex: number, before: string): string {
   const bound = BOUND_NAME_BEFORE.exec(before)?.[1];
   if (bound === undefined) return file.lines.slice(Math.max(0, lineIndex - NEARBY_LINES_BEFORE), lineIndex + NEARBY_LINES_AFTER).join('\n');
-  const reference = new RegExp(`(?<![\\w$.])${bound.replace(/\$/g, '\\$')}(?![\\w$])`);
+  const reference = identifierPattern(bound);
   return file.lines.filter((line, j) => j !== lineIndex && reference.test(line)).join('\n');
 }
 

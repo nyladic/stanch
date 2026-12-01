@@ -8,7 +8,7 @@ const USER_METADATA = /user_metadata|raw_user_meta_data/i;
 const PRIVILEGED_WORDS = /role|admin|plan/i;
 const USING_CLAUSE = /\busing\s*\(/i;
 const WITH_CHECK_CLAUSE = /\bwith check\s*\(/i;
-const POLICY_ROLES = /\bto ((?:[\w"]+ ?,? ?)+?)(?= using| with check|$)/i;
+const POLICY_ROLES = /\bto ([\w"][\w", ]*?)(?= using| with check|$)/i;
 const POLICY_COMMAND = /\bfor (all|select|insert|update|delete)\b/i;
 const DEFAULT_POLICY_COMMAND = 'all';
 const DROP_OPTIONS = / (cascade|restrict)$/i;
