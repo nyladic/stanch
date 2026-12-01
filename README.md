@@ -8,7 +8,7 @@ Stanch is a free, open-source plugin for Claude Code. Run it inside your project
 
 <p align="center">
 <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-<img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-informational">
+<img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-informational">
 <a href="https://github.com/nyladic/stanch/actions/workflows/test.yml"><img alt="CI" src="https://github.com/nyladic/stanch/actions/workflows/test.yml/badge.svg"></a>
 <img alt="Runs locally" src="https://img.shields.io/badge/runs-locally-success">
 </p>
