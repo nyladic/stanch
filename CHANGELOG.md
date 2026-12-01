@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-01)
 
 1. The source is TypeScript in `src/` and `bin/`, compiled to a committed `dist/`. Behaviour is unchanged, and nothing changes for users, who now need Node 20 or newer.
 
@@ -42,10 +42,17 @@
     6. A verify envelope with a wrong-typed field is read field by field, so the answer is judged on what it says rather than refused whole.
     7. Compiler and lint settings are stricter, and the committed `dist/` is rebuilt from them.
 
+Windows and git identity, from the first public CI run.
+
+1. `/stanch:fix` works on Windows. Git and Node spell the same folder differently there, and every fix was refused before.
+2. Files with Windows line endings are read the same as Unix ones, so checks see the same text on every system.
+3. When git has no name or email set, `/stanch:fix` says so and shows how to set them, instead of a bare commit failure.
+
 Known limits in 0.2.0.
 
 1. Fix scope infers case sensitivity from the operating system, which can be wrong on a volume with different rules. The finish check still rejects a tracked out-of-scope change.
 2. The fingerprint reads whole untracked files into memory, including large assets the scan excludes.
+3. On Windows, the edit guard may refuse a file whose path is written in the old short form, such as `RUNNER~1`. It refuses, so it never allows a wrong edit.
 
 ## 0.1.0
 

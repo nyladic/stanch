@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { repo } from './helpers.js';
+import { canonicalPath } from '../src/paths.js';
 import { fakeStore, finding } from './fake-store.js';
 import * as flow from '../src/fix/flow.js';
 import { decide } from '../src/hooks/fix-guard.js';
@@ -56,7 +57,7 @@ test('a dirty tree in the named file is refused, a dirty unrelated file is not',
 
 test('prepare makes a worktree at HEAD on stanch/fix-<id>, writes scope, sets in_progress', async () => {
   const { d, st, wt, p } = await ready();
-  assert.equal(wt, path.join(fs.realpathSync(path.dirname(d)), '.stanch-worktrees', `${path.basename(d)}-S-003`));
+  assert.equal(wt, path.join(canonicalPath(path.dirname(d)), '.stanch-worktrees', `${path.basename(d)}-S-003`));
   assert.equal(git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'stanch/fix-S-003');
   const s = JSON.parse(fs.readFileSync(path.join(wt, '.stanch-fix/scope.json'), 'utf8'));
   assert.equal(s.base, git(d, 'rev-parse', 'HEAD').trim()); assert.deepEqual(s.allowedFiles, ['supabase/migrations/001.sql']);

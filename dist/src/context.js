@@ -5,7 +5,7 @@ import { Masker } from './mask.js';
 import { toPosix } from './paths.js';
 import { isRecord, parseJson, parsePackageJson } from './parse.js';
 import { MAX_BYTES, BINARY_SNIFF_BYTES } from './config.js';
-import { captured } from './text.js';
+import { captured, withUnixLineEndings } from './text.js';
 // Never listed: dependencies and our own output. GENERATED_DIRS are build output or vendored code: skipped, but listed as not checked.
 const HIDDEN_DIRS = new Set(['node_modules', '.git', '.stanch']);
 const GENERATED_DIRS = new Set(['.next', 'dist', 'build', '.venv', 'venv', '__pycache__', '.turbo', 'coverage', '.svelte-kit', '.nuxt', '.output', '.vercel', 'vendor', 'third_party', 'bower_components']);
@@ -100,7 +100,7 @@ function readSources(root, listed, generated) {
             countBinary(ext || 'bin');
             continue;
         }
-        const text = buf.toString('utf8');
+        const text = withUnixLineEndings(buf.toString('utf8'));
         if (isGeneratedHeader(rel, text)) {
             excluded.push({ path: rel, why: GENERATED_REASON });
             continue;

@@ -33,3 +33,6 @@ export function errorDetail(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error.code;
   return error instanceof Error ? error.message : 'unknown error';
 }
+
+/** Text with Windows line endings turned into Unix ones, so every reader can split and match on \n alone. */
+export const withUnixLineEndings = (text: string): string => text.replace(/\r\n/g, '\n');
