@@ -8,6 +8,7 @@ import { Masker } from '../mask.js';
 import { secretLabels } from '../secret.js';
 import { closestIds, isSafeId } from '../ids.js';
 import { asText, collapse } from '../text.js';
+import { canonicalPath } from '../paths.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
 import { privateDir, harden, readJsonFile, writeJsonFile } from '../fsutil.js';
 import { open as openStore } from '../store/index.js';
@@ -54,7 +55,7 @@ const fixFile = (worktree: string, name: string): string => path.join(worktree, 
 export const loadStore = (dir: string): FixStore => openStore(dir);
 
 export const worktreePath = (dir: string, id: string): string => {
-  const root = fs.realpathSync(path.resolve(dir));
+  const root = canonicalPath(dir);
   return path.join(path.dirname(root), WORKTREES_DIR, `${path.basename(root)}-${id}`);
 };
 

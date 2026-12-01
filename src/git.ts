@@ -3,6 +3,7 @@ import { copyEnv } from './env.js';
 import type { SpawnSyncReturns } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
+import { canonicalPath, isSamePath } from './paths.js';
 import { GIT_DEFAULTS, MAX_HISTORY_LINE_LENGTH, MAX_HISTORY_ERROR_LENGTH } from './config.js';
 import { GIT_GIT_TIMEOUTS_MS } from './config.js';
 
@@ -32,7 +33,7 @@ export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.max
 export function isTopLevel(root: string): boolean {
   const result = git(root, ['rev-parse', '--show-toplevel'], { timeout: GIT_GIT_TIMEOUTS_MS.topLevel });
   if (result.status !== 0) return false;
-  try { return fs.realpathSync(result.stdout.trim()) === fs.realpathSync(root); } catch { return false; }
+  try { return isSamePath(canonicalPath(result.stdout.trim()), canonicalPath(root)); } catch { return false; }
 }
 
 /** Whether git knows who a commit in `dir` would be by. A fresh machine or CI runner often has no name and email. */
