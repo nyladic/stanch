@@ -89,7 +89,8 @@ export function repo(files: Record<string, string>, { git = false }: { git?: boo
   for (const [n, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), c); }
   if (git) {
     const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: dir, stdio: 'ignore' });
-    g('init', '-q'); g('add', '-f', '.'); g('commit', '-q', '-m', 'x');
+    g('init', '-q'); g('config', 'user.name', 't'); g('config', 'user.email', 't@users.noreply.github.com');
+    g('add', '-f', '.'); g('commit', '-q', '-m', 'x');
   }
   return dir;
 }

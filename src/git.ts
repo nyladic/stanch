@@ -35,6 +35,11 @@ export function isTopLevel(root: string): boolean {
   try { return fs.realpathSync(result.stdout.trim()) === fs.realpathSync(root); } catch { return false; }
 }
 
+/** Whether git knows who a commit in `dir` would be by. A fresh machine or CI runner often has no name and email. */
+export function hasCommitIdentity(dir: string): boolean {
+  return git(dir, ['var', 'GIT_COMMITTER_IDENT']).status === 0 && git(dir, ['var', 'GIT_AUTHOR_IDENT']).status === 0;
+}
+
 /** Tracked plus untracked-not-ignored files, relative to root. Null when git cannot list. */
 export function listFiles(root: string): string[] | null {
   const result = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
