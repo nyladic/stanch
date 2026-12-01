@@ -60,7 +60,7 @@ Each finding has a stable id, a place in your code, a reason and a next step.
 
 ## How fixes work
 
-1. `/stanch:fix S-005` makes a separate git worktree on its own branch, `stanch/fix-S-005`. Your working folder is not touched. You can also type the id as `s-005`, `s005` or just `5`.
+1. `/stanch:fix S-005` makes a separate git worktree on its own branch, `stanch/fix-S-005`. Your working folder is not touched. Lowercase and short ids such as `s-005`, `s005` or just `5` work too.
 2. A guard allows edits only to the files the finding names. Tests, env files, lockfiles and CI files are always blocked.
 3. Stanch re-checks the project and asks a fresh reviewer whether the problem is gone. A fix with a missing or partial check is marked unverified.
 4. You read the change and merge it yourself. Stanch never merges and never pushes. It never edits secrets, so for a leaked key it tells you how to rotate it.
