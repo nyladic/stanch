@@ -1,7 +1,7 @@
 import { prepare, finish, verify } from '../src/fix/flow.js';
 import { normalizeId } from '../src/ids.js';
 import { maskSecrets } from '../src/secret.js';
-import { errorMessage } from '../src/text.js';
+import { describeError } from '../src/errors.js';
 import { EXIT, ERROR_MAX_LENGTH } from '../src/config.js';
 function printPrepared(result) {
     if (!result.ok) {
@@ -30,7 +30,7 @@ export async function runFix(cmd, args) {
         return printOutcome(cmd, cmd === 'fix-finish' ? await finish(dir, id) : await verify(dir, id));
     }
     catch (error) {
-        console.error(`stanch ${cmd} failed: ${errorMessage(error).slice(0, ERROR_MAX_LENGTH)}`);
+        console.error(`stanch ${cmd} failed: ${describeError(error).slice(0, ERROR_MAX_LENGTH)}`);
         return EXIT.usage;
     }
 }

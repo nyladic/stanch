@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
 import path from 'node:path';
 import fs from 'node:fs';
+import { withUnixLineEndings } from './text.js';
+import { canonicalPath, isSamePath } from './paths.js';
 import { GIT_DEFAULTS, MAX_HISTORY_LINE_LENGTH, MAX_HISTORY_ERROR_LENGTH } from './config.js';
 import { GIT_GIT_TIMEOUTS_MS } from './config.js';
 /** Git settings that keep output stable and stop a repository's own config from running programs. */
@@ -25,11 +27,15 @@ export function isTopLevel(root) {
     if (result.status !== 0)
         return false;
     try {
-        return fs.realpathSync(result.stdout.trim()) === fs.realpathSync(root);
+        return isSamePath(canonicalPath(result.stdout.trim()), canonicalPath(root));
     }
     catch {
         return false;
     }
+}
+/** Whether git knows who a commit in `dir` would be by. A fresh machine or CI runner often has no name and email. */
+export function hasCommitIdentity(dir) {
+    return git(dir, ['var', 'GIT_COMMITTER_IDENT']).status === 0 && git(dir, ['var', 'GIT_AUTHOR_IDENT']).status === 0;
 }
 /** Tracked plus untracked-not-ignored files, relative to root. Null when git cannot list. */
 export function listFiles(root) {
@@ -53,7 +59,7 @@ function parseAdditions(log) {
     let commit = '';
     let file = '';
     let line = 0;
-    for (const text of log.split('\n')) {
+    for (const text of withUnixLineEndings(log).split('\n')) {
         if (text.startsWith(COMMIT_MARK)) {
             commit = text.slice(1).trim();
             file = '';
