@@ -61,7 +61,7 @@ test('coverage: dependency files appear with their outcome in the language row',
 
 test('report: markdown and html show the coverage table and the files not read', () => {
   const dir = fxFilled('lang-all');
-  writeOutputs(dir, scan(dir, { audit: false, history: false }));
+  writeOutputs(dir, scan(dir, { audit: false, history: false, light: true }));
   const { markdown, html } = buildReport(dir);
   assert.match(markdown, /## What was read, by language/);
   assert.match(markdown, /\| Language \| Files \| Rule-checked \| AI-reviewed \| Deep framework rules \|/);
@@ -78,7 +78,7 @@ test('report: a long not-read list is cut with a count, never dropped', () => {
   const files: Record<string, string> = {};
   for (let i = 0; i < 60; i++) files[`pkg/f${String(i).padStart(2, '0')}.go`] = `package pkg\n\nfunc F${i}() int { return ${i} }\n`;
   const dir = repo(files);
-  writeOutputs(dir, scan(dir, { audit: false, history: false }));
+  writeOutputs(dir, scan(dir, { audit: false, history: false, light: true }));
   const { markdown } = buildReport(dir);
   assert.match(markdown, /and 20 more/);
   assert.ok(markdown.includes('`pkg/f00.go`') && !markdown.includes('`pkg/f59.go`'));
@@ -117,7 +117,7 @@ test('extra: Go, Python, Ruby, Java, Kotlin and C# test files are treated as tes
   const files: Record<string, string> = {
     'api/user_test.go': 'package api\n', 'tests/test_user.py': 'x = 1\n', 'app/user_test.py': 'x = 1\n', 'spec/user_spec.rb': 'x = 1\n', 'src/UserTest.java': 'class UserTest {}\n', 'src/UserTests.kt': 'class UserTests\n', 'src/UserTests.cs': 'class UserTests {}\n', 'src/Contest.java': 'class Contest {}\n', 'src/latest.go': 'package src\n',
   };
-  const res = scan(repo(files), { audit: false, history: false });
+  const res = scan(repo(files), { audit: false, history: false, light: true });
   const notRead = new Map<string, string>((res.map.scopePlan.notRead ?? []).map((n: Raw) => [n.file, n.why]));
   for (const f of ['api/user_test.go', 'tests/test_user.py', 'app/user_test.py', 'spec/user_spec.rb', 'src/UserTest.java', 'src/UserTests.kt', 'src/UserTests.cs']) assert.equal(notRead.get(f), 'test file', f);
   for (const f of ['src/Contest.java', 'src/latest.go']) assert.match(notRead.get(f) ?? '', /no entry point or risk word/, f);

@@ -143,10 +143,18 @@ test('missing or failed scan is inconclusive and still writes a report', () => {
   assert.equal(r2.verdict, 'inconclusive');
 });
 
-test('unsupported stack is inconclusive', () => {
-  const r = buildReport(tmpProject(good({ 'scan.json': scanEnv([], { stack: { supported: false, name: 'rails' } }) })));
-  assert.equal(r.verdict, 'inconclusive');
-  assert.match(r.markdown, /unsupported stack/i);
+test('an unsupported stack does not by itself stop a go; it is noted', () => {
+  const r = buildReport(tmpProject(good({ 'scan.json': scanEnv([], { stack: { supported: false, name: 'go' }, notRun: [{ check: 'stack', why: 'stack "go" is outside Next.js or Vite with Supabase' }] }) })));
+  assert.equal(r.verdict, 'go');
+  assert.match(r.markdown, /Unsupported stack \(go\): only generic checks ran/i);
+});
+
+test('an unsupported stack stays inconclusive when a real gap remains', () => {
+  const gap = scanEnv([], { stack: { supported: false, name: 'go' }, notRun: [{ check: 'config.dependency_advisory', why: 'go.mod: osv-scanner is not installed' }] });
+  assert.equal(buildReport(tmpProject(good({ 'scan.json': gap }))).verdict, 'inconclusive');
+  const missing = good({ 'scan.json': scanEnv([], { stack: { supported: false, name: 'go' } }) });
+  delete (missing as Raw)['ai-general.json'];
+  assert.equal(buildReport(tmpProject(missing)).verdict, 'inconclusive');
 });
 
 test('a likely critical whose claim came back cannot_tell is inconclusive in the report', () => {

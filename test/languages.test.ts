@@ -115,7 +115,7 @@ test('plan: light mode ranks entry points, then auth-word files, in any language
 
 test('plan: a file that cannot be ranked is listed in notRead with a reason', () => {
   const files: Record<string, string> = { ...PLAN_FILES, 'internal/calc/add_test.go': 'package calc\n\nfunc TestAdd() {}\n' };
-  const full = planOf(run(files));
+  const full = planOf(run(files, { light: true }));
   const reasons = new Map<string, string>((full.notRead ?? []).map((n: Raw) => [n.file, n.why]));
   assert.match(reasons.get('internal/calc/add.go') ?? '', /no entry point or risk word/);
   assert.match(reasons.get('internal/calc/add_test.go') ?? '', /test file/);
@@ -127,10 +127,20 @@ test('plan: a file that cannot be ranked is listed in notRead with a reason', ()
   assert.equal((light.notRead ?? []).filter((n: Raw) => /light-check cut/.test(n.why)).length >= 5, true);
 });
 
+test('plan: outside a deep-rule stack a full plan reads every reviewable source file, so none is silently left out', () => {
+  const full = planOf(scanFx('lang-all'));
+  for (const rel of ['util.go', 'add.rs']) assert.ok(full.passes.general.files.includes(rel), `${rel} in the full general pass`);
+  assert.deepEqual((full.notRead ?? []).filter((n: Raw) => n.why !== 'test file'), []);
+  const light = planOf(scanFx('lang-all', { light: true }));
+  assert.ok((light.notRead ?? []).some((n: Raw) => n.file === 'util.go' && /no entry point or risk word/.test(n.why)), 'light mode still lists it');
+  const next = planOf(run({ 'package.json': '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}', 'misc/plain.ts': 'export const y = 2;\n' }));
+  assert.ok(!next.passes.general.files.includes('misc/plain.ts'), 'a Next.js plan keeps its ranking');
+});
+
 test('plan: general pass lists files of every reviewable language', () => {
   const g: string[] = planOf(scanFx('lang-all')).passes.general.files;
   for (const rel of LANG_FILES.filter((x) => x !== 'src/login.ts')) assert.ok(g.includes(rel), `${rel} in general`);
-  const unread: Raw[] = planOf(scanFx('lang-all')).notRead ?? [];
+  const unread: Raw[] = planOf(scanFx('lang-all', { light: true })).notRead ?? [];
   assert.ok(unread.some((n) => n.file === 'util.go') && unread.some((n) => n.file === 'add.rs'));
   assert.ok(!unread.some((n) => n.file === 'README.md'), 'a markdown note is not source');
 });
@@ -215,4 +225,12 @@ test('deps: a Python project with only requirements.txt is not "not applicable"'
   const res = scan(repo({ 'app.py': 'import flask\n', 'requirements.txt': 'flask==0.12\n' }), { ...NO_NPM, osvBin: osv.bin });
   assert.deepEqual(osv.calls(), ['requirements.txt']);
   assert.deepEqual(res.scan.notApplicable, []);
+});
+
+test('deps: a package with one advisory says "advisory", not "advisories"', { skip: win }, () => {
+  const bin = fakeBin('fake-osv1', `if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
+console.log(JSON.stringify({ results: [{ packages: [{ package: { name: 'http', version: '0.13.0' }, vulnerabilities: [{ id: 'GHSA-4rgh-jx4f-qfcq', database_specific: { severity: 'MODERATE' } }] }] }] }));
+`);
+  const res = scan(repo({ 'pubspec.lock': 'packages: {}\n' }), { ...NO_NPM, osvBin: bin });
+  assert.equal(find(res, 'config.dependency_advisory')[0]?.title, 'http 0.13.0 has 1 known advisory');
 });
