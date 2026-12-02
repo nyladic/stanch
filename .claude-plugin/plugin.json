@@ -13,7 +13,9 @@
   "network": {
     "hosts": [
       "registry.npmjs.org",
-      "api.osv.dev"
+      "api.osv.dev",
+      "ghcr.io",
+      "mirror.gcr.io"
     ]
   },
   "documentationUrl": "https://github.com/nyladic/stanch/blob/main/docs/reference.md",

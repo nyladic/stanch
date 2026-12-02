@@ -2,6 +2,8 @@ import { replay } from './checks/database.js';
 import { extractClaims } from './checks/claims.js';
 
 import { buildScopePlan } from './plan.js';
+import { buildCoverage } from './coverage.js';
+import { collectMobile } from './checks/mobile.js';
 import type { Ctx, Finding, Map as StanchMap } from './types.js';
 import { captured } from './text.js';
 
@@ -13,6 +15,8 @@ const ENV_DECLARATION = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
 const ENV_USE_FILE = /\.(js|jsx|ts|tsx|mjs|cjs|mts|vue|svelte|py)$/;
 
 const MAP_ENV_FILE = /(^|\/)\.env(\.[\w.]+)?$/;
+
+const MAP_ENTRY_CAP = 400;
 
 type EnvEntry = StanchMap['env'][number];
 
@@ -57,6 +61,9 @@ export function buildMap(ctx: Ctx, { light = false, findings = [], fingerprint =
     env: collectEnv(ctx),
     claims,
     clientFiles: [...ctx.browser].sort(),
+    entryPoints: ctx.entries.slice(0, MAP_ENTRY_CAP),
+    mobile: collectMobile(ctx),
+    coverage: buildCoverage(ctx),
     fingerprint,
     scopePlan: { ...buildScopePlan(ctx, claims, { light, findings }), fingerprint },
   };

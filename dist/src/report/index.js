@@ -37,6 +37,18 @@ const isMapClaim = (claim) => {
     const { claim_id: id } = fieldsOf(claim);
     return typeof id === 'string' && id !== '';
 };
+/** The coverage rows and the not-read list of map.json, read leniently: an older map has neither, and an odd entry is skipped. */
+function readCoverage(value, notRead) {
+    const rows = fieldsOf(value)['languages'];
+    if (!Array.isArray(rows))
+        return undefined;
+    const languages = rows.map(fieldsOf).filter((row) => isText(row['language'])).map((row) => ({
+        language: asText(row['language']), files: typeof row['files'] === 'number' ? row['files'] : 0, ruleChecked: textList(row['ruleChecked']),
+        aiReviewed: row['aiReviewed'] === 'yes' ? 'yes' : 'no', deep: textList(row['deep']), deepRules: textList(row['deepRules']),
+    }));
+    const skipped = (Array.isArray(notRead) ? notRead : []).map(fieldsOf).filter((entry) => isText(entry['file'])).map((entry) => ({ file: asText(entry['file']), why: asText(entry['why']) }));
+    return { languages, notRead: skipped };
+}
 function readMap(stanchDir) {
     const read = readMaskedValue(path.join(stanchDir, FILES.map));
     const data = fieldsOf(read.data);
@@ -51,6 +63,7 @@ function readMap(stanchDir) {
         mapClaims,
         claimText: new Map((mapClaims ?? []).map((claim) => [claim.claim_id, claim.text])),
         light: plan?.['mode'] === 'light',
+        coverage: readCoverage(data['coverage'], plan?.['notRead']),
         claimFileCount: Array.isArray(claimsPass['files']) ? claimsPass['files'].length : 0,
     };
 }
@@ -293,6 +306,7 @@ export function buildReport(dir = '.', options = {}) {
     const view = structuredClone({
         meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
         checked: [...scan.checked, ...passes.checked], notRun: [...gaps.notRun], claims: passes.claims, answers: passes.answers, unread: passes.unread,
+        ...(map.coverage ? { coverage: map.coverage } : {}),
         verdictInfo, footer: scan.footer, scanDone: scan.fingerprint !== null,
     });
     redactInPlace(view);

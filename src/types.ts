@@ -1,3 +1,4 @@
+import type { MobileInfo } from './checks/mobile.js';
 // Shared types. Anything read from disk or from an agent is `unknown` until a validator has checked it.
 import type { Masker } from './mask.js';
 import type { SqlState } from './checks/database.js';
@@ -103,6 +104,15 @@ export interface Route { kind: 'page' | 'api'; path: string; file: string; route
 
 export interface ScanOptions { audit?: boolean; history?: boolean; light?: boolean; auditSnapshot?: string; npmBin?: string; osvBin?: string; trivyBin?: string }
 
+/** A route or handler found by the framework table. `guard` says only whether an auth marker sits near it: a lead, never a verdict. (Not named `auth`, which the secret masker treats as a credential key.) */
+export interface EntryPoint { file: string; line: number; framework: string; language: string; route: string; guard: 'seen' | 'none-seen' }
+
+/** One row of the coverage table: what was read in a language, at three levels. */
+export interface CoverageRow { language: string; files: number; ruleChecked: string[]; aiReviewed: 'yes' | 'no'; deep: string[]; deepRules: string[] }
+
+/** What was read, by language, and the source files no AI pass read (with the reason). Read from map.json. */
+export interface Coverage { languages: CoverageRow[]; notRead: { file: string; why: string }[] }
+
 export interface Ctx {
   root: string;
   opts: ScanOptions;
@@ -117,6 +127,8 @@ export interface Ctx {
   excluded: Excluded[];
   browser: Set<string>;
   routes: Route[];
+  /** Route and handler markers found in any language, by framework. */
+  entries: EntryPoint[];
   tools: Record<string, string>;
   notRun: NotRun[];
   notApplicable?: NotRun[];
@@ -124,7 +136,7 @@ export interface Ctx {
 }
 
 /** Results a check computes once and others reuse. */
-export interface ScanCache { alias?: [string, string[]][]; importUse?: { runtime: Set<string>; build: Set<string> }; sql?: SqlState }
+export interface ScanCache { mobile?: MobileInfo; alias?: [string, string[]][]; importUse?: { runtime: Set<string>; build: Set<string> }; sql?: SqlState }
 
 /** The parts of package.json Stanch reads. */
 export interface PackageJson {
@@ -160,9 +172,9 @@ export interface Map {
   env: { name: string; declared: boolean; uses: { file: string; line: number }[] }[];
   claims: Claim[];
   clientFiles: string[];
-  entryPoints?: unknown[];
-  mobile?: { platforms: string[]; premiumHints: unknown[]; deepLinks: unknown[] };
-  coverage?: { languages: unknown[] };
+  entryPoints: EntryPoint[];
+  mobile: MobileInfo;
+  coverage: { languages: CoverageRow[] };
   fingerprint: string | null;
   scopePlan: ScopePlan;
 }
@@ -289,6 +301,7 @@ export interface ReportInput {
   claims?: JudgedClaim[];
   answers?: JudgedClaim[];
   unread?: { pass: string; files: string[] }[];
+  coverage?: Coverage;
   verdictInfo?: Verdict;
   footer?: string;
   scanDone?: boolean;

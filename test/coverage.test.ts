@@ -55,8 +55,8 @@ test('coverage: map lists three levels per language present', () => {
 
 test('coverage: dependency files appear with their outcome in the language row', () => {
   const res = scan(repo({ 'main.go': 'package main\n', 'go.mod': 'module x\n', 'Package.resolved': '{}\n', 'App.swift': 'import Foundation\n' }), { audit: true, history: false, npmBin: '/nonexistent/npm', osvBin: '/nonexistent/osv', trivyBin: '/nonexistent/trivy' });
-  assert.ok(row(res, 'Go').ruleChecked.some((x: string) => /^go\.mod: not checked/.test(x)), JSON.stringify(row(res, 'Go').ruleChecked));
-  assert.ok(row(res, 'Swift').ruleChecked.some((x: string) => /^Package\.resolved: not checked/.test(x)), JSON.stringify(row(res, 'Swift').ruleChecked));
+  assert.ok(row(res, 'Go').ruleChecked.some((x: string) => x.startsWith("go.mod: not checked")), JSON.stringify(row(res, 'Go').ruleChecked));
+  assert.ok(row(res, 'Swift').ruleChecked.some((x: string) => x.startsWith("Package.resolved: not checked")), JSON.stringify(row(res, 'Swift').ruleChecked));
 });
 
 test('report: markdown and html show the coverage table and the files not read', () => {

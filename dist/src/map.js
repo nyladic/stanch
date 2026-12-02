@@ -1,12 +1,15 @@
 import { replay } from './checks/database.js';
 import { extractClaims } from './checks/claims.js';
 import { buildScopePlan } from './plan.js';
+import { buildCoverage } from './coverage.js';
+import { collectMobile } from './checks/mobile.js';
 import { captured } from './text.js';
 const ENV_USE = [/process\.env\.([A-Z_][A-Z0-9_]*)/g, /process\.env\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\]/g, /import\.meta\.env\.([A-Z_][A-Z0-9_]*)/g,
     /os\.environ(?:\.get)?[\[(]\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g, /os\.getenv\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g];
 const ENV_DECLARATION = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
 const ENV_USE_FILE = /\.(js|jsx|ts|tsx|mjs|cjs|mts|vue|svelte|py)$/;
 const MAP_ENV_FILE = /(^|\/)\.env(\.[\w.]+)?$/;
+const MAP_ENTRY_CAP = 400;
 /** Every environment variable the project declares in a .env file or reads in code, by name. */
 function collectEnv(ctx) {
     const env = new Map();
@@ -52,6 +55,9 @@ export function buildMap(ctx, { light = false, findings = [], fingerprint = null
         env: collectEnv(ctx),
         claims,
         clientFiles: [...ctx.browser].sort(),
+        entryPoints: ctx.entries.slice(0, MAP_ENTRY_CAP),
+        mobile: collectMobile(ctx),
+        coverage: buildCoverage(ctx),
         fingerprint,
         scopePlan: { ...buildScopePlan(ctx, claims, { light, findings }), fingerprint },
     };

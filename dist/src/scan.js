@@ -17,13 +17,14 @@ import * as injection from './checks/injection.js';
 import * as urls from './checks/urls.js';
 import * as buildcfg from './checks/buildcfg.js';
 import * as deploy from './checks/deploy.js';
+import * as mobile from './checks/mobile.js';
 import { errorMessage } from './text.js';
 import { CHECK_IDS, CRASH_MESSAGE_MAX_LENGTH, FINDING_NUMBER_WIDTH } from './config.js';
 /** Findings are listed in this class order, then by file and line. */
 const CLASS_ORDER = ['secrets', 'database', 'auth', 'flows', 'config', 'claims', 'logic'];
 const UNSUPPORTED_STACK_REASON = (name) => `stack "${name}" is outside Next.js or Vite with Supabase, so only generic checks apply`;
 /** Check modules, in run order. To add a check class, add a module and list it here. */
-export const CHECKS = [secrets, database, auth, flows, config, ci, envfiles, injection, urls, buildcfg, deploy];
+export const CHECKS = [secrets, database, auth, flows, config, ci, envfiles, injection, urls, buildcfg, deploy, mobile];
 const byCheck = (a, b) => a.check.localeCompare(b.check);
 /** Run every check. A check that throws is reported as not run, so one bad check never hides the others. */
 function runChecks(ctx) {

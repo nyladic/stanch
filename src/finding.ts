@@ -19,6 +19,10 @@ export function mk(ctx: Ctx, input: FindingInput): Finding {
     file: input.file, line: input.line, title: mask(input.title), evidence: mask(input.evidence.trim().replace(/\s+/g, ' ').slice(0, FINDING_EVIDENCE_MAX_LENGTH)), fix: input.fix, sources: [`scan:${input.check}`],
   };
 }
-export const isTestPath = (rel: string): boolean => /(^|\/)(tests?|__tests__|spec|specs|fixtures?|examples?|mocks?|e2e|__mocks__)\//i.test(rel) || /\.(test|spec)\.[a-z]+$/i.test(rel);
+const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|examples?|mocks?|e2e|__mocks__)\//i;
+// Test file names in the other languages: Go and Python `_test`, Python `test_`, Ruby `_spec`, and the `Test` or `Tests` class suffix of Java, Kotlin, C# and Swift.
+const TEST_FILE = /\.(test|spec)\.[a-z]+$/i;
+const OTHER_TEST_FILE = /(?:_test\.(?:go|py|rb|exs|dart)|_spec\.rb)$|(?:^|\/)test_[^/]+\.py$|[a-z0-9]Tests?\.(?:java|kt|cs|swift)$/;
+export const isTestPath = (rel: string): boolean => TEST_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel);
 export const isExampleFile = (rel: string): boolean => /(^|\/)\.env\.[a-z.]*(example|sample|template)$|\.(example|sample|template)$/i.test(rel);
 export const lineOf = (text: string, idx: number): number => text.slice(0, idx).split('\n').length;

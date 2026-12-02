@@ -3,7 +3,7 @@
 import type { Finding, ReportInput, ReportMeta } from '../types.js';
 import { maskSecrets } from '../secret.js';
 import { asText, collapse } from '../text.js';
-import { aiAreaOf, buildView, one, type View, type ProblemView } from './render.js';
+import { aiAreaOf, buildView, one, coverageCells, COVERAGE_HEAD, type View, type ProblemView } from './render.js';
 import { HELP } from '../config.js';
 
 const DEFAULT_OBJECTIVE = 'Find what must be fixed before real customers use the app';
@@ -29,6 +29,10 @@ h1{font-size:1.6rem;margin:0 0 1.25rem;font-weight:600;overflow-wrap:anywhere}
 table{border-collapse:collapse;width:100%;font-size:.95rem;margin-bottom:2rem}
 td{padding:.35rem 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
 td:first-child{color:var(--muted);width:8.5rem}
+table.cov{font-size:.85rem;margin-bottom:1rem}
+table.cov th{text-align:left;font-weight:600;padding:.35rem .5rem .35rem 0;border-bottom:1px solid var(--line)}
+table.cov td{padding:.35rem .5rem .35rem 0}
+table.cov td:first-child{color:var(--ink);width:auto}
 .verdict{border-left:3px solid var(--accent);padding:.25rem 0 .25rem 1rem;margin:0 0 2.5rem}
 .verdict .big{font-size:1.35rem;font-weight:600;margin:0}
 .verdict p{margin:.35rem 0 0}
@@ -85,7 +89,7 @@ function stepsFor(p: ProblemView): string[] {
   return own;
 }
 
-interface Section { h: string; p?: string[]; p2?: string[]; ul?: string[]; code?: string[]; terms?: { term: string; def: string }[]; fold?: boolean; dev?: boolean }
+interface Section { table?: { head: string[]; rows: string[][] }; h: string; p?: string[]; p2?: string[]; ul?: string[]; code?: string[]; terms?: { term: string; def: string }[]; fold?: boolean; dev?: boolean }
 
 function overviewData(w: View): Section[] {
   const word: Record<string, string> = { broken: 'Broken', cannot_tell: 'Cannot tell' };
@@ -95,6 +99,11 @@ function overviewData(w: View): Section[] {
   if (w.doubtful.length) s.push({ h: 'Needs a human look', p: ['Likely critical, but Stanch could not confirm them.'], ul: w.doubtful.map((g) => `${g.file}:${g.line} ${g.title}`).map(m) });
   s.push({ h: 'What passed', p: [w.passed.length ? `No problems found in: ${w.passed.join(', ')}.` : 'Nothing was cleared with certainty.', w.caveat].map(m) });
   s.push({ h: 'Not checked', ul: (w.notChecked.length ? w.notChecked : ['Nothing was skipped.']).map(m) });
+  if (w.coverage) {
+    const cov = w.coverage;
+    s.push({ h: 'What was read, by language', p: ['Rule-checked means plain code rules ran. AI-reviewed means an AI pass may read the file, with no parser behind it, so quality varies. Deep means route and sign-in rules for a named framework matched here.'], table: { head: COVERAGE_HEAD, rows: cov.languages.map(coverageCells) } });
+    if (cov.notRead.length) s.push({ h: 'Files not read', p: ['No AI pass read these source files.'], ul: [...cov.notRead.slice(0, 40).map((e) => `${e.file}: ${e.why}`), ...(cov.notRead.length > 40 ? [`and ${cov.notRead.length - 40} more`] : [])].map(m) });
+  }
   if (w.unread.length) s.push({ h: 'Planned files not read', ul: w.unread.map((u) => `${u.pass}: ${u.files.slice(0, 40).join(', ')}${u.files.length > 40 ? ` and ${u.files.length - 40} more` : ''}`).map(m) });
   if (w.judged.length || w.keptN) {
     s.push({ h: 'Claims and questions judged', ul: [...w.judged.map((j) => `${word[j.outcome]}: ${one(j.text)}`), ...(w.keptN ? [`${w.keptN} other promise${w.keptN > 1 ? 's' : ''} or question${w.keptN > 1 ? 's' : ''} checked and kept.`] : [])] });
@@ -178,7 +187,8 @@ ${counts}
 function renderSection(s: Section): string {
   const terms = s.terms ? `<dl>${s.terms.map((x) => `<dt>${t(x.term)}</dt><dd>${t(x.def)}</dd>`).join('')}</dl>` : '';
   const code = s.code ? `<ul>${s.code.map((x) => `<li><code>${t(x)}</code></li>`).join('')}</ul>` : '';
-  const body = `${paragraphs(s.p)}${terms}${code}${paragraphs(s.p2)}${list(s.ul ?? [])}`;
+  const table = s.table ? `<table class="cov"><thead><tr>${s.table.head.map((x) => `<th>${t(x)}</th>`).join('')}</tr></thead><tbody>${s.table.rows.map((r) => `<tr>${r.map((x) => `<td>${t(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
+  const body = `${paragraphs(s.p)}${table}${terms}${code}${paragraphs(s.p2)}${list(s.ul ?? [])}`;
   return s.fold || s.terms ? `<details><summary>${t(s.h)}</summary>${body}</details>` : `<h3>${t(s.h)}</h3>${body}`;
 }
 

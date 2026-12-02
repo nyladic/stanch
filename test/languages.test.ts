@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { isCode } from '../src/context.js';
-import { fx, repo, scanFx, find, type Raw } from './helpers.js';
+import { repo, scanFx, find, type Raw } from './helpers.js';
 
 const mapOf = (res: Raw): Raw => res.map;
 const planOf = (res: Raw): Raw => res.map.scopePlan;
@@ -71,11 +71,11 @@ test('entrypoints: each framework\'s route is found with its auth marker state',
     const hit = entries.find((e) => e.file === file && e.route === route);
     assert.ok(hit, `${file} ${route} is an entry point`);
     assert.equal(hit.framework, framework, `${file} ${route} framework`);
-    assert.equal(hit.auth, auth, `${file} ${route} auth`);
+    assert.equal(hit.guard, auth, `${file} ${route} guard`);
     assert.ok(Number.isInteger(hit.line) && hit.line > 0 && typeof hit.language === 'string');
   }
   assert.equal(new Set(EXPECT.map((e) => e[1])).size, 17, 'seventeen frameworks are covered');
-  assert.ok(entries.every((e) => e.file !== 'rb/config/routes.rb' || e.auth === 'none-seen'));
+  assert.ok(entries.every((e) => e.file !== 'rb/config/routes.rb' || e.guard === 'none-seen'));
 });
 
 test('entrypoints: pathological lines do not slow the scan and match nothing', () => {
@@ -94,7 +94,7 @@ const PLAN_FILES: Record<string, string> = {
   'cmd/server/main.go': 'package main\n\nimport "net/http"\n\nfunc main() {\n\thttp.HandleFunc("/ping", ping)\n}\n',
   'config/routes.rb': 'Rails.application.routes.draw do\n  get "/about", to: "pages#about"\nend\n',
   'internal/authz/check.go': 'package authz\n\n// authorization check for sessions\nfunc Allowed(role string) bool { return role == "admin" }\n',
-  'internal/util/add.go': 'package util\n\nfunc Add(a, b int) int { return a + b }\n',
+  'internal/calc/add.go': 'package calc\n\nfunc Add(a, b int) int { return a + b }\n',
 };
 
 test('plan: a FastAPI, Go and Rails handler reaches the access pass in a full plan', () => {
@@ -110,15 +110,15 @@ test('plan: light mode ranks entry points, then auth-word files, in any language
   const access: string[] = sp.passes.access.files;
   assert.deepEqual(access, ['api/app.py', 'cmd/server/main.go', 'config/routes.rb', 'internal/authz/check.go']);
   assert.ok(sp.passes.general.files.includes('internal/authz/check.go'));
-  assert.ok(!sp.passes.general.files.includes('internal/util/add.go'));
+  assert.ok(!sp.passes.general.files.includes('internal/calc/add.go'));
 });
 
 test('plan: a file that cannot be ranked is listed in notRead with a reason', () => {
-  const files: Record<string, string> = { ...PLAN_FILES, 'internal/util/add_test.go': 'package util\n\nfunc TestAdd() {}\n' };
+  const files: Record<string, string> = { ...PLAN_FILES, 'internal/calc/add_test.go': 'package calc\n\nfunc TestAdd() {}\n' };
   const full = planOf(run(files));
   const reasons = new Map<string, string>((full.notRead ?? []).map((n: Raw) => [n.file, n.why]));
-  assert.match(reasons.get('internal/util/add.go') ?? '', /no entry point or risk word/);
-  assert.match(reasons.get('internal/util/add_test.go') ?? '', /test file/);
+  assert.match(reasons.get('internal/calc/add.go') ?? '', /no entry point or risk word/);
+  assert.match(reasons.get('internal/calc/add_test.go') ?? '', /test file/);
   assert.ok(!reasons.has('api/app.py'));
   const many: Record<string, string> = {};
   for (let i = 0; i < 30; i++) many[`h/h${String(i).padStart(2, '0')}.go`] = `package h\n\nimport "net/http"\n\nfunc init() { http.HandleFunc("/p${i}", p) }\n`;

@@ -104,7 +104,7 @@ function judgeClaims(claims, answers) {
     return { judged: all.filter((j) => j.outcome !== 'kept' && j.text), keptN: all.filter((j) => j.outcome === 'kept').length };
 }
 // Everything both renderers show, computed once. Pure data, no markup.
-export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], claims = [], answers = [], unread = [], verdictInfo, footer = '', scanDone = false }) {
+export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false }) {
     const v = verdictInfo ?? verdictFor(findings, { unfinished: notRun });
     const { verdict, blockers, doubtful, unfinished } = v;
     const { problems, counts, total, openNow, headline } = buildProblems(findings, verdict, unfinished);
@@ -133,7 +133,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
     const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
     const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
-    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, claims, answers, unread, footer, nOther: rest.length };
+    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, claims, answers, unread, coverage, footer, nOther: rest.length };
 }
 const detailsOf = (p) => {
     const g = p.top;
@@ -199,6 +199,34 @@ function unreadMd(w) {
     out.push('');
     return out;
 }
+const NOT_READ_SHOWN = 40;
+/** One row of the coverage table, as cells. `|` inside a cell would break a markdown row, so it is replaced. */
+export function coverageCells(row) {
+    const cell = (items) => items.join('; ').replace(/\|/g, '/');
+    const deep = row.deep.length ? row.deep.join(', ') : row.deepRules.length ? `none seen (rules exist for ${row.deepRules.join(', ')})` : 'no framework rules';
+    return [row.language, String(row.files), cell(row.ruleChecked), row.aiReviewed, deep.replace(/\|/g, '/')];
+}
+export const COVERAGE_HEAD = ['Language', 'Files', 'Rule-checked', 'AI-reviewed', 'Deep framework rules'];
+/** What was read, by language, and which files were not read. Never a blanket "all languages". */
+function coverageMd(w) {
+    const cov = w.coverage;
+    if (!cov)
+        return [];
+    const out = ['## What was read, by language', '', 'Three levels. Rule-checked means plain code rules ran (keys, dependencies, settings). AI-reviewed means an AI pass may read the file, with no parser behind it, so quality varies with the language. Deep means route and sign-in rules for a named framework matched here.', ''];
+    if (cov.languages.length)
+        out.push(`| ${COVERAGE_HEAD.join(' | ')} |`, `| ${COVERAGE_HEAD.map(() => '---').join(' | ')} |`, ...cov.languages.map((row) => `| ${coverageCells(row).join(' | ')} |`), '');
+    else
+        out.push('No source files were found.', '');
+    if (cov.notRead.length) {
+        out.push('## Files not read', '', 'No AI pass read these source files, and the reason for each.', '');
+        for (const entry of cov.notRead.slice(0, NOT_READ_SHOWN))
+            out.push(`- \`${entry.file}\`: ${entry.why}`);
+        if (cov.notRead.length > NOT_READ_SHOWN)
+            out.push(`- and ${cov.notRead.length - NOT_READ_SHOWN} more`);
+        out.push('');
+    }
+    return out;
+}
 export function renderReport(input) {
     const w = buildView(input);
     const out = [`# Stanch: ${w.verdict.toUpperCase()}`, '', ...(w.light ? [`**${w.banner}**`, ''] : []), `**${w.label}.** ${w.why}`, ''];
@@ -228,6 +256,7 @@ export function renderReport(input) {
     out.push(...claimsMd(w), ...unreadMd(w));
     out.push('## What passed', '', ...(w.passed.length ? [`No problems found in: ${w.passed.join(', ')}.`] : ['Nothing was cleared with certainty.']), '', w.caveat, '');
     out.push('## Not checked', '', ...(w.notChecked.length ? w.notChecked.map((c) => `- ${c}`) : ['- Nothing was skipped.']), '');
+    out.push(...coverageMd(w));
     if (w.devTools.length)
         out.push('## Development tools with updates', '', 'These tools only run while you build or test. They never reach your live app, so they are not counted as problems.', '', ...w.devTools.map((x) => `- ${x}`), '');
     out.push('## What was checked', '', ...(w.checkedPlain.length ? w.checkedPlain.map((c) => `- ${c}`) : ['- Nothing recorded.']));

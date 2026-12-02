@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isJs } from './context.js';
+import { isJs, isCode } from './context.js';
+import { isReviewable, isRulesFile } from './langs.js';
+import { collectMobile } from './checks/mobile.js';
 import { sweepStanch } from './envelope.js';
 import { isTestPath } from './finding.js';
 import { readJsonFile } from './fsutil.js';
@@ -17,13 +19,23 @@ const LOGIC_DIR = /(^|\/)(?:lib|libs|services?|actions?|api|jobs?|workers?|cron|
 const HOOK_DIR = /(^|\/)hooks?\//i;
 const DATA_LOGIC = /supabase|\.from\(|\.rpc\(|fetch\(|axios|useQuery|useMutation|insert\(|\.update\(|\.delete\(|\.upsert\(|localStorage|prisma|drizzle/;
 const FLOW = /signUp|signIn|signOut|resetPassword|updateUser|verifyOtp|checkout|deleteUser|delete[_-]?account|router\.(?:push|replace)|\bredirect\(/;
-/** Risk tiers for the access pass: a lower tier is read first. Tier 4 is everything else. */
-const TIER = { api: 0, server: 1, sql: 2, browserData: 3, other: 4 };
+// Language-blind risk words, for files in languages the plan has no deeper rules for. A file's score is how many of these groups it hits.
+const RISK_GROUPS = [
+    /\b(?:password|passwd|login|logout|sign_?in|sign_?up|authenticat\w*|authoriz\w*|permission|admin|role|session|csrf|oauth|jwt|bearer)\b/i,
+    /secret|api_?key|private_?key|token|credential/i,
+    /\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^\n]{0,80}\b(?:FROM|INTO|SET|WHERE)\b|(?:^|[^a-z])(?:query|execute|raw_sql|rawQuery)\(/i,
+    /\b(?:exec|eval|system|popen|shell_exec|spawn)\s*\(|subprocess|Runtime\.getRuntime|ProcessBuilder|shell\s*=\s*True|\bCommand\(/,
+    MONEY,
+];
+/** Words that mark a file as touching sign-in or permissions. Used to read such files in any language first. */
+const AUTH_WORDS = RISK_GROUPS[0] ?? /(?!)/;
+const FLOW_ANY = /sign_?up|sign_?in|sign_?out|log_?in|log_?out|reset_?password|verify|checkout|delete[_-]?account|redirect/i;
+const riskScore = (text) => RISK_GROUPS.filter((group) => group.test(text)).length;
+/** Risk tiers for the access pass: a lower tier is read first. Tier 5 is everything else. */
+const TIER = { api: 0, server: 1, sql: 2, browserData: 3, authCode: 4, other: 5 };
 const PLAN_CLAIMS_PASS = 'claims';
 const PLAN_SEVERITY_RANK = { critical: 4, high: 3, medium: 2, low: 1 };
 const isSql = (rel) => rel.endsWith('.sql');
-const isPython = (rel) => rel.endsWith('.py');
-const isPlannedCode = (rel) => isJs(rel) || isSql(rel) || isPython(rel);
 /** Split a list into the fewest even, order-preserving shards of at most SHARD_MAX files. An empty list is one empty shard. */
 export function shard(files, max = SHARD_MAX) {
     const count = Math.max(1, Math.ceil(files.length / max));
@@ -36,45 +48,72 @@ const skippedPass = () => ({ files: [], shards: [], skipped: true });
 export function buildScopePlan(ctx, claims, { light = false, findings = [] } = {}) {
     const api = new Set(ctx.routes.filter((r) => r.kind === 'api').map((r) => r.file));
     const pages = new Set(ctx.routes.filter((r) => r.kind === 'page').map((r) => r.file));
-    const code = ctx.files.filter((f) => !isTestPath(f.rel) && isPlannedCode(f.rel));
+    const mobile = collectMobile(ctx);
+    const premiumFiles = new Set(mobile.premiumHints.map((h) => h.file));
+    const mobileFiles = new Set([...premiumFiles, ...mobile.deepLinks.map((d) => d.file)]);
+    const entryFiles = new Set(ctx.entries.map((e) => e.file));
+    const plannable = (rel) => isJs(rel) || isReviewable(rel) || isRulesFile(rel) || mobileFiles.has(rel);
+    const code = ctx.files.filter((f) => !isTestPath(f.rel) && plannable(f.rel));
+    const scores = new Map(code.filter((f) => !isJs(f.rel)).map((f) => [f.rel, riskScore(f.text)]));
+    const scored = (rel) => (scores.get(rel) ?? 0) > 0;
     const tier = (f) => {
-        if (api.has(f.rel) || /^(?:src\/)?pages\/api\//.test(f.rel))
+        if (api.has(f.rel) || /^(?:src\/)?pages\/api\//.test(f.rel) || entryFiles.has(f.rel) || mobileFiles.has(f.rel))
             return TIER.api;
         if (SERVER_FN.test(f.rel) || USE_SERVER.test(f.text))
             return TIER.server;
-        if (isSql(f.rel))
+        if (isSql(f.rel) || isRulesFile(f.rel))
             return TIER.sql;
         if (ctx.browser.has(f.rel) && DB_AUTH.test(f.text))
             return TIER.browserData;
+        if (!isJs(f.rel) && AUTH_WORDS.test(f.text))
+            return TIER.authCode;
         return TIER.other;
     };
     const order = (list) => [...list].sort((a, b) => tier(a) - tier(b) || a.rel.localeCompare(b.rel)).map((f) => f.rel);
     const notSql = code.filter((f) => !isSql(f.rel));
-    const access = order(code.filter((f) => tier(f) <= TIER.browserData && !isPython(f.rel)));
-    const money = order(notSql.filter((f) => MONEY.test(f.text)));
-    if (light)
-        return lightPlan({ access, money, general: lightGeneral(ctx, code, tier, findings) });
-    const flows = order(notSql.filter((f) => pages.has(f.rel) || api.has(f.rel) || FLOW.test(f.text)));
+    const access = order(code.filter((f) => tier(f) <= TIER.authCode));
+    const money = order(notSql.filter((f) => MONEY.test(f.text) || premiumFiles.has(f.rel)));
+    if (light) {
+        const general = lightGeneral(ctx, code, tier, findings, (f) => entryFiles.has(f.rel) || mobileFiles.has(f.rel) || isRulesFile(f.rel) || scored(f.rel));
+        const plan = lightPlan({ access, money, general });
+        const read = new Set(Object.values(plan.passes).flatMap((pass) => pass.files));
+        return { ...plan, notRead: notRead(ctx, plannable, [...access, ...money, ...general], read) };
+    }
+    const flows = order(notSql.filter((f) => pages.has(f.rel) || api.has(f.rel) || entryFiles.has(f.rel) || FLOW.test(f.text) || (!isJs(f.rel) && FLOW_ANY.test(f.text))));
     const logic = order(notSql.filter((f) => api.has(f.rel) || tier(f) <= TIER.server || LOGIC_DIR.test(f.rel) || (HOOK_DIR.test(f.rel) && DATA_LOGIC.test(f.text))));
     const inAnyPass = new Set([...access, ...money, ...flows, ...logic]);
-    const general = order(code.filter((f) => inAnyPass.has(f.rel)));
+    const general = order(code.filter((f) => inAnyPass.has(f.rel) || scored(f.rel)));
     const claimFiles = [...new Set(claims.map((c) => c.file))].sort();
     const claimShards = shard(claimFiles).map((s) => ({ ...s, claims: claims.filter((c) => s.files.includes(c.file)).map((c) => c.claim_id) }));
     return {
         mode: 'full',
         shardMax: SHARD_MAX,
         passes: { access: plannedPass(access), 'money-data': plannedPass(money), flows: plannedPass(flows), claims: { files: claimFiles, shards: claimShards }, logic: plannedPass(logic), general: plannedPass(general) },
+        notRead: notRead(ctx, plannable, [...access, ...money, ...flows, ...logic, ...general]),
     };
 }
+const NOT_RANKED = 'no entry point or risk word matched';
+/**
+ * Every source file no AI pass will read, with the reason. `ranked` is every file the plan would list before any light-mode cut;
+ * the final lists decide what is read. Nothing a pass skips is dropped silently.
+ */
+function notRead(ctx, plannable, ranked, read = null) {
+    const listed = read ?? new Set(ranked);
+    const rankedSet = new Set(ranked);
+    return ctx.files
+        .filter((f) => (isCode(f.rel) || isRulesFile(f.rel)) && !listed.has(f.rel))
+        .map((f) => ({ file: f.rel, why: isTestPath(f.rel) ? 'test file' : !plannable(f.rel) ? 'html, vue and svelte files are not part of the AI review' : rankedSet.has(f.rel) ? 'below the light-check cut' : NOT_RANKED }))
+        .sort((a, b) => a.file.localeCompare(b.file));
+}
 /** Light general list: files the scan flagged (worst first), then routes, migrations and payment code, by risk tier then name. */
-function lightGeneral(ctx, code, tier, findings) {
+function lightGeneral(ctx, code, tier, findings, ranked) {
     const severityByFile = new Map();
     for (const g of findings)
         if (g.devOnly !== true)
             severityByFile.set(g.file, Math.max(severityByFile.get(g.file) ?? 0, PLAN_SEVERITY_RANK[g.severity]));
     const routes = new Set(ctx.routes.map((r) => r.file));
     return code
-        .filter((f) => severityByFile.has(f.rel) || routes.has(f.rel) || isSql(f.rel) || MONEY.test(f.text))
+        .filter((f) => severityByFile.has(f.rel) || routes.has(f.rel) || isSql(f.rel) || MONEY.test(f.text) || ranked(f))
         .sort((a, b) => (severityByFile.get(b.rel) ?? 0) - (severityByFile.get(a.rel) ?? 0) || tier(a) - tier(b) || a.rel.localeCompare(b.rel))
         .map((f) => f.rel);
 }
