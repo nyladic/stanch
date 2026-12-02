@@ -5,6 +5,8 @@
 1. `report.html` is a simpler page. It has a small table, the verdict, the problems in four groups by urgency (Do today, Before launch, Soon, When you can) each with a "Do this" step, and an "About this check" section. Details are folded and it needs no script.
 2. `stanch report` takes `--client=NAME`, `--objective=TEXT` and `--code-deleted-on=DATE` for the optional table rows.
 3. The page no longer carries the embedded JSON, the filters or the two-pane layout, and the glossary is folded under About this check. The plain text report and the JSON files are unchanged.
+4. The HTML report lists unresolved failed or unverified fixes again, under About this check, so a fix a partial scan did not rediscover is no longer missing from the page. It matches the Markdown report.
+5. `--code-deleted-on` must be a real date written YYYY-MM-DD. An impossible date such as 2026-02-31 or text that is not a date stops the command with a clear error, so a wrong date never appears as fact in the report.
 
 ## 0.2.1 (2026-12-01)
 

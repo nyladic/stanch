@@ -65,8 +65,8 @@ test('simple report: client and code copy rows appear only when given', () => {
   const table = (h: string) => /<table[^>]*>([\s\S]*?)<\/table>/.exec(h)![1]!;
   assert.ok(!/Client|Code copy/.test(table(bare)));
   for (const row of ['Repository', 'Checked on', 'Objective']) assert.ok(table(bare).includes(`<td>${row}</td>`), row);
-  const full = table(pageOf(spread(), { client: 'Acme Ltd', objective: 'Check before the pilot', codeDeletedOn: '8 December 2026' }));
-  assert.ok(full.includes('Acme Ltd') && full.includes('Check before the pilot') && full.includes('Deleted from our machine on 8 December 2026'));
+  const full = table(pageOf(spread(), { client: 'Acme Ltd', objective: 'Check before the pilot', codeDeletedOn: '2026-12-08' }));
+  assert.ok(full.includes('Acme Ltd') && full.includes('Check before the pilot') && full.includes('Deleted from our machine on 2026-12-08'));
   assert.ok(full.indexOf('Client') < full.indexOf('Repository') && full.indexOf('Objective') < full.indexOf('Code copy'));
 });
 
@@ -138,9 +138,9 @@ test('simple report: a script in a title is escaped and never executable', () =>
 test('stanch report passes the three optional rows as flags and refuses an unknown flag', () => {
   const sink = { write: () => true };
   const dir = tmpProject({ 'scan.json': scanEnv(spread()), ...allAi() });
-  assert.equal(runReport([dir, '--client=Acme Ltd', '--objective=Pilot check', '--code-deleted-on=8 December 2026'], sink, sink), 0);
+  assert.equal(runReport([dir, '--client=Acme Ltd', '--objective=Pilot check', '--code-deleted-on=2026-12-08'], sink, sink), 0);
   const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
-  for (const text of ['Acme Ltd', 'Pilot check', 'Deleted from our machine on 8 December 2026']) assert.ok(html.includes(text), text);
+  for (const text of ['Acme Ltd', 'Pilot check', 'Deleted from our machine on 2026-12-08']) assert.ok(html.includes(text), text);
   const errors: string[] = [];
   assert.equal(runReport([dir, '--clent=Acme'], sink, { write: (text) => { errors.push(String(text)); return true; } }), 2);
   assert.match(errors.join(''), /Unknown option --clent/);
@@ -171,4 +171,15 @@ test('simple report: adjacent evidence lines with key-shaped values stay separat
   assert.ok(saw.some((x) => x.startsWith('NEXT_PUBLIC_OPENAI_API_KEY=sk-p[masked]')), 'second line is its own item');
   assert.ok(saw.some((x) => x.startsWith('NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=eyJh[masked]')), 'third line is its own item');
   assert.deepEqual(unbalanced(html), []);
+});
+
+test('stanch report rejects a --code-deleted-on that is not a real YYYY-MM-DD date', () => {
+  const dir = tmpProject({ 'scan.json': scanEnv(spread()), ...allAi() });
+  const sink = { write: () => true };
+  for (const bad of ['31 February 2026', 'not-a-date', '2026-02-31', '2026-13-01', '2026-2-3', '8 December 2026']) {
+    const errors: string[] = [];
+    assert.equal(runReport([dir, `--code-deleted-on=${bad}`], sink, { write: (text) => { errors.push(String(text)); return true; } }), 2, bad);
+    assert.match(errors.join(''), /--code-deleted-on.*YYYY-MM-DD/, bad);
+  }
+  assert.equal(runReport([dir, '--code-deleted-on=2028-02-29'], sink, sink), 0);
 });

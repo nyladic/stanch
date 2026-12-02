@@ -7,6 +7,15 @@ import { describeError, ERROR_CODES, StanchError } from '../src/errors.js';
 
 const OPTION_FLAGS = { '--client=': 'client', '--objective=': 'objective', '--code-deleted-on=': 'codeDeletedOn' } as const satisfies Record<string, keyof ReportOptions>;
 
+/** A real calendar date written YYYY-MM-DD, so an impossible day never becomes report text. */
+function isCalendarDate(text: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+}
+
 /** A flag is `--name=value`. A flag this command does not know is an error, so a typo never drops a row silently. */
 function parseReportArgs(args: string[]): { dir: string; options: ReportOptions } {
   const options: ReportOptions = {};
@@ -16,6 +25,7 @@ function parseReportArgs(args: string[]): { dir: string; options: ReportOptions 
     const known = Object.entries(OPTION_FLAGS).find(([flag]) => arg.startsWith(flag));
     if (!known) throw new StanchError(ERROR_CODES.invalidInput, `Unknown option ${arg.split('=')[0]}.`, 'Use --client=NAME, --objective=TEXT or --code-deleted-on=DATE.');
     const value = arg.slice(known[0].length).trim();
+    if (known[1] === 'codeDeletedOn' && value && !isCalendarDate(value)) throw new StanchError(ERROR_CODES.invalidInput, `--code-deleted-on must be a real date written YYYY-MM-DD, not "${value.slice(0, 40)}".`, 'Example: --code-deleted-on=2026-12-08.');
     if (value) options[known[1]] = value;
   }
   return { dir: positional[0] ?? '.', options };
