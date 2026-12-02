@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+1. `report.html` is a simpler page. It has a small table, the verdict, the problems in four groups by urgency (Do today, Before launch, Soon, When you can) each with a "Do this" step, and an "About this check" section. Details are folded and it needs no script.
+2. `stanch report` takes `--client=NAME`, `--objective=TEXT` and `--code-deleted-on=DATE` for the optional table rows.
+3. The page no longer carries the embedded JSON, the filters or the two-pane layout, and the glossary is folded under About this check. The plain text report and the JSON files are unchanged.
+
 ## 0.2.1 (2026-12-01)
 
 1. A file built to make a pattern backtrack can no longer slow the scan. The 'use client' check is a plain scan now, and the policy role pattern is flat.

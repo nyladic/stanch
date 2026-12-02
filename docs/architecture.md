@@ -46,7 +46,7 @@ Six passes run as foreground subagents, in batches of at most six. Each reads it
 
 ## The report
 
-`buildReport` reads every file under `.stanch`, validates it, merges, syncs the store, and renders `report.md` and `report.html` from one view object, whose problem list and counts come from `src/report/problems.ts`. Everything shown passes through the masker in `src/secret.ts`.
+`buildReport` reads every file under `.stanch`, validates it, merges, syncs the store, and renders `report.md` and `report.html` (a static page, no script) from one view object, whose problem list and counts come from `src/report/problems.ts`. Everything shown passes through the masker in `src/secret.ts`.
 
 ## Fix and guard
 
