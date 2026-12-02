@@ -145,3 +145,30 @@ test('stanch report passes the three optional rows as flags and refuses an unkno
   assert.equal(runReport([dir, '--clent=Acme'], sink, { write: (text) => { errors.push(String(text)); return true; } }), 2);
   assert.match(errors.join(''), /Unknown option --clent/);
 });
+
+const TAGS = ['code', 'li', 'ul', 'ol', 'details', 'p', 'section', 'table', 'tr', 'td', 'div'];
+const unbalanced = (html: string): string[] => TAGS.filter((tag) => (html.match(new RegExp(`<${tag}[ >]`, 'g')) ?? []).length !== (html.match(new RegExp(`</${tag}>`, 'g')) ?? []).length);
+
+test('simple report: every rendered page has balanced tags', () => {
+  const keyed = [
+    env('S-1', 'secrets.env_committed', { line: 5, evidence: 'NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=eyJh[masked]' }),
+    env('S-2', 'secrets.key_pattern', { line: 6, resource: 'STRIPE_SECRET_KEY', evidence: 'STRIPE_SECRET_KEY=sk_l[masked]' }),
+    env('S-3', 'secrets.key_pattern', { line: 7, resource: 'OPENAI', evidence: 'NEXT_PUBLIC_OPENAI_API_KEY=sk-p[masked]' }),
+  ];
+  for (const findings of [spread(), keyed, [], [f({ severity: 'critical', title: '<b>x</b>' })]]) assert.deepEqual(unbalanced(pageOf(findings)), []);
+});
+
+test('simple report: adjacent evidence lines with key-shaped values stay separate items, both masked', () => {
+  const A = STRIPE_LIVE_SECRET;
+  const html = pageOf([
+    env('S-1', 'secrets.env_committed', { line: 5, evidence: `STRIPE_SECRET_KEY=${A}` }),
+    env('S-2', 'secrets.key_pattern', { line: 6, resource: 'OPENAI', evidence: 'NEXT_PUBLIC_OPENAI_API_KEY=sk-p[masked]' }),
+    env('S-3', 'secrets.key_pattern', { line: 7, resource: 'SUPA', evidence: 'NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=eyJh[masked]' }),
+  ]);
+  assert.ok(!html.includes(A));
+  const saw = [...html.matchAll(/What we saw<\/b> \(secrets masked\)<\/p><ul>([\s\S]*?)<\/ul>/g)].flatMap((x) => [...x[1]!.matchAll(/<li><code>([^<]*)<\/code><\/li>/g)].map((y) => y[1]!));
+  assert.ok(saw.some((x) => x.startsWith('STRIPE_SECRET_KEY=')), 'first line is its own item');
+  assert.ok(saw.some((x) => x.startsWith('NEXT_PUBLIC_OPENAI_API_KEY=sk-p[masked]')), 'second line is its own item');
+  assert.ok(saw.some((x) => x.startsWith('NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=eyJh[masked]')), 'third line is its own item');
+  assert.deepEqual(unbalanced(html), []);
+});
