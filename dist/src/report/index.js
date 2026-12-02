@@ -103,8 +103,9 @@ function readFinishedScan(shape) {
     const findings = shape.findings.filter(isFinding);
     const stack = fieldsOf(fields['stack']);
     const notRun = Array.isArray(fields['notRun']) ? fields['notRun'].map(describeNotRun) : [];
+    // An unsupported stack is a note, not a gap: the verdict rests on what was covered (scan checks, every planned file read), not on the stack.
     const stackGaps = stack['supported'] === false
-        ? { unfinished: [STACK_STEP], notRun: [`Unsupported stack (${isText(stack['name']) ? stack['name'] : 'unknown'}): only generic checks ran`] }
+        ? { unfinished: [], notRun: [`Unsupported stack (${isText(stack['name']) ? stack['name'] : 'unknown'}): only generic checks ran`] }
         : NO_GAPS;
     // A skipped deterministic check is missing coverage: the run is unfinished, whatever else it found.
     const coverageGaps = { unfinished: notRun.some((entry) => entry.check !== STACK_STEP) ? ['scan coverage'] : [], notRun: [] };

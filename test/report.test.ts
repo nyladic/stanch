@@ -153,7 +153,7 @@ test('an unsupported stack stays inconclusive when a real gap remains', () => {
   const gap = scanEnv([], { stack: { supported: false, name: 'go' }, notRun: [{ check: 'config.dependency_advisory', why: 'go.mod: osv-scanner is not installed' }] });
   assert.equal(buildReport(tmpProject(good({ 'scan.json': gap }))).verdict, 'inconclusive');
   const missing = good({ 'scan.json': scanEnv([], { stack: { supported: false, name: 'go' } }) });
-  delete (missing as Raw)['ai-general.json'];
+  delete (missing)['ai-general.json'];
   assert.equal(buildReport(tmpProject(missing)).verdict, 'inconclusive');
 });
 

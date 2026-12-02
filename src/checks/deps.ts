@@ -75,7 +75,7 @@ function osvFinding(ctx: Ctx, pkg: OsvPackage, lockfile: string): Finding | null
   const top = SEVERITY_ORDER.find((severity) => pkg.severities.includes(severity)) ?? 'medium';
   if (top === 'low') return null;
   return mk(ctx, { check: CHECK, resource: pkg.name, severity: top, confidence: 'certain', file: lockfile, line: 1,
-    title: `${pkg.name} ${pkg.version} has ${pkg.advisoryIds.length} known advisories`, evidence: pkg.advisoryIds.slice(0, OSV_IDS_SHOWN).join(', '), fix: 'Upgrade to a patched version.' });
+    title: `${pkg.name} ${pkg.version} has ${pkg.advisoryIds.length} known ${pkg.advisoryIds.length === 1 ? 'advisory' : 'advisories'}`, evidence: pkg.advisoryIds.slice(0, OSV_IDS_SHOWN).join(', '), fix: 'Upgrade to a patched version.' });
 }
 
 function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {

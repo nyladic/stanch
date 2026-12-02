@@ -82,7 +82,8 @@ export function buildScopePlan(ctx, claims, { light = false, findings = [] } = {
     const flows = order(notSql.filter((f) => pages.has(f.rel) || api.has(f.rel) || entryFiles.has(f.rel) || FLOW.test(f.text) || (!isJs(f.rel) && FLOW_ANY.test(f.text))));
     const logic = order(notSql.filter((f) => api.has(f.rel) || tier(f) <= TIER.server || LOGIC_DIR.test(f.rel) || (HOOK_DIR.test(f.rel) && DATA_LOGIC.test(f.text))));
     const inAnyPass = new Set([...access, ...money, ...flows, ...logic]);
-    const general = order(code.filter((f) => inAnyPass.has(f.rel) || scored(f.rel)));
+    // Outside Next.js or Vite with Supabase no ranking rule is deep, so a full run reads every reviewable source file rather than leaving unranked ones out.
+    const general = order(code.filter((f) => inAnyPass.has(f.rel) || scored(f.rel) || !ctx.stack.supported));
     const claimFiles = [...new Set(claims.map((c) => c.file))].sort();
     const claimShards = shard(claimFiles).map((s) => ({ ...s, claims: claims.filter((c) => s.files.includes(c.file)).map((c) => c.claim_id) }));
     return {
