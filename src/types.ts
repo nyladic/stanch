@@ -262,7 +262,18 @@ export interface FixResult {
 export type JudgedClaim = ClaimAnswer & { claim?: string | undefined };
 
 /** What buildReport hands to the renderers. */
+/** What the report page says about the run itself. Client and code copy are shown only when given. */
+export interface ReportMeta {
+  project: string;
+  commit: string | null;
+  checkedOn: string;
+  client?: string;
+  objective?: string;
+  codeDeletedOn?: string;
+}
+
 export interface ReportInput {
+  meta?: ReportMeta;
   light?: boolean;
   skipped?: string[];
   stuck?: { id: string; title?: string; status: Status }[];

@@ -264,11 +264,18 @@ function writeReports(stanchDir, view) {
     harden(stanchDir);
     return { markdown, html };
 }
-// Reads <dir>/.stanch/scan.json and ai-<pass>.json, validates every envelope,
-// merges, applies the verdict rule and writes report.md (mode 0600).
-// A step that is missing, malformed, stale, partial or failed is "unfinished":
-// it never counts as zero findings, and its findings are not merged.
-export function buildReport(dir = '.') {
+const SHORT_SHA_LENGTH = 7;
+const longDate = (date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+function metaFor(dir, options) {
+    const head = currentHead(dir);
+    return {
+        project: path.basename(path.resolve(dir)), commit: head ? head.slice(0, SHORT_SHA_LENGTH) : null, checkedOn: longDate(new Date()),
+        ...(options.client ? { client: options.client } : {}),
+        ...(options.objective ? { objective: options.objective } : {}),
+        ...(options.codeDeletedOn ? { codeDeletedOn: options.codeDeletedOn } : {}),
+    };
+}
+export function buildReport(dir = '.', options = {}) {
     sweepStanch(dir);
     const stanchDir = path.join(dir, STANCH_DIR);
     const map = readMap(stanchDir);
@@ -284,7 +291,7 @@ export function buildReport(dir = '.') {
     const coverage = new Set([...scan.scope.map(normalizePath), ...passes.scope]);
     const stuck = recordRun(dir, findings, { isComplete: gaps.unfinished.length === 0 && !!scan.fingerprint && !map.light, fingerprint: scan.fingerprint, coverage: [...coverage] });
     const view = structuredClone({
-        light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
+        meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
         checked: [...scan.checked, ...passes.checked], notRun: [...gaps.notRun], claims: passes.claims, answers: passes.answers, unread: passes.unread,
         verdictInfo, footer: scan.footer, scanDone: scan.fingerprint !== null,
     });

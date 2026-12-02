@@ -3,10 +3,30 @@
 import { pathToFileURL } from 'node:url';
 import { buildReport } from '../src/report/index.js';
 import { maskSecrets } from '../src/secret.js';
-import { describeError } from '../src/errors.js';
+import { describeError, ERROR_CODES, StanchError } from '../src/errors.js';
+const OPTION_FLAGS = { '--client=': 'client', '--objective=': 'objective', '--code-deleted-on=': 'codeDeletedOn' };
+/** A flag is `--name=value`. A flag this command does not know is an error, so a typo never drops a row silently. */
+function parseReportArgs(args) {
+    const options = {};
+    const positional = [];
+    for (const arg of args) {
+        if (!arg.startsWith('--')) {
+            positional.push(arg);
+            continue;
+        }
+        const known = Object.entries(OPTION_FLAGS).find(([flag]) => arg.startsWith(flag));
+        if (!known)
+            throw new StanchError(ERROR_CODES.invalidInput, `Unknown option ${arg.split('=')[0]}.`, 'Use --client=NAME, --objective=TEXT or --code-deleted-on=DATE.');
+        const value = arg.slice(known[0].length).trim();
+        if (value)
+            options[known[1]] = value;
+    }
+    return { dir: positional[0] ?? '.', options };
+}
 export function runReport(args = [], out = process.stdout, err = process.stderr) {
     try {
-        const r = buildReport(args[0] ?? '.');
+        const { dir, options } = parseReportArgs(args);
+        const r = buildReport(dir, options);
         const lines = [`Verdict: ${r.verdict.toUpperCase()}`];
         for (const b of r.blockers.slice(0, 5))
             lines.push(`- ${b.severity} ${b.title} (${b.file}:${b.line})`);

@@ -96,22 +96,22 @@ test('every problem on page one has why, who acts, first action and a fix or rot
   for (const label of ['Why it matters:', 'Who acts:', 'First action:', `Fix: \`/stanch:fix ${sidOf(r, 'S-1')}\``, 'Still unknown:', 'Details:']) assert.ok(md.includes(label), label);
 });
 
-test('the html escapes a script tag in a finding title and has no scripts or network', () => {
+test('the html escapes a script tag in a finding title and has no script or network', () => {
   const evil = '<script>alert(1)</script>"><img src=x onerror=alert(2)>';
   const d = dirOf([f({ id: 'S-1', severity: 'critical', title: evil, check: 'ai.access.x' }), f({ id: 'S-2', resource: 'z', severity: 'low', title: evil, fix: evil })]);
   const html = read(d, 'report.html');
   assert.ok(!/<img/i.test(html) && !html.includes('<script>alert'), 'raw tag present');
-  assert.equal((html.match(/<script/gi) ?? []).length, 2, 'only the data block and the page script');
+  assert.ok(!/<script/i.test(html), 'the page needs no script');
   assert.ok(html.includes('&lt;script&gt;'));
   assert.ok(!/https?:\/\//.test(html) && !/<link|@import|url\(/i.test(html), 'network reference');
-  assert.match(html, /prefers-color-scheme:dark/);
+  assert.match(html, /prefers-color-scheme: ?dark/);
   assert.match(html, /@media print/);
   assert.match(html, /<style>/);
 });
 
 test('the html shows severity as text, not colour alone', () => {
   const html = read(dirOf([f({ severity: 'critical' })]), 'report.html');
-  assert.match(html, /class="sev critical">!! critical</);
+  assert.match(html, /<p class="meta">Critical · /);
 });
 
 test('canary secrets are absent from report.md and report.html', () => {

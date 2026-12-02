@@ -13,7 +13,7 @@ const AUDIT_SNAPSHOT_FLAG = '--audit-snapshot=';
 
 const USAGE = [
   'usage: stanch scan [dir] [--no-audit] [--no-history] [--light] [--audit-snapshot=FILE]',
-  '       stanch report [dir]',
+  '       stanch report [dir] [--client=NAME] [--objective=TEXT] [--code-deleted-on=DATE]',
   '       stanch status [dir]',
   '       stanch shards [dir]',
   '       stanch fix-prepare <dir> <id> | fix-finish <dir> <id> | fix-verify <dir> <id>',

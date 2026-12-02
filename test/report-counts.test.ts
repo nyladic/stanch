@@ -21,9 +21,10 @@ function readMarkdown(md: string) {
   return { severities, ids, total: Number(lead[1]), now: Number(lead[2]) };
 }
 function readHtml(html: string) {
-  const data = JSON.parse(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html)![1]!);
-  const headline = /id="headline">(\d+) problems? to fix before launch/.exec(html)!;
-  return { data, total: Number(headline[1]), ids: data.problems.map((p: Raw) => p.id).sort() as string[] };
+  const items = [...html.matchAll(/<li class="item" id="([^"]+)">[\s\S]*?<p class="meta">(Critical|High|Medium|Low) /g)];
+  const total = /(\d+) problems? in all\./.exec(html)!;
+  const now = /(\d+) problems? leaves? customer data/.exec(html);
+  return { total: Number(total[1]), now: now ? Number(now[1]) : 0, ids: items.map((x) => x[1]!).sort(), severities: items.map((x) => x[2]!.toLowerCase()) };
 }
 
 test('report.md and report.html show the same problem count, severity counts, open-now count and ids', () => {
@@ -32,8 +33,9 @@ test('report.md and report.html show the same problem count, severity counts, op
   const md = readMarkdown(markdown);
   const h = readHtml(html);
   assert.equal(md.total, h.total, 'headline count');
+  assert.equal(h.ids.length, h.total, 'one row per counted problem');
   assert.equal(md.total, 5, 'the env file and four tables are five problems');
-  for (const sev of ['critical', 'high', 'medium', 'low']) assert.equal(md.severities.filter((s) => s === sev).length, h.data.counts[sev], `${sev} count`);
-  assert.equal(md.now, h.data.now, 'open right now');
+  for (const sev of ['critical', 'high', 'medium', 'low']) assert.equal(md.severities.filter((s) => s === sev).length, h.severities.filter((s) => s === sev).length, `${sev} count`);
+  assert.equal(md.now, h.now, 'open right now');
   assert.deepEqual(md.ids, h.ids, 'problem ids');
 });

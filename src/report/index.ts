@@ -18,7 +18,7 @@ import { asText } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims } from './ai-rules.js';
 import type { AiFinding, Judged, MapClaim } from './ai-rules.js';
-import type { ClaimAnswer, Finding, JudgedClaim, ReportInput, Status } from '../types.js';
+import type { ClaimAnswer, Finding, JudgedClaim, ReportInput, ReportMeta, Status } from '../types.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 
@@ -338,7 +338,22 @@ function writeReports(stanchDir: string, view: ReportInput): { markdown: string;
 // merges, applies the verdict rule and writes report.md (mode 0600).
 // A step that is missing, malformed, stale, partial or failed is "unfinished":
 // it never counts as zero findings, and its findings are not merged.
-export function buildReport(dir = '.') {
+export interface ReportOptions { client?: string; objective?: string; codeDeletedOn?: string }
+
+const SHORT_SHA_LENGTH = 7;
+const longDate = (date: Date): string => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+function metaFor(dir: string, options: ReportOptions): ReportMeta {
+  const head = currentHead(dir);
+  return {
+    project: path.basename(path.resolve(dir)), commit: head ? head.slice(0, SHORT_SHA_LENGTH) : null, checkedOn: longDate(new Date()),
+    ...(options.client ? { client: options.client } : {}),
+    ...(options.objective ? { objective: options.objective } : {}),
+    ...(options.codeDeletedOn ? { codeDeletedOn: options.codeDeletedOn } : {}),
+  };
+}
+
+export function buildReport(dir = '.', options: ReportOptions = {}) {
   sweepStanch(dir);
   const stanchDir = path.join(dir, STANCH_DIR);
   const map = readMap(stanchDir);
@@ -357,7 +372,7 @@ export function buildReport(dir = '.') {
   const stuck = recordRun(dir, findings, { isComplete: gaps.unfinished.length === 0 && !!scan.fingerprint && !map.light, fingerprint: scan.fingerprint, coverage: [...coverage] });
 
   const view: ReportInput = structuredClone({
-    light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
+    meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
     checked: [...scan.checked, ...passes.checked], notRun: [...gaps.notRun], claims: passes.claims, answers: passes.answers, unread: passes.unread,
     verdictInfo, footer: scan.footer, scanDone: scan.fingerprint !== null,
   });

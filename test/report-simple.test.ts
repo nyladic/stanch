@@ -5,8 +5,9 @@ import path from 'node:path';
 import { STRIPE_LIVE_SECRET } from './fake-secrets.js';
 import { f, scanEnv, allAi, tmpProject, type Raw } from './helpers.js';
 import { buildReport } from '../src/report/index.js';
+import { runReport } from '../bin/report.js';
 
-const build: (dir: string, options?: Raw) => unknown = buildReport as (dir: string, options?: Raw) => unknown;
+const build = buildReport;
 const env = (id: string, check: string, o: Raw = {}) => f({ id, check, class: 'secrets', severity: 'critical', file: '.env.production', resource: id, sources: [`scan:${check}`], ...o });
 const pageOf = (findings: Raw[], options?: Raw): string => {
   const dir = tmpProject({ 'scan.json': scanEnv(findings), ...allAi() });
@@ -56,7 +57,7 @@ test('simple report: the rest of a problem is folded in a native details element
   const g = sections(pageOf(spread()))['Do today']!;
   const d = /<details>([\s\S]*?)<\/details>/.exec(g)![1]!;
   for (const s of ['<summary>Details</summary>', 'Why it matters', 'Who fixes it', 'Steps', 'Where', 'a.sql:9']) assert.ok(d.includes(s), s);
-  assert.ok(!/<details open/.test(g));
+  assert.ok(!g.includes('<details open'));
 });
 
 test('simple report: client and code copy rows appear only when given', () => {
@@ -78,7 +79,7 @@ test('simple report: the verdict line, the open-now sentence and the counts line
   const v = /<div class="verdict">([\s\S]*?)<\/div>/.exec(pageOf(spread()))![1]!;
   assert.match(v, /class="big">Not ready to launch</);
   assert.match(v, /problems? leave customer data, keys or accounts open to anyone today/);
-  assert.match(v, /5 problems in all\. 2 critical, 1 high, 1 medium, 1 low\./);
+  assert.match(v, /4 problems in all\. 1 critical, 1 high, 1 medium, 1 low\./);
 });
 
 test('simple report: no script is needed to read it, and it stays minimal', () => {
@@ -109,4 +110,38 @@ test('simple report: secrets stay masked in the page, the meta line and the deta
   assert.ok(!html.includes(C));
   assert.match(html, /Rotate the key at the service that issued it/);
   assert.ok(!html.includes('/stanch:fix S-1'), 'a secret has no fix command');
+});
+
+test('simple report: one row per problem, with every place and the stable id in the details', () => {
+  const html = pageOf(spread());
+  const ids = [...html.matchAll(/<li class="item" id="([^"]+)"/g)].map((x) => x[1]!);
+  assert.equal(ids.length, 4);
+  assert.equal(new Set(ids).size, 4);
+  for (const id of ids) assert.match(id, /^S-\d+/);
+  const orders = html.split('<li class="item"').find((row) => row.includes('a.sql:1'))!;
+  assert.ok(orders.includes('a.sql:9'));
+});
+
+test('simple report: a secret lists every key and has no fix command', () => {
+  const html = pageOf([env('S-1', 'secrets.env_committed', { line: 5, evidence: 'keys: A_KEY, B_KEY, C_KEY' }), f({ id: 'T-1', resource: 'public.t', severity: 'high', file: 'a.sql', line: 1 })]);
+  for (const k of ['A_KEY', 'B_KEY', 'C_KEY']) assert.ok(html.includes(`<code>${k}</code>`), k);
+  assert.ok(!html.includes('/stanch:fix S-1'));
+  assert.match(html, /\/stanch:fix S-\d+<\/code> in Claude Code/);
+});
+
+test('simple report: a script in a title is escaped and never executable', () => {
+  const evil = '</script><script>alert(1)</script>';
+  const html = pageOf([f({ id: 'S-1', severity: 'critical', title: evil, check: 'ai.access.x' })]);
+  assert.ok(!html.includes('<script') && html.includes('&lt;/script&gt;'));
+});
+
+test('stanch report passes the three optional rows as flags and refuses an unknown flag', () => {
+  const sink = { write: () => true };
+  const dir = tmpProject({ 'scan.json': scanEnv(spread()), ...allAi() });
+  assert.equal(runReport([dir, '--client=Acme Ltd', '--objective=Pilot check', '--code-deleted-on=8 December 2026'], sink, sink), 0);
+  const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
+  for (const text of ['Acme Ltd', 'Pilot check', 'Deleted from our machine on 8 December 2026']) assert.ok(html.includes(text), text);
+  const errors: string[] = [];
+  assert.equal(runReport([dir, '--clent=Acme'], sink, { write: (text) => { errors.push(String(text)); return true; } }), 2);
+  assert.match(errors.join(''), /Unknown option --clent/);
 });
