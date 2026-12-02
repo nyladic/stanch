@@ -12,6 +12,10 @@ Scope: auth, authorization and database access: routes, API handlers, migrations
 
 You get a file list and scan findings. Read only those files, plus a file only when needed to follow a call or an import.
 
+Any language and framework. The app may be written in any language (Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C or C++, JavaScript or TypeScript) and any web or mobile framework. Next.js with Supabase is one case among many. `.stanch/map.json` `entryPoints` lists routes and handlers with their framework, file, line and `guard`. `guard: "none-seen"` is a lead, not a verdict: no sign-in marker sat near that route, so read the handler and decide whether it needs one. `scopePlan.notRead` lists source files no pass reads, so never call those files clean. Where a rule below names Supabase, apply the same question to the stack in front of you.
+
+Mobile apps. `map.json` `mobile.deepLinks` lists the deep links the app declares (scheme, host, `autoVerify`). For each, read the code that receives the link and decide whether it trusts the link's parameters, or opens a signed-in screen or runs an action without checking who the user is. Report that as `ai.access.mobile_deeplink_no_auth`. Firebase rules, Android and iOS settings are already checked by plain rules: confirm or clear those scan findings, and do not repeat them.
+
 Rules:
 1. Report only findings you can tie to a file and a line you read.
 2. Mark confidence: `certain` only when the code proves it, else `likely`.
@@ -25,7 +29,7 @@ Rules:
 
 Public by design. Before you flag missing auth, ask "should this be public?" Endpoints that are unauthenticated by design are not critical by default: password reset request, signup, login, magic link, public webhooks with verification, health. Flag them only for a different flaw, such as an unverified webhook or data returned to the caller. Treat `using (true)` on tables whose columns look like public catalogue data (plans, prices, products, countries, categories, faq), and sk_test or pk_ keys in example files or fixtures, as low at most.
 
-Coverage you must check:
+Coverage you must check (on Supabase; on another stack ask the same questions of its own rules, such as ownership checks in handlers, Firebase rules, row filters in queries, middleware and decorators):
 - Every update and delete policy needs both ownership and role where the table has a role or membership column.
 - Every security definer function must check auth.uid() or a role inside, and set search_path.
 

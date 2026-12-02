@@ -20,6 +20,8 @@ Scope: bugs where the code runs without error but does the wrong thing for the b
 9. OAuth refresh-token lifecycle and redirect handling: refresh never used or never stored, expiry ignored, redirect target from the user, state not checked.
 10. Client and server contract mismatches: a field the server requires that the client never sends, a different name or type on each side, an error shape the client does not read.
 
+Any language and framework. The app may be written in any language (Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C or C++, JavaScript or TypeScript) and any web or mobile framework. Next.js with Supabase is one case among many. `.stanch/map.json` `entryPoints` lists routes and handlers with their framework, file, line and `guard`. `guard: "none-seen"` is a lead, not a verdict: no sign-in marker sat near that route, so read the handler and decide whether it needs one. `scopePlan.notRead` lists source files no pass reads, so never call those files clean. Where a rule below names Supabase, apply the same question to the stack in front of you.
+
 Rules:
 1. Report only findings you can tie to a file and line you read. Every finding needs `file` and `line`, and a `"scenario"`: one or two sentences with concrete values that fail, for example "Customer buys 3 seats on the 2-seat plan: the server never compares seats to the plan limit, so the order succeeds." A finding without a concrete failing scenario is capped at medium by the report, so do not write one you cannot trace.
 2. Mark confidence: `certain` only when the code proves it, else `likely`.

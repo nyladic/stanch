@@ -28,6 +28,7 @@ Then run the audit:
    - the project path and the scan `fingerprint`,
    - its pass, its shard id `n` and that shard's file list from the scope plan (never a list you made up; the plan is ordered by risk and each shard is at most 25 files), plus for claims the shard's claim ids with each claim's id, file and line,
    - the scan findings for its classes (access: auth, database, secrets; money-data: flows, database, secrets, config; flows: flows; claims: claims, config; logic: flows, database, config and any scan finding in its files; general: all classes).
+   The files may be in any language, so tell each agent to read `.stanch/map.json` `entryPoints`, `mobile` and `scopePlan.notRead` as its prompt says.
    Tell each agent to read every file in its shard before deep-diving, and to list any file it did not read in `excluded` with a reason.
    Each shard writes `.stanch/ai-<pass>-<n>.json` with `"shard": n` in the envelope (a pass with one shard writes `.stanch/ai-<pass>.json`). The report merges all shards of a pass, and a pass is done only when every shard is done and every planned file was read or excluded with a reason.
    Remind each that every `claims` item is exactly {"claim_id":"C-003","outcome":"broken","evidence":[{"file":"app/page.tsx","line":8}],"note":"short"}, with `outcome` one of kept, broken, cannot_tell (lowercase, nothing added) and `claim_id` from the map claims (Q1 to Q9 for money-data); access, flows, logic and general write `"claims": []` unless they judge a map claim.

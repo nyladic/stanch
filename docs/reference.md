@@ -106,7 +106,7 @@ A finding is marked `gone` only when the run was complete and read the finding's
 | File | Written by | Contents |
 | --- | --- | --- |
 | `.stanch/scan.json` | scan | Checks, findings, scope, tool versions and the project fingerprint. |
-| `.stanch/map.json` | scan | Routes, claims, and the scope plan with its shards. |
+| `.stanch/map.json` | scan | Routes, claims, the scope plan with its shards and the files it did not read (`scopePlan.notRead`), the route and handler entry points of any language (`entryPoints`), the mobile hand-offs (`mobile`) and the coverage table (`coverage`). |
 | `.stanch/ai-<pass>.json` or `ai-<pass>-<n>.json` | AI passes | One envelope for each shard. |
 | `.stanch/report.md` and `.stanch/report.html` | report | The report, mode 0600. |
 | `.stanch/state.json` | report and fix | The findings memory. |
@@ -122,12 +122,49 @@ Secret values are masked in everything Stanch writes. That covers `scan.json`, `
 
 Paths in a fix scope are compared as the file system does. They are case-sensitive on Linux, so allowing `src/foo.ts` does not allow a tracked `src/FOO.ts`. On macOS and Windows a path is first mapped to the spelling git tracks.
 
+## Language coverage
+
+Stanch never says "supports every language". It says what it did, per language, at three levels, in the README, in `map.json` `coverage.languages` and in every report ("What was read, by language").
+
+1. Rule-checked. Plain code rules, no AI: secrets in any text file, settings files, the dependency files below, and the mobile source checks below.
+2. AI-reviewed. An AI pass may read the file. This covers JavaScript and TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C and C++, and SQL. There is no parser behind it, so quality varies with the language. HTML, Vue and Svelte files are read by the scan but not by the AI passes, and are listed as not read.
+3. Deep. Route and sign-in rules for a named framework: Next.js or Vite with Supabase, Express, FastAPI, Flask, Django, Go net/http, gin, echo, chi, Rails, Laravel, Spring, Ktor, ASP.NET, axum, actix, Phoenix and Vapor.
+
+Vendored, generated and build output stays out: the folders `vendor`, `Pods`, `.gradle`, `.dart_tool`, `_build`, `DerivedData` and `.build`, and `target`, `deps`, `obj` and `bin` when a `Cargo.toml`, `pom.xml`, `mix.exs` or `.csproj` beside them shows they are build output, and generated names such as `*.pb.go`, `*_pb2.py`, `*.g.dart`, `*.freezed.dart` and `*.Designer.cs`. They are listed as not checked.
+
+### Ranking files for the AI passes
+
+`map.json` `entryPoints` lists the routes and handlers a small pattern table finds, each with its framework, file, line and `guard`. `guard` is `seen` when an auth marker (a decorator, attribute, middleware or filter name) sits near the route and `none-seen` when it does not. It is a heuristic and a lead for the AI pass, never a verdict. Entry files are read first, then files that mention sign-in or permission words in a language without route rules, then the rest by risk words (sign-in, secrets, SQL, command execution, money). A file that cannot be ranked is never dropped silently: `scopePlan.notRead` lists every source file no pass reads, with the reason (`test file`, `no entry point or risk word matched`, `below the light-check cut`), and the report prints it.
+
+### Dependency advisories
+
+osv-scanner is called once for each of these files: package-lock.json (npm audit first), yarn.lock, pnpm-lock.yaml, bun.lock, go.mod, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock, Cargo.lock, Gemfile.lock, composer.lock, pom.xml, gradle.lockfile, packages.lock.json, packages.config, pubspec.lock, mix.lock and conan.lock. Go is read from `go.mod`, because osv-scanner does not read `go.sum`. `requirements.txt` and `pom.xml` are manifests, so their versions are best effort. A Gradle build with no `gradle.lockfile` gives nothing to check.
+
+osv-scanner cannot read `Package.resolved` (Swift) or `Podfile.lock` (CocoaPods). When Trivy is installed, Stanch runs `trivy fs --scanners vuln --format json --quiet <file>` on them. Otherwise each file is reported as "not checked: osv-scanner cannot read it and Trivy is not installed", which makes the verdict inconclusive until it is checked. `bun.lockb` stays unread.
+
+### Mobile source checks
+
+These read committed source and config files only: Android (`AndroidManifest.xml`, `res/xml` network configs, `res/values` strings, `build.gradle` and `build.gradle.kts`), iOS (`Info.plist`), Expo (`app.json`, `app.config.*`, `.env` files), Flutter and native source, and Firebase rules. They skip test paths and Android `src/debug`. They never read a built app.
+
+| Check id | Finds |
+| --- | --- |
+| `secrets.mobile_bundled_key` | An `EXPO_PUBLIC_` variable named like a secret (not publishable or anon), a secret-named `String.fromEnvironment` or `--dart-define`, and a secret-named Info.plist key or Android string with a value. A Dart or native constant with a secret name and a literal is caught by `secrets.hardcoded_credential`. |
+| `config.mobile_token_storage` | A token, session, password or refresh value saved with AsyncStorage, SharedPreferences or UserDefaults. SecureStore, flutter_secure_storage, EncryptedSharedPreferences and Keychain are fine. |
+| `config.android_cleartext` | `usesCleartextTraffic` true, or a network security config that allows cleartext for every address or for a domain other than localhost. |
+| `config.ios_ats_exception` | `NSAllowsArbitraryLoads` true, or an insecure-http exception for a domain other than localhost. |
+| `config.tls_bypass` | An SSL error handler that continues, an always-true host name verifier, an empty trust manager, a Dart `badCertificateCallback` that returns true, and a Swift `URLCredential(trust:)` in a challenge handler (likely, not certain). |
+| `config.android_debuggable` | `android:debuggable="true"` in the main manifest, or `debuggable true` in a release build type. |
+| `db.firebase_rules_open` | Firestore or Storage rules with `allow ...: if true`, test-mode rules open until a date, Realtime Database `.read` or `.write` true, and a sign-in-only rule on a wildcard path. |
+
+Two things need judgement, so Stanch hands them to the AI passes through `map.json` `mobile` and does not decide them itself. `mobile.premiumHints` lists places where the app decides premium or purchase state on the device, and the money-data pass checks whether the server or a database rule enforces it (`ai.money-data.client_only_premium`). `mobile.deepLinks` lists declared deep links with their `autoVerify` state, and the access pass checks whether the handler skips sign-in or trusts the link's parameters (`ai.access.mobile_deeplink_no_auth`).
+
 ## What leaves the computer
 
 1. The code Claude reads goes to Anthropic under your own Claude terms, as in any Claude Code session.
 2. `npm audit` sends package names and versions to your npm registry, which is `registry.npmjs.org` by default.
-3. `osv-scanner`, when installed, sends package names and versions to `api.osv.dev`. Both hosts are declared in `plugin.json` under `network.hosts`.
-4. Nothing goes to Nyladic. Stanch has no server and no account.
+3. `osv-scanner`, when installed, sends package names and versions to `api.osv.dev`.
+4. `trivy`, when installed, downloads its vulnerability database from `ghcr.io` and `mirror.gcr.io`. It sends no package names. All four hosts are declared in `plugin.json` under `network.hosts`.
+5. Nothing goes to Nyladic. Stanch has no server and no account.
 
 ## Limits
 
@@ -142,7 +179,7 @@ Paths in a fix scope are compared as the file system does. They are case-sensiti
 
 ## Supported stacks
 
-Next.js or Vite with Supabase gets every check. Any other stack gets the generic checks only, such as leaked keys, CI settings, Docker settings, dependency advisories and promises. The report says so and the verdict is `inconclusive` unless a blocker is found.
+Next.js or Vite with Supabase gets every check. Any other stack gets the generic checks, the AI review and the route rules listed under [Language coverage](#language-coverage), such as leaked keys, CI settings, Docker settings, dependency advisories and promises. The report says so and the verdict is `inconclusive` unless a blocker is found.
 
 ## Ids and help
 

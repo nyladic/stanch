@@ -50,6 +50,30 @@ Each finding has a stable id, a place in your code, a reason and a next step.
 | Customer flows | A link to a page that does not exist, or a delete flow that breaks halfway |
 | Claims | "We never store card details" while the code does |
 | Settings and dependencies | Open cross-site settings, or a package with a known advisory |
+| Mobile apps | A secret key bundled into the app, sign-in tokens in plain storage, plain http allowed, certificate checks skipped, a release build left debuggable, or Firebase rules left open |
+
+## Languages
+
+Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows this table for your project and lists the source files nobody read.
+
+| Language | Rule-checked | AI-reviewed | Deep framework rules |
+|---|---|---|---|
+| JavaScript/TypeScript | Secrets, settings, package-lock.json by npm audit, yarn.lock, pnpm-lock.yaml and bun.lock by osv-scanner (bun.lockb is not read) | Yes | Next.js or Vite with Supabase, Express routes |
+| Python | Secrets, settings, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock | Yes | FastAPI, Flask, Django |
+| Go | Secrets, settings, go.mod | Yes | net/http, gin, echo, chi |
+| Java | Secrets, settings, pom.xml, gradle.lockfile, Android checks | Yes | Spring |
+| Kotlin | Secrets, settings, pom.xml, gradle.lockfile, Android checks | Yes | Ktor, Spring |
+| C# | Secrets, settings, packages.lock.json, packages.config | Yes | ASP.NET |
+| PHP | Secrets, settings, composer.lock | Yes | Laravel |
+| Ruby | Secrets, settings, Gemfile.lock | Yes | Rails |
+| Rust | Secrets, settings, Cargo.lock | Yes | axum, actix |
+| Swift | Secrets, settings, iOS checks, Package.resolved and Podfile.lock only when Trivy is installed | Yes | Vapor |
+| Dart | Secrets, settings, pubspec.lock, Flutter checks | Yes | None |
+| Elixir | Secrets, settings, mix.lock | Yes | Phoenix |
+| Scala | Secrets, settings, pom.xml, gradle.lockfile | Yes | None |
+| C/C++ | Secrets, settings, conan.lock | Yes | None |
+
+Vendored, generated and build output folders are left out and listed as not checked. A file in any of these languages that matches no route marker and no risk word is not sent to an AI review in a light check, and is listed as not read. Stanch has not been scored on non-JavaScript apps yet, so treat the language rows other than JavaScript and TypeScript as a first pass.
 
 ## Light and full
 
@@ -80,12 +104,12 @@ The folder is gitignored because it holds paths and evidence from your code, whi
 | Read | Your project files and git history, on your machine |
 | Written | `.stanch/` in your project, nothing elsewhere |
 | Sent to Anthropic | The code Claude reads, under your own Claude terms, as in any Claude Code session |
-| Network calls from Stanch | `registry.npmjs.org` for `npm audit`, and `api.osv.dev` for advisories when osv-scanner is installed, both with package names and versions only |
+| Network calls from Stanch | `registry.npmjs.org` for `npm audit`, and `api.osv.dev` for advisories when osv-scanner is installed, both with package names and versions only. When Trivy is installed, it downloads its own advisory database from `ghcr.io` and `mirror.gcr.io`, and Stanch sends no package names there |
 | Sent to us | Nothing. There is no server, account or telemetry |
 
 You can check this yourself. The hosts above are the `network.hosts` list in `.claude-plugin/plugin.json`, and the plugin declares no others.
 
-What Stanch runs on your machine is `git`, `npm audit` and, when installed, `osv-scanner`, each as a child process. Its one hook only blocks a write during `/stanch:fix` when the file is outside the finding's scope. Everywhere else the hook does nothing.
+What Stanch runs on your machine is `git`, `npm audit` and, when installed, `osv-scanner` and `trivy`, each as a child process. Its one hook only blocks a write during `/stanch:fix` when the file is outside the finding's scope. Everywhere else the hook does nothing.
 
 ## How well it works
 
@@ -111,7 +135,7 @@ These are our own test apps, and planted problems are blunter than real ones. A 
 
 1. Stanch reads code only. It cannot see your Supabase dashboard, hosting settings or live environment variables, and anything that depends on them is marked unknown.
 2. It does not run your app or attack it.
-3. It works best on Next.js or Vite React apps with Supabase. Other stacks get the general checks, and the report says so.
+3. It works best on Next.js or Vite React apps with Supabase. Other stacks get the general checks, the AI review and the route rules in the language table, and the report says so. The mobile checks read only committed source and config files, not a built app, and they cannot see native folders that Expo or Flutter generate at build time.
 4. A clean result means Stanch found nothing in what it could see. It is not a promise of safety.
 5. AI review can miss things and can be wrong, so treat likely findings as a prompt to look.
 

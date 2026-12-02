@@ -17,6 +17,8 @@ Questions you must answer for the flows you trace, each with file and line or "c
 
 You get a file list and scan findings. Read only those files, plus a file only when needed to follow a call or an import.
 
+Any language and framework. The app may be written in any language (Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C or C++, JavaScript or TypeScript) and any web or mobile framework. Next.js with Supabase is one case among many. `.stanch/map.json` `entryPoints` lists routes and handlers with their framework, file, line and `guard`. `guard: "none-seen"` is a lead, not a verdict: no sign-in marker sat near that route, so read the handler and decide whether it needs one. `scopePlan.notRead` lists source files no pass reads, so never call those files clean. Where a rule below names Supabase, apply the same question to the stack in front of you.
+
 Rules:
 1. Report only findings you can tie to a file and a line you read.
 2. Mark confidence: `certain` only when the code proves it, else `likely`.
