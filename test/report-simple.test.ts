@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { STRIPE_LIVE_SECRET } from './fake-secrets.js';
+import { f, scanEnv, allAi, tmpProject, type Raw } from './helpers.js';
+import { buildReport } from '../src/report/index.js';
+
+const build: (dir: string, options?: Raw) => unknown = buildReport as (dir: string, options?: Raw) => unknown;
+const env = (id: string, check: string, o: Raw = {}) => f({ id, check, class: 'secrets', severity: 'critical', file: '.env.production', resource: id, sources: [`scan:${check}`], ...o });
+const pageOf = (findings: Raw[], options?: Raw): string => {
+  const dir = tmpProject({ 'scan.json': scanEnv(findings), ...allAi() });
+  build(dir, options);
+  return fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
+};
+const sections = (html: string): Record<string, string> => Object.fromEntries([...html.matchAll(/<section[^>]*>\s*<h2>([^<]+?)(?: <span[^>]*>\d+<\/span>)?<\/h2>([\s\S]*?)<\/section>/g)].map((m) => [m[1]!, m[2]!]));
+const spread = () => [
+  f({ id: 'T-1', resource: 'public.orders', severity: 'critical', file: 'a.sql', line: 1 }),
+  f({ id: 'T-2', resource: 'public.orders', severity: 'critical', file: 'a.sql', line: 9, check: 'db.policy_true_hint' }),
+  f({ id: 'T-3', resource: 'public.users', severity: 'high', file: 'b.sql', line: 2 }),
+  f({ id: 'T-4', resource: 'public.logs', severity: 'medium', file: 'c.sql', line: 3 }),
+  f({ id: 'T-5', resource: 'public.notes', severity: 'low', file: 'd.sql', line: 4 }),
+];
+
+test('simple report: the sections come in the order a reader needs them', () => {
+  const html = pageOf(spread());
+  const at = (s: string) => { const i = html.indexOf(s); assert.ok(i >= 0, s); return i; };
+  const order = ['class="brand"', '<h1>', '<table', 'class="verdict"', '>Do today', '>Before launch', '>Soon', '>When you can', '>About this check', '<footer'].map(at);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
+test('simple report: each problem sits in the group for its urgency', () => {
+  const g = sections(pageOf(spread()));
+  assert.deepEqual(Object.keys(g).slice(0, 4), ['Do today', 'Before launch', 'Soon', 'When you can']);
+  assert.match(g['Do today']!, /id="T-1"|public\.orders/);
+  assert.equal((g['Do today']!.match(/class="item"/g) ?? []).length, 1, 'two findings on one table are one problem');
+  for (const [name, sev] of [['Before launch', 'High'], ['Soon', 'Medium'], ['When you can', 'Low']] as const) {
+    assert.equal((g[name]!.match(/class="item"/g) ?? []).length, 1, name);
+    assert.ok(g[name]!.includes(`>${sev} `) || g[name]!.includes(`${sev} ·`), name);
+  }
+});
+
+test('simple report: an empty group is left out', () => {
+  const g = sections(pageOf([f({ id: 'T-3', resource: 'public.users', severity: 'high', file: 'b.sql', line: 2 })]));
+  assert.ok(!('Do today' in g) && !('Soon' in g) && 'Before launch' in g);
+});
+
+test('simple report: every problem shows a Do this line and a grey meta line with the first place and the id', () => {
+  const g = sections(pageOf(spread()))['Do today']!;
+  assert.match(g, /<p class="do"><span>Do this<\/span> [^<]+<\/p>/);
+  const meta = /<p class="meta">([^<]+)<\/p>/.exec(g)![1]!;
+  assert.match(meta, /^Critical · a\.sql:1 and 1 more · .+ · S-\d+$/);
+});
+
+test('simple report: the rest of a problem is folded in a native details element', () => {
+  const g = sections(pageOf(spread()))['Do today']!;
+  const d = /<details>([\s\S]*?)<\/details>/.exec(g)![1]!;
+  for (const s of ['<summary>Details</summary>', 'Why it matters', 'Who fixes it', 'Steps', 'Where', 'a.sql:9']) assert.ok(d.includes(s), s);
+  assert.ok(!/<details open/.test(g));
+});
+
+test('simple report: client and code copy rows appear only when given', () => {
+  const bare = pageOf(spread());
+  const table = (h: string) => /<table[^>]*>([\s\S]*?)<\/table>/.exec(h)![1]!;
+  assert.ok(!/Client|Code copy/.test(table(bare)));
+  for (const row of ['Repository', 'Checked on', 'Objective']) assert.ok(table(bare).includes(`<td>${row}</td>`), row);
+  const full = table(pageOf(spread(), { client: 'Acme Ltd', objective: 'Check before the pilot', codeDeletedOn: '8 December 2026' }));
+  assert.ok(full.includes('Acme Ltd') && full.includes('Check before the pilot') && full.includes('Deleted from our machine on 8 December 2026'));
+  assert.ok(full.indexOf('Client') < full.indexOf('Repository') && full.indexOf('Objective') < full.indexOf('Code copy'));
+});
+
+test('simple report: given values are escaped', () => {
+  const html = pageOf(spread(), { client: '<img src=x onerror=alert(1)>' });
+  assert.ok(!html.includes('<img') && html.includes('&lt;img'));
+});
+
+test('simple report: the verdict line, the open-now sentence and the counts line', () => {
+  const v = /<div class="verdict">([\s\S]*?)<\/div>/.exec(pageOf(spread()))![1]!;
+  assert.match(v, /class="big">Not ready to launch</);
+  assert.match(v, /problems? leave customer data, keys or accounts open to anyone today/);
+  assert.match(v, /5 problems in all\. 2 critical, 1 high, 1 medium, 1 low\./);
+});
+
+test('simple report: no script is needed to read it, and it stays minimal', () => {
+  const html = pageOf(spread());
+  assert.ok(!/<script|<noscript|onclick|data-theme/i.test(html));
+  assert.ok(!/https?:\/\/|<link|@import|url\(|<canvas|<svg|<img/i.test(html));
+  assert.match(html, /prefers-color-scheme: ?dark/);
+  assert.match(html, /@media print/);
+  assert.match(html, /font:[^;]*system-ui/);
+  assert.ok(!/class="(sev|pill|chip|tag)/.test(html), 'no badges');
+});
+
+test('simple report: About this check lists what passed and what was not checked', () => {
+  const about = sections(pageOf(spread()))['About this check']!;
+  for (const h of ['What we checked', 'What passed', 'Not checked']) assert.ok(about.includes(`<h3>${h}</h3>`), h);
+});
+
+test('simple report: a clean run has no groups and says so', () => {
+  const html = pageOf([]);
+  const g = sections(html);
+  assert.ok(!('Do today' in g));
+  assert.match(html, /No problems found/);
+});
+
+test('simple report: secrets stay masked in the page, the meta line and the details', () => {
+  const C = STRIPE_LIVE_SECRET;
+  const html = pageOf([env('S-1', 'secrets.env_committed', { line: 5, title: `key ${C}`, evidence: `k = "${C}"`, fix: `rotate ${C}`, file: `config-${C}.js` })]);
+  assert.ok(!html.includes(C));
+  assert.match(html, /Rotate the key at the service that issued it/);
+  assert.ok(!html.includes('/stanch:fix S-1'), 'a secret has no fix command');
+});
