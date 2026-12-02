@@ -36,7 +36,7 @@ test('the reference lists every status and the architecture names every pass age
 
 test('the hosts the reference names are the hosts plugin.json declares', () => {
   const hosts = JSON.parse(read('.claude-plugin/plugin.json')).network.hosts;
-  assert.deepEqual([...hosts].sort(), ['api.osv.dev', 'registry.npmjs.org']);
+  assert.deepEqual([...hosts].sort(), ['api.osv.dev', 'ghcr.io', 'mirror.gcr.io', 'registry.npmjs.org']);
   for (const h of hosts) assert.ok(reference.includes(h), `${h} missing from reference.md`);
 });
 

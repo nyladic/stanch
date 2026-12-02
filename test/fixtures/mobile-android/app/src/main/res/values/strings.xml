@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Demo</string>
+    <string name="api_secret">__FAKE_MOBILE_VALUE__</string>
+    <string name="google_api_key">__FAKE_MOBILE_VALUE__</string>
+</resources>

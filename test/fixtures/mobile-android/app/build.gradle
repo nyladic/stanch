@@ -1,0 +1,11 @@
+android {
+    buildTypes {
+        release {
+            minifyEnabled true
+            debuggable true
+        }
+        debug {
+            debuggable true
+        }
+    }
+}

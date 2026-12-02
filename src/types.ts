@@ -101,7 +101,7 @@ export interface Stack { name: string; supported: boolean; framework: string; su
 
 export interface Route { kind: 'page' | 'api'; path: string; file: string; router: string; methods?: string[] }
 
-export interface ScanOptions { audit?: boolean; history?: boolean; light?: boolean; auditSnapshot?: string; npmBin?: string; osvBin?: string }
+export interface ScanOptions { audit?: boolean; history?: boolean; light?: boolean; auditSnapshot?: string; npmBin?: string; osvBin?: string; trivyBin?: string }
 
 export interface Ctx {
   root: string;
@@ -145,6 +145,8 @@ export interface ScopePlan {
   mode: 'full' | 'light';
   shardMax: number;
   passes: Record<PassName, PassPlan>;
+  /** Reviewable files no pass lists, each with the reason. Never dropped silently. */
+  notRead?: { file: string; why: string }[];
   fingerprint?: string | null;
 }
 
@@ -158,6 +160,9 @@ export interface Map {
   env: { name: string; declared: boolean; uses: { file: string; line: number }[] }[];
   claims: Claim[];
   clientFiles: string[];
+  entryPoints?: unknown[];
+  mobile?: { platforms: string[]; premiumHints: unknown[]; deepLinks: unknown[] };
+  coverage?: { languages: unknown[] };
   fingerprint: string | null;
   scopePlan: ScopePlan;
 }
