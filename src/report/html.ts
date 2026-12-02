@@ -150,7 +150,7 @@ ${leak}${help}
 ${keys}
 <p><b>Where</b></p><ul>${locs.map((l) => `<li><code>${esc(l.at)}</code>${l.note ? ` ${esc(l.note)}` : ''}</li>`).join('')}</ul>
 ${seen}
-<p class="meta">${t(p.state)}. Found by ${esc(found(p.items))}.</p>
+<p class="meta">${t(p.state)}. Found by ${t(found(p.items))}.</p>
 </details>
 </li>`;
 }

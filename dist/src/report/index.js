@@ -257,7 +257,7 @@ function recordRun(dir, findings, run) {
 }
 function writeReports(stanchDir, view) {
     const markdown = maskSecrets(renderReport(view));
-    const html = maskSecrets(renderHtml(view));
+    const html = renderHtml(view);
     privateDir(stanchDir);
     privateFile(path.join(stanchDir, REPORT_FILES.markdown), markdown);
     privateFile(path.join(stanchDir, REPORT_FILES.html), html);

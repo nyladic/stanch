@@ -326,7 +326,7 @@ function recordRun(dir: string, findings: Finding[], run: { isComplete: boolean;
 
 function writeReports(stanchDir: string, view: ReportInput): { markdown: string; html: string } {
   const markdown = maskSecrets(renderReport(view));
-  const html = maskSecrets(renderHtml(view));
+  const html = renderHtml(view);
   privateDir(stanchDir);
   privateFile(path.join(stanchDir, REPORT_FILES.markdown), markdown);
   privateFile(path.join(stanchDir, REPORT_FILES.html), html);
