@@ -174,12 +174,19 @@ function renderSection(s) {
     const body = `${paragraphs(s.p)}${terms}${code}${paragraphs(s.p2)}${list(s.ul ?? [])}`;
     return s.fold || s.terms ? `<details><summary>${t(s.h)}</summary>${body}</details>` : `<h3>${t(s.h)}</h3>${body}`;
 }
+function renderNeedHuman(w) {
+    const items = w.help.needHuman;
+    if (!items.length)
+        return '';
+    return `<h3>${t(HELP.human)}</h3>\n<ul>\n${items.map((x) => `<li>${t(x.id)} ${t(x.title)}</li>`).join('\n')}\n</ul>`;
+}
 function renderAbout(w) {
     const checked = w.checkedPlain.length ? `<p>${t(`Stanch looked at: ${w.checkedPlain.join(', ')}.`)}</p>` : '<p>Nothing was recorded as checked.</p>';
     const sections = overviewData(w).map(renderSection).join('\n');
     return `<section><h2>About this check</h2>
 <h3>What we checked</h3>
 ${checked}
+${renderNeedHuman(w)}
 ${sections}
 </section>`;
 }

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildReport } from '../src/report/index.js';
 import { open } from '../src/store/index.js';
+import { renderHtml } from '../src/report/html.js';
+import { renderReport as renderMarkdown } from '../src/report/render.js';
 import { f, scanEnv, allAi, tmpProject, type Raw } from './helpers.js';
 
 const run = (findings: Raw, after?: (s: Raw) => void) => {
@@ -49,4 +51,16 @@ test('help: a go report with nothing open shows only the one friendly line', () 
   assert.match(md, /write to hello@nyladic\.com/);
   assert.doesNotMatch(html, /fixed price|Need a hand\?/);
   assert.match(html, /write to hello@nyladic\.com/);
+});
+
+test('help: html lists stuck fixes the scan did not rediscover, masked and escaped', () => {
+  const input = { findings: [], notRun: ['AI pass access'], stuck: [{ id: 'S-017', title: 'Missing owner check on invoices', status: 'unverified' as const }, { id: 'S-018', title: '<img src=x onerror=1> key AKIAIOSFODNN7EXAMPLE', status: 'failed' as const }] };
+  const html = renderHtml(input);
+  const about = html.split('About this check')[1]!;
+  assert.match(about, /Needs a human/);
+  assert.match(about, /S-017 .*Missing owner check on invoices/);
+  assert.match(about, /S-018/);
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.doesNotMatch(html, /AKIAIOSFODNN7EXAMPLE/);
+  assert.match(renderMarkdown(input), /S-017/);
 });
