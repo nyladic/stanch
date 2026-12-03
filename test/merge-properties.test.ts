@@ -141,7 +141,7 @@ test('a stored copy with an empty anchor still gives the entry its sid, whatever
   const strong = ai({ id: 'A-2', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'critical', evidence: 'e2', title: 'Strong' });
   for (const order of [[stored, strong], [strong, stored]]) {
     const e = run(order)[0]!;
-    assert.deepEqual([e.id, e.sid, e.anchor, e.title], ['A-1', 'S-001', '', 'Strong']);
+    assert.deepEqual([e.id, e.sid, e.anchor, e.title], ['A-1', 'S-001', 'e1', 'Strong']);
   }
 });
 
@@ -163,4 +163,24 @@ test('every other member is listed once in merged_from, even when it shares id, 
   const y = ai({ id: 'A', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 1, severity: 'low', title: 'Second', sources: ['ai:logic'] });
   const e = run([x, y])[0]!;
   assert.equal((e.merged_from ?? []).length, 1);
+});
+
+// Round 14 decisions: an empty anchor is an absent anchor, and generated ids stay unique.
+test('an empty anchor and an absent anchor give the same anchor and store key, for a claims copy and a plain finding', () => {
+  const hi = ai({ id: 'HI', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'critical', class: 'database', evidence: 'e2' });
+  const key = (e: Raw): string => `${canonicalBase(e, e.check_version || undefined)}|${e.anchor}`;
+  const build = (cls: string, anchor: string | undefined): Raw => ai({ id: 'CL', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low', class: cls, ...(cls === 'claims' ? { claim_id: 'cl1' } : {}), evidence: 'quoted line', ...(anchor === undefined ? {} : { anchor }) });
+  for (const cls of ['claims', 'logic']) {
+    const absent = run([build(cls, undefined), hi])[0]!;
+    const empty = run([build(cls, ''), hi])[0]!;
+    assert.equal(empty.anchor, absent.anchor, cls);
+    assert.equal(key(empty), key(absent), cls);
+  }
+});
+test('ids are unique after merging, and a suffix skips ids already taken', () => {
+  const mk = (id: string, resource: string): Raw => ai({ id, check: `ai.x.${resource}`, resource, file: `${resource}.sql`, line: 1, title: `Unrelated ${resource}`, evidence: resource });
+  const out = run([mk('A', 'one'), mk('A', 'two'), mk('A-2', 'three')]);
+  const ids = out.map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length, ids.join(','));
+  assert.deepEqual([...ids].sort(), ['A', 'A-2', 'A-3']);
 });

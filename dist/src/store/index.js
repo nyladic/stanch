@@ -59,7 +59,7 @@ const isAlive = (pid) => {
     }
 };
 export function canonicalBase(input, version = KEY_VERSION) {
-    const anchor = collapse(maskSecrets(input.anchor ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
+    const anchor = collapse(maskSecrets((input.anchor === '' ? undefined : input.anchor) ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
     return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 function createJournal(eventsFile) {

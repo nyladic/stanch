@@ -66,7 +66,7 @@ const isAlive = (pid: number): boolean => {
 /** The part of a finding the store keys on. Reads findings from the scan and from AI envelopes, so every field is optional. */
 export interface KeyInput { check?: string; resource?: unknown; anchor?: string; evidences?: string[]; evidence?: string }
 export function canonicalBase(input: KeyInput, version = KEY_VERSION): string {
-  const anchor = collapse(maskSecrets(input.anchor ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
+  const anchor = collapse(maskSecrets((input.anchor === '' ? undefined : input.anchor) ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
   return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 

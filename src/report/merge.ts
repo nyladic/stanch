@@ -196,14 +196,18 @@ function settle(merged: Kept): void {
   // The anchor is the identity member's own: the earlier stored or claim copy's, else the lead's own anchor or its own evidence
   // (a scan lead's matched text). A lower finding's evidence never sets it. With no lead (one copy) the rule above stands.
   // An empty own anchor stays empty: a lower finding's quote must never become the lead's key (the store tells empty anchors apart by occurrence).
-  if (earlier) merged.anchor = earlier.anchor ?? trimEvidence(earlier.evidence);
-  else if (lead) merged.anchor = lead.anchor ?? trimEvidence(lead.evidence);
-  else if (copies[0]?.anchor !== undefined) merged.anchor = copies[0].anchor; // one copy that already carries an anchor keeps it, as when a duplicate is merged in
+  if (earlier) merged.anchor = ownAnchor(earlier);
+  else if (lead) merged.anchor = ownAnchor(lead);
+  else if (copies[0]) merged.anchor = ownAnchor(copies[0]); // one copy that already carries an anchor keeps it, as when a duplicate is merged in
   delete merged.merged;
 }
 
 /** The evidence a finding carries: the lines an earlier merge collected, else its own. */
 const evidencesOf = (g: Finding): string[] => (g.evidences?.length ? [...g.evidences] : g.evidence ? [g.evidence] : []);
+
+const withoutAnchor = (g: Finding): Finding => { const copy = { ...g }; delete copy.anchor; return copy; };
+/** A member's own anchor: the one it carries, else its own evidence. */
+const ownAnchor = (g: Finding): string => g.anchor ?? trimEvidence(g.evidence);
 
 /** Any link between two findings, in either direction: the same problem by the existing rules. */
 const linkedPair = (a: Finding, b: Finding): boolean =>
@@ -233,7 +237,8 @@ function components(sorted: Finding[]): Finding[][] {
 export function mergeFindings(findings: Finding[]): Finding[] {
   const scanFirst = (g: Finding): number => (isScan(g) ? 0 : 1);
   // Spec section 11: a canonical input order first, so nothing after this step can depend on the order the passes were read.
-  const sorted = [...findings].sort(canonicalOrder);
+  // An empty anchor is an absent anchor (rule 3, shared with the store): both fall back to the member's own evidence.
+  const sorted = findings.map((g) => (g.anchor === '' ? withoutAnchor(g) : g)).sort(canonicalOrder);
   const joined: Kept[] = [];
   for (const group of components(sorted)) {
     const [first, ...rest] = [...group].sort((a, b) => scanFirst(a) - scanFirst(b));
@@ -242,12 +247,18 @@ export function mergeFindings(findings: Finding[]): Finding[] {
     for (const member of rest) absorb(entry, member);
     joined.push(entry);
   }
-  const seenIds = new Map<string, number>();
+  // Generated suffixes skip every id already in use, so ids are unique.
+  const used = new Set(joined.map((merged) => merged.id));
+  const seen = new Set<string>();
   for (const merged of joined) {
     settle(merged);
-    const count = (seenIds.get(merged.id) ?? 0) + 1;
-    seenIds.set(merged.id, count);
-    if (count > 1) merged.id = `${merged.id}-${count}`;
+    if (seen.has(merged.id)) {
+      let n = 2;
+      while (used.has(`${merged.id}-${n}`)) n++;
+      merged.id = `${merged.id}-${n}`;
+      used.add(merged.id);
+    }
+    seen.add(merged.id);
   }
   return joined.sort((a, b) => SEV[b.severity] - SEV[a.severity] || a.file.localeCompare(b.file) || a.line - b.line);
 }
