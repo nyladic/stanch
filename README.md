@@ -48,6 +48,8 @@ Fix    /stanch:fix S-005
 
 Each finding has a stable id, a place in your code, a reason and a next step.
 
+The report opens with "Fix these first": at most five critical or high problems, one line each with the file and the first action, and nothing below is hidden.
+
 ## What it checks
 
 | Category | Example |

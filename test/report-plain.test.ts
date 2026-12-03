@@ -72,7 +72,7 @@ test('inconclusive comes first, with the coverage gaps', () => {
   const { markdown } = run([f({ severity: 'medium' })], { files: { 'ai-access.json': aiEnv('access', [], { status: 'failed', errors: ['ran out of context'] }) } });
   assert.ok(markdown.startsWith('# Stanch: INCONCLUSIVE'));
   const i = (s: Raw) => markdown.indexOf(s);
-  assert.ok(i('This check is not complete') > 0 && i('This check is not complete') < i('Fix these first'));
+  assert.ok(i('This check is not complete') > 0 && i('This check is not complete') < i('The most urgent problems in detail'));
   assert.match(markdown.slice(0, i('## What was checked')), /The AI review of who can get in did not finish/);
 });
 

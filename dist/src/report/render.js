@@ -5,6 +5,7 @@ import { buildProblems } from './problems.js';
 import { PASS_VALUES } from '../types.js';
 import { isAiFinding, labelFor } from './plain.js';
 import { HELP, WHO } from '../config.js';
+const FIX_FIRST_MAX = 5;
 import { classOf } from '../finding.js';
 import { estimateSummary } from '../estimate.js';
 import { stanchVersion } from '../version.js';
@@ -145,6 +146,8 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const urgent = problems.filter((p) => p.severity === 'critical' || p.severity === 'high');
     const firstPool = urgent.length ? urgent : problems;
     const top = firstPool.slice(0, 5);
+    // A short list for the top of the report: at most five critical or high problems, most urgent first (Do today, then Before launch).
+    const fixFirst = { items: urgent.slice(0, FIX_FIRST_MAX).map((p) => ({ title: one(p.head), file: p.top.file, first: one(p.first) })), more: Math.max(0, urgent.length - FIX_FIRST_MAX), none: urgent.length === 0 };
     const rest = problems.filter((p) => !top.includes(p));
     const smaller = findings.filter((g) => !blockers.includes(g)).length;
     const exposure = openNow
@@ -172,7 +175,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
     const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
     const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
-    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: [`Stanch version ${stanchVersion()} ran this check.`, ...runLines(run)] };
+    return { fixFirst, light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: [`Stanch version ${stanchVersion()} ran this check.`, ...runLines(run)] };
 }
 const detailsOf = (p) => {
     const g = p.top;
@@ -266,6 +269,13 @@ function coverageMd(w) {
     }
     return out;
 }
+const FIX_FIRST_NONE = 'No critical or high problems were found.';
+function fixFirstMd(w) {
+    const { items, more, none } = w.fixFirst;
+    if (none)
+        return w.verdict === 'inconclusive' ? [] : [FIX_FIRST_NONE, ''];
+    return ['## Fix these first', '', ...items.map((x, i) => `${i + 1}. ${x.title} in \`${x.file}\`. First: ${x.first}`), '', more ? `${more} more critical or high problem${more > 1 ? 's are' : ' is'} listed below.` : 'All critical or high problems are in this list. Every other problem is listed below.', ''];
+}
 export function renderReport(input) {
     const w = buildView(input);
     const out = [`# Stanch: ${w.verdict.toUpperCase()}`, '', ...(w.light ? [`**${w.banner}**`, ''] : []), `**${w.label}.** ${w.why}`, '', ...w.recheckLines.flatMap((l) => [l, ''])];
@@ -275,8 +285,9 @@ export function renderReport(input) {
         out.push(...incompleteMd(w));
     if (w.verdict === 'inconclusive' && w.exposure)
         out.push(`**${w.exposure}**`, '');
+    out.push(...fixFirstMd(w));
     if (w.top.length) {
-        out.push('## Fix these first', '');
+        out.push('## The most urgent problems in detail', '');
         w.top.forEach((p, i) => out.push(...problemMd(p, i + 1)));
     }
     out.push(w.nOther ? `${w.nOther} other problem${w.nOther > 1 ? 's' : ''} below.` : 'No other problems below.', '');
