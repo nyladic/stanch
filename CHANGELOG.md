@@ -21,6 +21,7 @@
 16. The environment-variable map reads the standard readers of every language Stanch reads (Go `os.Getenv`, Ruby `ENV`, PHP `getenv` and `$_ENV`, Java and Kotlin `System.getenv`, Scala `sys.env`, C# `Environment.GetEnvironmentVariable`, Rust `env::var`, Swift `ProcessInfo`, Dart `Platform.environment` and `dotenv`, Elixir `System.get_env`, C and C++ `getenv`, Deno and Bun), not only JavaScript and Python.
 17. osv-scanner 2.7.1 was run for real on go.mod, Cargo.lock, pubspec.lock, composer.lock, Gemfile.lock and requirements.txt. The flags and the JSON output format Stanch uses work as written. Fix: a package with one advisory read "1 known advisories".
 18. `/stanch:check full yes` starts a full run at once. Why: a full run waits for an answer to its plan-use warning, so in `claude -p`, scripts and CI it ended before the scan began and wrote no report. The word `yes` is the answer given up front.
+19. A finding whose class is the pass name `access` is read as `auth` and the report notes it. Why: the logic pass wrote `access` for 11 real findings across 8 bench apps, so each was dropped and the pass counted as unfinished, which made a go impossible. The logic prompt now names the exact class values.
 
 ## 0.2.1 (2026-12-01)
 

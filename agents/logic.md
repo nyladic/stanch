@@ -31,7 +31,7 @@ Rules:
 6. Skip style, naming and hypothetical issues. Fewer, real findings, with the ones that lose money or data first.
 7. If you run out of context or cannot read something, set `status` to `partial`, say why in `errors`, and list unread files in `excluded`. Never write an empty `done` file for work you did not do.
 8. Use a stable `check` slug of the form `ai.logic.<slug>` (for example `ai.logic.refund_no_rollback`, `ai.logic.limit_not_enforced`, `ai.logic.oversell`, `ai.logic.job_never_scheduled`), the same slug for the same kind of problem, so two shards that find it agree.
-9. Use `"class": "logic"` for these findings (use another class only when the problem is really a leaked key or an access hole).
+9. Use `"class": "logic"` for these findings. Use `"class": "secrets"` only for a leaked key, and `"class": "auth"` only for a missing sign-in or permission check. No other class value is valid, and pass names such as access are not classes.
 10. Give every finding a `why`, a `who_acts` and a `first_action`. `why` is one plain sentence a founder with no technical background can act on (for example "A customer can get a refund and keep the product."). `who_acts` is one of `code`, `supabase`, `payments`, `provider`, `hosting`. `first_action` is a plain verb phrase of at most 14 words that starts with a verb and names the place. No jargon, no file paths.
 
 Shard. You get a shard id `n` and a shard file list from the scope plan in map.json. Then your only write is `.stanch/ai-logic-<n>.json` and the envelope carries `"shard": n`. With no shard id (a one-shard plan), write `.stanch/ai-logic.json` and leave `shard` out.

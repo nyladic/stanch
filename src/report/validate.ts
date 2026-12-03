@@ -128,7 +128,19 @@ function withSource(pass: string, finding: unknown): unknown {
   return hasNoSources ? { ...finding, sources: [`ai:${pass}`] } : finding;
 }
 
-export interface Salvaged { findings: Finding[]; claims: ClaimAnswer[]; dropped: string[] }
+export interface Salvaged { findings: Finding[]; claims: ClaimAnswer[]; dropped: string[]; notes: string[] }
+
+// A pass name used as a class. The model sometimes writes the name of the access pass where the class auth belongs.
+// It is the one name that can only mean one class, so it is read as that class and the report says so.
+const CLASS_FROM_PASS_NAME: Record<string, string> = { access: 'auth' };
+
+function withClassName(candidate: unknown, index: number, notes: string[]): unknown {
+  if (!isRecord(candidate)) return candidate;
+  const named = typeof candidate['class'] === 'string' ? CLASS_FROM_PASS_NAME[candidate['class']] : undefined;
+  if (!named) return candidate;
+  notes.push(`findings[${index}].class ${String(candidate['class'])} read as ${named}`);
+  return { ...candidate, class: named };
+}
 
 // For an AI envelope: structural problems make the whole envelope unfinished, but
 // a bad single finding or claim is dropped on its own and reported in `dropped`.
@@ -136,8 +148,9 @@ export function salvageShape(shape: EnvelopeShape, pass: string): Salvaged {
   const findings: Finding[] = [];
   const claims: ClaimAnswer[] = [];
   const dropped: string[] = [];
+  const notes: string[] = [];
   shape.findings.forEach((raw, index) => {
-    const candidate = withSource(pass, raw);
+    const candidate = withClassName(withSource(pass, raw), index, notes);
     if (isFinding(candidate)) findings.push(candidate);
     else dropped.push(droppedNote(validateFinding(candidate, index)));
   });
@@ -146,11 +159,11 @@ export function salvageShape(shape: EnvelopeShape, pass: string): Salvaged {
     if (isClaimAnswer(candidate)) claims.push(candidate);
     else dropped.push(droppedNote(validateClaim(candidate, index)));
   });
-  return { findings, claims, dropped };
+  return { findings, claims, dropped, notes };
 }
 
 export function salvageEnvelope(env: unknown, spec: EnvelopeSpec): Salvaged & { errors: string[] } {
   const read = readEnvelope(env, spec, 'shape');
-  if (!read.ok) return { errors: read.problems, findings: [], claims: [], dropped: [] };
+  if (!read.ok) return { errors: read.problems, findings: [], claims: [], dropped: [], notes: [] };
   return { errors: [], ...salvageShape(read.shape, spec.pass) };
 }
