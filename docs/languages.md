@@ -2,7 +2,7 @@
 
 Stanch reads 14 languages and has tested 8 of them on sealed benchmark apps. SQL files are also AI-reviewed and are not counted as a language. Back to the [README](../README.md).
 
-Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows a coverage table for your project, without the Full support column, and lists the first 40 source files nobody read, then a count of the rest. The full list is `scopePlan.notRead` in `.stanch/map.json`.
+Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. When coverage data exists and source files were found, the report shows a coverage table for your project, without the Full support column. It lists the first 40 source files no AI pass was planned to read, then a count of the rest. The full planned list is `scopePlan.notRead` in `.stanch/map.json`, and the report has a separate section for planned files an incomplete pass did not read.
 
 ## Full support
 
@@ -31,4 +31,4 @@ Full support is a measured bar. On the language's sealed test app, Stanch must g
 | Scala | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile | Yes | None |
 | C/C++ | Read, not tested | Secrets, settings, conan.lock | Yes | None |
 
-Vendored, generated and build output folders are left out and listed as not checked. A file in any of these languages that matches no route marker and no risk word is not sent to an AI review in a light check, and is listed as not read.
+Vendored, generated and build output folders are left out and listed as not checked. In a light check the planner picks files by entry points, route markers, mobile files, scan flags and risk words. A file none of these picks is not sent to an AI review, and is listed as not read.

@@ -37,13 +37,13 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get N
    /stanch:check
    ```
 
-3. Read the verdict and the "Fix these first" list. Replace `S-005` with an id from your report. The fix goes on its own branch, and lowercase ids work too.
+3. Read the verdict and the "Fix these first" list. Replace `S-005` with an id from your report. Leaked keys cannot be auto-fixed, so rotate those by hand. The fix goes on its own branch, and lowercase ids work too.
 
    ```text
    /stanch:fix S-005
    ```
 
-Run `/stanch:check full` to read every planned file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review changed files and the files that import them. Modes are in the [reference](docs/reference.md).
+Run `/stanch:check full` to read every planned file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review changed files and the files that import them. It needs an earlier full check, or it runs one. Modes are in the [reference](docs/reference.md).
 
 ## Works with our other tools
 
