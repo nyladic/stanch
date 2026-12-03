@@ -202,10 +202,12 @@ export function planProblems(plan: unknown, claims: Pick<Claim, 'file'>[] | null
   const passes = isRecord(plan) ? plan['passes'] : undefined;
   if (!isRecord(passes)) return ['it names no passes'];
   const light = isRecord(plan) && plan['mode'] === 'light';
+  const isRecheck = isRecord(plan) && plan['mode'] === 'recheck';
   const problems: string[] = [];
   for (const name of AI_PASSES) {
     const pass = passes[name];
     const isRequired = !light || LIGHT_PASSES.includes(name);
+    if (isRecheck && isRecord(pass) && pass['skipped'] === true) continue; // a re-check skips a pass that has no changed file
     if (!isRecord(pass)) {
       if (isRequired) problems.push(`pass ${name} is missing`);
       continue;
@@ -216,7 +218,7 @@ export function planProblems(plan: unknown, claims: Pick<Claim, 'file'>[] | null
     }
     problems.push(...passProblems(name, pass));
   }
-  if (!light && claims !== null && claims.length > 0) {
+  if (!light && !isRecheck && claims !== null && claims.length > 0) {
     const claimsPass = passes[PLAN_CLAIMS_PASS];
     const listed = new Set<unknown>(isRecord(claimsPass) && Array.isArray(claimsPass['files']) ? claimsPass['files'] : []);
     if (claims.some((claim) => !listed.has(claim.file))) problems.push('the claims pass does not list the files of every claim');

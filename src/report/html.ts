@@ -95,6 +95,7 @@ function overviewData(w: View): Section[] {
   const word: Record<string, string> = { broken: 'Broken', cannot_tell: 'Cannot tell' };
   const s: Section[] = [];
   if (w.light) s.push({ h: 'Light check', p: [m(w.banner)] });
+  if (w.recheckLines.length) s.push({ h: 'Re-check', p: w.recheckLines.map(m) });
   if (w.verdict === 'inconclusive') s.push({ h: 'This check is not complete', p: ['Stanch could not look at everything, so it cannot say your app is safe. What was missed:'], ul: (w.gaps.length ? w.gaps.slice(0, 12) : ['A likely critical finding could not be confirmed.']).map(m) });
   if (w.doubtful.length) s.push({ h: 'Needs a human look', p: ['Likely critical, but Stanch could not confirm them.'], ul: w.doubtful.map((g) => `${g.file}:${g.line} ${g.title}`).map(m) });
   s.push({ h: 'What passed', p: [w.passed.length ? `No problems found in: ${w.passed.join(', ')}.` : 'Nothing was cleared with certainty.', w.caveat].map(m) });
@@ -112,7 +113,7 @@ function overviewData(w: View): Section[] {
   if (w.glossary.length) s.push({ h: 'Words used above', terms: w.glossary.map((x) => ({ term: m(x.term), def: m(x.def) })) });
   if (w.devTools.length) s.push({ h: 'Development tools with updates', fold: true, dev: true, p: ['These tools only run while you build or test. They never reach your live app, so they are not counted as problems.'], ul: w.devTools.map(m) });
   s.push({ h: 'Technical details', fold: true, p: ['Check ids that ran:'], code: (w.checked.length ? w.checked : ['None.']).map(m), p2: ['What was checked, in plain words and internal notes:'], ul: [...(w.checkedPlain.length ? w.checkedPlain : ['Nothing recorded.']), ...(w.notRun.length ? w.notRun : ['Everything ran.'])].map(m) });
-  if (w.footer) s.push({ h: 'About this run', p: [m(w.footer)] });
+  if (w.footer || w.runLines.length) s.push({ h: 'About this run', p: [...w.runLines, ...(w.footer ? [w.footer] : [])].map(m) });
   return s;
 }
 const list = (items: string[]): string => (items.length ? `<ul>${items.map((x) => `<li>${t(x)}</li>`).join('')}</ul>` : '');

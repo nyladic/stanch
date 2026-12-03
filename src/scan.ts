@@ -5,6 +5,10 @@ import { computeFingerprint } from './fingerprint.js';
 import { redactInPlace } from './redact.js';
 import { sweepStanch } from './envelope.js';
 import { privateDir, harden, writeJsonFile } from './fsutil.js';
+import fs from 'node:fs';
+import { open as openStore } from './store/index.js';
+import { buildChecklist, readBaseline } from './recheck.js';
+import { estimateFor, planTotals } from './estimate.js';
 import { buildMap } from './map.js';
 import * as secrets from './checks/secrets.js';
 import * as database from './checks/database.js';
@@ -19,7 +23,7 @@ import * as buildcfg from './checks/buildcfg.js';
 import * as deploy from './checks/deploy.js';
 import * as mobile from './checks/mobile.js';
 import { errorMessage } from './text.js';
-import type { CheckModule, Ctx, Finding, ScanEnvelope, ScanOptions, ScanResult, Map as StanchMap, FindingClass } from './types.js';
+import type { Carried, CheckModule, Ctx, Finding, ScanEnvelope, ScanOptions, ScanResult, Map as StanchMap, FindingClass, StoredFinding, ChecklistFile } from './types.js';
 import { CHECK_IDS, CRASH_MESSAGE_MAX_LENGTH, FINDING_NUMBER_WIDTH } from './config.js';
 
 /** Findings are listed in this class order, then by file and line. */
@@ -88,20 +92,40 @@ export function scan(rootArg: string, opts: ScanOptions = {}): ScanResult {
   const ctx = buildContext(root, opts);
   const findings = orderFindings(runChecks(ctx));
   if (computeFingerprint(root) !== fingerprint) { ctx.errors.push('files changed during the scan'); ctx.notRun.push({ check: 'scan', why: 'files changed during the scan' }); }
-  const map = buildMap(ctx, { light: opts.light === true, findings, fingerprint });
+  const light = opts.light === true;
+  const baseline = opts.recheck === true && !light ? readBaseline(root) : null;
+  const records = opts.recheck === true && !light ? storedRecords(root) : [];
+  const OPEN = new Set(['open', 'in_progress', 'failed', 'unverified', 'fixed']);
+  const openFiles = records.filter((r) => OPEN.has(r.status)).flatMap((r) => (r.file === undefined ? [] : [r.file]));
+  const out: { carried?: Carried } = {};
+  const map = buildMap(ctx, { light, findings, fingerprint, ...(opts.recheck === true && !light ? { recheck: { baseline, openFiles } } : {}), out });
+  const totals = planTotals(map.scopePlan);
+  if (!light && totals.subagents > 0) map.estimate = estimateFor(totals, opts.model);
+  const carried = out.carried ? { ...out.carried, fingerprint } : undefined;
+  const checklist = baseline ? buildChecklist(root, baseline, map.scopePlan, records, fingerprint) : undefined;
   const envelope = buildEnvelope(ctx, findings, fingerprint);
   // final sweep: every string passes the trusted masker, so no raw secret or URL password survives anywhere we write
   const mask = (text: string): string => ctx.masker.text(text);
   redactInPlace(envelope, mask);
   redactInPlace(map, mask);
-  return { scan: envelope, map, ctx: { fileCount: ctx.files.length } };
+  return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}) };
 }
 
-export function writeOutputs(rootArg: string, res: { scan: ScanEnvelope; map: StanchMap }): string {
+/** The findings memory's records, for a re-check. An absent memory is no records. */
+function storedRecords(root: string): StoredFinding[] {
+  const store = openStore(root, { readonly: true });
+  try { return store.list(); } finally { store.close(); }
+}
+
+export function writeOutputs(rootArg: string, res: { scan: ScanEnvelope; map: StanchMap; carried?: Carried; checklist?: ChecklistFile }): string {
   const dir = path.join(path.resolve(rootArg), STANCH_DIR);
   privateDir(dir);
   writeJsonFile(path.join(dir, FILES.scan), res.scan);
   writeJsonFile(path.join(dir, FILES.map), res.map);
+  // Re-check material belongs to this scan only: a later scan must never read an older one's.
+  for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]] as const) {
+    if (value) writeJsonFile(path.join(dir, name), value); else fs.rmSync(path.join(dir, name), { force: true });
+  }
   harden(dir);
   return dir;
 }

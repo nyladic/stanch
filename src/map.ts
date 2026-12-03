@@ -3,9 +3,10 @@ import { extractClaims } from './checks/claims.js';
 
 import { isCode } from './context.js';
 import { buildScopePlan } from './plan.js';
+import { applyRecheck, withHashes } from './recheck.js';
 import { buildCoverage } from './coverage.js';
 import { collectMobile } from './checks/mobile.js';
-import type { Ctx, Finding, Map as StanchMap } from './types.js';
+import type { Carried, Ctx, Finding, FullRunBaseline, Map as StanchMap, ScopePlan } from './types.js';
 import { captured } from './text.js';
 
 // Standard env readers per language. Each pattern captures the variable name. A reader is a call or lookup on the language's own env API,
@@ -61,7 +62,19 @@ function collectEnv(ctx: Ctx): EnvEntry[] {
   return [...env.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function buildMap(ctx: Ctx, { light = false, findings = [], fingerprint = null }: { light?: boolean; findings?: Finding[]; fingerprint?: string | null } = {}): StanchMap {
+export interface RecheckInput { baseline: FullRunBaseline | null; openFiles: string[] }
+
+/** The plan for this run: light as asked; otherwise full, narrowed to what changed when a re-check was asked for. */
+function planFor(ctx: Ctx, claims: ReturnType<typeof extractClaims>, opts: { light: boolean; findings: Finding[]; recheck?: RecheckInput | undefined }, out: { carried?: Carried }): ScopePlan {
+  const full = buildScopePlan(ctx, claims, { light: opts.light, findings: opts.findings });
+  if (opts.light) return full;
+  if (opts.recheck === undefined) return withHashes(ctx, full);
+  const result = applyRecheck({ ctx, full, claims, baseline: opts.recheck.baseline, openFiles: opts.recheck.openFiles });
+  if (result.carried) out.carried = result.carried;
+  return result.plan;
+}
+
+export function buildMap(ctx: Ctx, { light = false, findings = [], fingerprint = null, recheck, out = {} }: { light?: boolean; findings?: Finding[]; fingerprint?: string | null; recheck?: RecheckInput | undefined; out?: { carried?: Carried } } = {}): StanchMap {
   const state = replay(ctx);
   const tables = [...state.tables.values()].filter((t) => t.declared).sort((a, b) => a.name.localeCompare(b.name))
     .map((t) => ({ name: t.name, file: t.file, line: t.line, columns: t.columns, rls: t.rls, policies: [...t.policies.keys()].sort() }));
@@ -80,6 +93,6 @@ export function buildMap(ctx: Ctx, { light = false, findings = [], fingerprint =
     mobile: collectMobile(ctx),
     coverage: buildCoverage(ctx),
     fingerprint,
-    scopePlan: { ...buildScopePlan(ctx, claims, { light, findings }), fingerprint },
+    scopePlan: { ...planFor(ctx, claims, { light, findings, recheck }, out), fingerprint },
   };
 }
