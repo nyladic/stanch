@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { STRIPE_LIVE_SECRET } from './fake-secrets.js';
+import { scan } from '../src/scan.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildReport } from '../src/report/index.js';
+import { repo, tmpProject, scanEnv, allAi, f, type Raw } from './helpers.js';
+
+// Built from parts at run time: a Google API key is "AIza" followed by 35 URL-safe characters.
+const GKEY = ['AI', 'za', 'SyD3mo0Zq8Xv2LmN7pRt5WyB3KdH9Jc4Fab'].join('');
+const PKG = '{"dependencies":{"firebase":"10.0.0"}}';
+const web = `import { initializeApp } from 'firebase/app';\nconst firebaseConfig = {\n  apiKey: "${GKEY}",\n  authDomain: "demo.firebaseapp.com",\n  projectId: "demo",\n  messagingSenderId: "123456789012",\n  appId: "1:123456789012:web:abc123def456",\n};\nexport const app = initializeApp(firebaseConfig);\n`;
+const dart = `static const FirebaseOptions android = FirebaseOptions(\n  apiKey: '${GKEY}',\n  appId: '1:123456789012:android:abc123def456',\n  messagingSenderId: '123456789012',\n  projectId: 'demo',\n);\n`;
+const gjson = `{"project_info":{"project_id":"demo"},"client":[{"api_key":[{"current_key":"${GKEY}"}]}]}\n`;
+const plist = `<?xml version="1.0"?>\n<plist version="1.0"><dict>\n<key>API_KEY</key>\n<string>${GKEY}</string>\n<key>GCM_SENDER_ID</key>\n<string>123456789012</string>\n</dict></plist>\n`;
+const secretsOf = (r: Raw) => r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
+
+test('F3 firebase: a client API key in the four Firebase files is at most low and never a blocker', () => {
+  const r: Raw = scan(repo({ 'package.json': PKG, 'src/firebase.ts': web, 'lib/firebase_options.dart': dart, 'android/app/google-services.json': gjson, 'ios/Runner/GoogleService-Info.plist': plist }), { audit: false, history: false });
+  const all = r.scan.findings.filter((x: Raw) => !x.check.startsWith('deps.'));
+  assert.deepEqual(all.filter((x: Raw) => ['high', 'critical'].includes(x.severity)), [], JSON.stringify(all));
+  const keyed = all.filter((x: Raw) => x.check === 'config.firebase_public_key');
+  assert.deepEqual(keyed.map((x: Raw) => x.file).sort(), ['android/app/google-services.json', 'ios/Runner/GoogleService-Info.plist', 'lib/firebase_options.dart', 'src/firebase.ts']);
+  assert.ok(keyed.every((x: Raw) => x.severity === 'low' && /restrict/i.test(x.fix) && /rules/i.test(x.fix)));
+  assert.ok(!JSON.stringify(r).includes('SyD3mo0Zq8Xv2LmN7p'), 'masked everywhere');
+});
+
+test('F3 firebase: a real secret next to the public key still fires high', () => {
+  const r: Raw = scan(repo({ 'package.json': PKG, 'lib/firebase_options.dart': `${dart}const stripeKey = "${STRIPE_LIVE_SECRET}";\n`, 'src/firebase.ts': web }), { audit: false, history: false });
+  const real = r.scan.findings.filter((x: Raw) => x.check === 'secrets.key_pattern');
+  assert.equal(real.length, 1);
+  assert.equal(real[0].severity, 'critical');
+});
+
+test('F3 firebase lookalikes: the same key shape outside Firebase config keeps its severity', () => {
+  const server = `export const maps = { apiKey: "${GKEY}", region: "us" };\n`;
+  const r: Raw = scan(repo({ 'package.json': '{}', 'src/server/maps.ts': server }), { audit: false, history: false });
+  const hits = secretsOf(r);
+  assert.equal(hits.length, 1, JSON.stringify(hits));
+  assert.equal(hits[0].check, 'secrets.hardcoded_credential');
+  assert.equal(hits[0].severity, 'high');
+});
+
+test('F3 firebase lookalikes: a Firebase file holding a non-Google credential name stays a finding', () => {
+  const svc = `const firebaseConfig = { apiKey: "${GKEY}", authDomain: "demo.firebaseapp.com", projectId: "demo" };\nconst adminToken = "Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5";\n`;
+  const r: Raw = scan(repo({ 'package.json': PKG, 'src/firebase.ts': svc }), { audit: false, history: false });
+  assert.deepEqual(secretsOf(r).map((x: Raw) => x.resource).sort(), ['adminToken', 'google_api_key']);
+  assert.equal(secretsOf(r).find((x: Raw) => x.resource === 'adminToken').severity, 'high');
+  assert.equal(secretsOf(r).find((x: Raw) => x.resource === 'google_api_key').severity, 'low');
+});
+
+test('F3 firebase lookalikes: a FIREBASE_API_KEY in a tracked .env is not a live secret, a real one beside it is', () => {
+  const r: Raw = scan(repo({ 'package.json': PKG, '.env': `FIREBASE_API_KEY=${GKEY}\nSTRIPE_SECRET_KEY=${STRIPE_LIVE_SECRET}\n` }, { git: true }), { audit: false, history: false });
+  const env = r.scan.findings.filter((x: Raw) => x.check === 'secrets.env_committed');
+  assert.equal(env.length, 1);
+  assert.match(env[0].evidence, /STRIPE_SECRET_KEY/);
+  assert.doesNotMatch(env[0].evidence, /FIREBASE_API_KEY/);
+});
+
+test('F3 firebase: the report gives restrict-and-rules advice and the finding alone never blocks a launch', () => {
+  const g = f({ id: 'S-001', check: 'config.firebase_public_key', class: 'config', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: 'lib/firebase_options.dart', title: 'Firebase or Google API key in a client config (public by design)', fix: 'Restrict the key', sources: ['scan:config.firebase_public_key'] });
+  const dir = tmpProject({ 'scan.json': scanEnv([g]), ...allAi() });
+  buildReport(dir);
+  const md = fs.readFileSync(path.join(dir, '.stanch', 'report.md'), 'utf8');
+  assert.doesNotMatch(md, /NOT YET/);
+  assert.match(md, /Restrict the key in the Google Cloud console and rely on Firebase (security )?rules/);
+  assert.doesNotMatch(md, /Rotate this key/);
+});

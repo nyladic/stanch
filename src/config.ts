@@ -191,7 +191,7 @@ export const CHECK_IDS: string[] = [
   'ci.pr_target_checkout', 'ci.fork_secrets', 'ci.write_all', 'ci.unpinned_action', 'secrets.env_committed', 'db.query_injection', 'config.url_localhost_fallback',
   'config.next_ignore_errors', 'config.docker_root', 'config.docker_secret', 'config.docker_copy_all', 'config.docker_latest', 'config.compose_secret', 'config.hosting_headers',
   'db.policy_owner_missing', 'db.storage_bucket_open_write', 'db.definer_executable',
-  'secrets.mobile_bundled_key', 'config.mobile_token_storage', 'config.android_cleartext', 'config.ios_ats_exception', 'config.tls_bypass', 'config.android_debuggable', 'db.firebase_rules_open',
+  'secrets.mobile_bundled_key', 'config.mobile_token_storage', 'config.android_cleartext', 'config.ios_ats_exception', 'config.tls_bypass', 'config.android_debuggable', 'db.firebase_rules_open', 'config.firebase_public_key',
   'deploy.html_long_cache', 'deploy.sw_caches_private', 'deploy.migration_replay', 'deploy.nginx_root_repo', 'deploy.nginx_dotfiles',
 ];
 

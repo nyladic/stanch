@@ -90,8 +90,37 @@ function hitFinding(state, site, hit) {
     return mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: isTestKey ? 'low' : severityOf(hit.type), confidence: 'certain', file: site.file.rel, line: site.lineNumber,
         title: `${hit.label} in source${isTestKey ? ' (test value)' : ''}`, evidence: site.line, fix: isTestKey ? 'Confirm this is a dummy value.' : FIX_ROTATE });
 }
+/**
+ * A Google API key (AIza...) in a Firebase client config ships in every app and website by design: Google's
+ * guidance is to restrict it and rely on Firebase rules, not to hide it. HEURISTIC: a file counts as a Firebase
+ * client config by its name (firebase_options.dart, google-services.json, GoogleService-Info.plist) or when it
+ * carries a Firebase config marker. The same key shape elsewhere (a server file, a Gemini key) is still a secret.
+ */
+const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g;
+const FIREBASE_CLIENT_FILE = /(?:^|\/)(?:firebase_options\.dart|google-services\.json|GoogleService-Info\.plist)$/;
+const FIREBASE_CONFIG_MARKER = /\b(?:authDomain|messagingSenderId|firebaseConfig|FirebaseOptions)\b/;
+export const isFirebaseClientFile = (file) => FIREBASE_CLIENT_FILE.test(file.rel) || FIREBASE_CONFIG_MARKER.test(file.text);
+export const isGoogleApiKey = (value) => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
+function firebaseKeyFindings(ctx, file) {
+    const out = [];
+    const seen = new Set();
+    file.lines.forEach((line, i) => {
+        if (line.length > MAX_SCANNED_LINE_LENGTH)
+            return;
+        for (const match of line.matchAll(GOOGLE_API_KEY)) {
+            if (seen.has(match[0]))
+                continue;
+            seen.add(match[0]);
+            ctx.masker.register(match[0], 'google api key');
+            out.push(mk(ctx, { check: 'config.firebase_public_key', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: file.rel, line: i + 1,
+                title: 'Firebase or Google API key in a client config (public by design)', evidence: line,
+                fix: 'No rotation needed. Restrict the key in the Google Cloud console (to your app ids or domains and the APIs you use) and rely on Firebase security rules for access.' }));
+        }
+    });
+    return out;
+}
 /** A credential name assigned a literal on a line where no known key format matched. */
-function credentialFindings(ctx, site) {
+function credentialFindings(ctx, site, isFirebaseFile) {
     const out = [];
     CREDENTIAL_ASSIGN.lastIndex = 0;
     for (const match of site.line.matchAll(CREDENTIAL_ASSIGN)) {
@@ -103,7 +132,7 @@ function credentialFindings(ctx, site) {
             continue;
         if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value))
             continue;
-        if (NOT_A_CREDENTIAL_NAME.test(name))
+        if (NOT_A_CREDENTIAL_NAME.test(name) || (isFirebaseFile && isGoogleApiKey(value)))
             continue;
         ctx.masker.register(value, 'credential');
         out.push(mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
@@ -111,7 +140,7 @@ function credentialFindings(ctx, site) {
     }
     return out;
 }
-function lineFindings(state, site, isDocFile) {
+function lineFindings(state, site, isDocFile, isFirebaseFile) {
     const { ctx } = state;
     const hits = matchLine(site.line);
     for (const hit of hits) {
@@ -123,7 +152,7 @@ function lineFindings(state, site, isDocFile) {
         return serviceRoleEnvFinding(state, site, envName);
     const out = hits.flatMap((hit) => hitFinding(state, site, hit) ?? []);
     if (!hits.length && !isDocFile && !site.isTestFile && envName === undefined)
-        out.push(...credentialFindings(ctx, site));
+        out.push(...credentialFindings(ctx, site, isFirebaseFile));
     return out;
 }
 /** Registers the body of every private key block, so no copy of it can leak. */
@@ -152,11 +181,12 @@ function scanFile(state, file) {
     const isTestFile = isTestPath(file.rel) || isExampleFile(file.rel);
     const isDocFile = DOC_FILE.test(file.rel);
     registerPrivateKeys(state.ctx, file);
-    const out = [];
+    const isFirebaseFile = isFirebaseClientFile(file);
+    const out = isFirebaseFile ? firebaseKeyFindings(state.ctx, file) : [];
     file.lines.forEach((line, i) => {
         if (line.length > MAX_SCANNED_LINE_LENGTH)
             return;
-        out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile }, isDocFile));
+        out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile }, isDocFile, isFirebaseFile));
     });
     if (!isTestFile && !isDocFile)
         out.push(...namedWebhookFindings(state.ctx, file));

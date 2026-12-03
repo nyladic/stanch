@@ -14,6 +14,8 @@ const unknownNote = (confidence, hasUnfinishedSteps) => {
 function actionFor(problem) {
     if (problem.testOnly)
         return { type: 'confirm', text: 'Confirm it is a dummy value' };
+    if (problem.top.check === 'config.firebase_public_key')
+        return { type: 'confirm', text: 'Restrict the key in the Google Cloud console and rely on Firebase rules' };
     if (!problem.secret)
         return { type: 'fix', text: `/stanch:fix ${problem.id}` };
     return { type: 'rotate', text: problem.keys.length > 1 ? 'Rotate each key listed below' : 'Rotate this key' };

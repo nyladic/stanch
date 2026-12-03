@@ -20,6 +20,8 @@ function isLiveValue(key, raw) {
         return true;
     if (PUBLIC_ENV_NAME.test(key) || !SECRET_KEY_NAME.test(key))
         return false;
+    if (/FIREBASE/i.test(key) && /^AIza[0-9A-Za-z_-]{35}$/.test(value))
+        return false; // a Firebase web key is public by design
     if (URL_WITH_PASSWORD.test(value))
         return true;
     return value.length >= MIN_LIVE_VALUE_LENGTH && !/\s/.test(value) && !NOT_A_SECRET_VALUE.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value);
