@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { mergeFindings } from '../src/report/merge.js';
+import { open, canonicalBase } from '../src/store/index.js';
+import { f, type Raw } from './helpers.js';
+
+// Spec section 11. Properties of mergeFindings, proved over fixtures, not cases: permutation invariance, idempotence, id stability.
+const clone = (list: Raw[]): Raw[] => list.map((x) => JSON.parse(JSON.stringify(x)));
+const run = (list: Raw[]): Raw[] => mergeFindings(clone(list) as never) as Raw[];
+const bytes = (list: Raw[]): string => JSON.stringify(run(list));
+const keysOf = (list: Raw[]): string[] => run(list).map((e) => `${canonicalBase(e, e.check_version || undefined)}|${e.file}`).sort();
+
+function* permutations<T>(items: T[]): Generator<T[]> {
+  if (items.length <= 1) { yield items; return; }
+  for (let i = 0; i < items.length; i++) for (const rest of permutations([...items.slice(0, i), ...items.slice(i + 1)])) yield [items[i]!, ...rest];
+}
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function shuffles(list: Raw[], count: number, seed: number): Raw[][] {
+  const rand = seeded(seed);
+  return Array.from({ length: count }, () => { const out = [...list]; for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [out[i], out[j]] = [out[j]!, out[i]!]; } return out; });
+}
+const orders = (list: Raw[], randomCount = 200): Raw[][] => (list.length <= 6 ? [...permutations(list)] : shuffles(list, randomCount, 1234));
+
+const ai = (o: Raw): Raw => f({ id: 'A-1', sources: ['ai:access'], class: 'secrets', confidence: 'likely', fix: 'fix', ...o });
+const card = (id: string, line: number, check: string, resource: string): Raw => ai({ id, line, check, resource, file: 'app/pay.ts', title: `Card number is stored ${id}`, evidence: `line ${line}` });
+
+const FIXTURES: Record<string, Raw[]> = {
+  'round 11: card findings at lines 1, 5 and 9 chain through a bridge': [card('A-1', 1, 'ai.x.a', 'r1'), card('A-2', 5, 'ai.y.b', 'r2'), card('A-3', 9, 'ai.z.c', 'r3')],
+  'round 11: absent and empty check_version on otherwise identical copies': [
+    ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, evidence: 'same', anchor: 'k' }),
+    ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, evidence: 'same', anchor: 'k', check_version: '' }),
+    ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, evidence: 'same', anchor: 'k', check_version: '2' })],
+  'scan and two AI copies, a repeat naming the scan by same_as': [
+    f({ id: 'S-1', sources: ['scan:db.rls_missing'], evidence: 'create table public.orders' }),
+    ai({ id: 'M-9', check: 'ai.money.dup', resource: 'POST /pay', class: 'flows', file: 'm.sql', line: 11, title: 'Orders can be read by anyone', sources: ['ai:money-data'], evidence: 'zzz' }),
+    ai({ id: 'L-8', check: 'ai.logic.other', resource: 'other', class: 'logic', file: 'm.sql', line: 80, severity: 'high', same_as: 'M-9', sources: ['ai:logic'], evidence: 'aaa' })],
+  'tied members: equal severity and phrasing, different anchors and unicode': [
+    ai({ id: 'CL-1', class: 'claims', claim_id: 'cl1', anchor: 'é', evidence: 'same', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low' }),
+    ai({ id: 'CL-1', class: 'claims', claim_id: 'cl1', anchor: 'é', evidence: 'same', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low' }),
+    ai({ id: 'A-5', evidence: 'x', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low' })],
+  'stored copies S-999 and S-1000 with a stronger unstored lead': [
+    ai({ id: 'A-1', sid: 'S-1000', anchor: 'b', check: 'ai.x.a', resource: 'one', file: 'b.ts', line: 5, class: 'database', severity: 'critical', evidence: 'e1' }),
+    ai({ id: 'A-2', sid: 'S-999', anchor: 'a', check: 'ai.x.a', resource: 'one', file: 'a.ts', line: 6, class: 'database', severity: 'low', evidence: 'e2' }),
+    ai({ id: 'A-3', check: 'ai.x.a', resource: 'one', file: 'c.ts', line: 7, class: 'database', severity: 'high', evidence: 'e3', title: 'Lead title' })],
+  'sort-injection and no-page-size stay two (run12 java)': [
+    ai({ id: 'A-1', class: 'database', check: 'ai.access.sql_injection_sort', resource: 'GET /api/bookings?sort=', file: 'B.java', line: 39, severity: 'critical', title: 'Booking list builds SQL from the sort parameter' }),
+    ai({ id: 'L-1', class: 'logic', check: 'ai.logic.unbounded_query', resource: 'GET /api/bookings', file: 'B.java', line: 38, severity: 'low', title: 'Booking list and search have no page size', sources: ['ai:logic'] })],
+};
+
+for (const [name, list] of Object.entries(FIXTURES)) {
+  test(`permutation invariance: ${name}`, () => {
+    const want = bytes(list); const wantKeys = keysOf(list).join('\n');
+    for (const order of orders(list)) {
+      assert.equal(bytes(order), want, `report findings differ for order ${order.map((x) => x.id).join(',')}`);
+      assert.equal(keysOf(order).join('\n'), wantKeys);
+    }
+  });
+  test(`idempotence: ${name}`, () => {
+    const once = run(list);
+    assert.equal(JSON.stringify(run(once)), JSON.stringify(once));
+  });
+  test(`id stability across a second run in another order: ${name}`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-prop-'));
+    const s = open(dir);
+    const sync = (list2: Raw[]) => { const out = run(list2); const r = s.syncRun({ complete: true, exists: () => true }, out as never, { files: out.map((e) => e.file) }); return r; };
+    const first = sync(list);
+    const last = orders(list, 5).at(-1)!;
+    const second = sync(last);
+    assert.deepEqual(second.ids, first.ids);
+    assert.equal(second.added.length, 0);
+    s.close();
+  });
+}
+
+// The saved bench runs are extra fixtures (read only). Skipped when they are not on this machine.
+const BENCH = path.join(os.homedir(), 'work', 'stanch-bench');
+for (const run_ of ['run11', 'run12']) {
+  const root = path.join(BENCH, run_);
+  const apps = fs.existsSync(root) ? fs.readdirSync(root).filter((d) => fs.existsSync(path.join(root, d, '.stanch'))) : [];
+  for (const app of apps) {
+    const dir = path.join(root, app, '.stanch');
+    const list: Raw[] = [];
+    for (const file of fs.readdirSync(dir).filter((n) => /^ai-.*\.json$/.test(n)).sort()) {
+      const env = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      for (const g of (env.findings ?? []) as Raw[]) list.push(f({ ...g, sources: g.sources ?? [`ai:${env.pass}`] }));
+    }
+    if (!list.length) continue;
+    test(`bench ${run_}/${app} (${list.length} findings): invariance, idempotence`, () => {
+      const want = bytes(list);
+      for (const order of shuffles(list, 25, 99)) assert.equal(bytes(order), want);
+      const once = run(list);
+      assert.equal(JSON.stringify(run(once)), JSON.stringify(once));
+    });
+  }
+}

@@ -92,15 +92,16 @@ function sameProblem(a, b) {
         return sharedCount(causeWords(a), causeWords(b)) >= SHARED_WORDS_CROSS_CLASS;
     return sharedCount(significantWords(a), significantWords(b)) >= SHARED_WORDS_SAME_CLASS;
 }
-const trimEvidence = (evidence) => collapse(evidence).slice(0, MAX_EVIDENCE_LENGTH);
+const trimEvidence = (evidence) => collapse(collapse(evidence).slice(0, MAX_EVIDENCE_LENGTH)); // cut, then collapse again so trimming twice changes nothing
 /** Fold a duplicate into the finding that already stands for it: the higher rating wins, empty fields are filled. */
 function absorb(into, duplicate) {
     (into.merged ??= []).push(duplicate);
     for (const source of duplicate.sources)
         if (!into.sources.includes(source))
             into.sources.push(source);
-    if (duplicate.evidence && !into.evidences.includes(duplicate.evidence))
-        into.evidences.push(duplicate.evidence);
+    for (const line of evidencesOf(duplicate))
+        if (!into.evidences.includes(line))
+            into.evidences.push(line);
     if (SEV[duplicate.severity] > SEV[into.severity])
         into.severity = duplicate.severity;
     if (CONF[duplicate.confidence] > CONF[into.confidence])
@@ -120,8 +121,11 @@ function absorb(into, duplicate) {
 /** A total order on copies that never looks at the order they arrived in: evidence, file, line, id, then every identity field. */
 /** Plain code-unit order: total over exact strings, 0 only for equal ones. Identity never uses locale collation, which ties strings that differ in bytes. */
 export const compareExact = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
-const stableOrder = (x, y) => compareExact(trimEvidence(x.evidence), trimEvidence(y.evidence)) || compareExact(x.file, y.file) || x.line - y.line || compareExact(x.id, y.id) ||
-    compareExact(x.anchor ?? '', y.anchor ?? '') || compareExact(x.check, y.check) || compareExact(x.resource, y.resource) || compareExact(x.class, y.class) || compareExact(x.check_version ?? '', y.check_version ?? '');
+/** The canonical total order (spec section 11): class, check, resource, file, line, check version, anchor, evidence, id, then the rest. Absent and empty fields are one value. */
+const canonicalOrder = (x, y) => compareExact(x.class, y.class) || compareExact(x.check, y.check) || compareExact(x.resource, y.resource) || compareExact(x.file, y.file) || x.line - y.line ||
+    compareExact(x.check_version ?? '', y.check_version ?? '') || compareExact(x.anchor ?? '', y.anchor ?? '') || compareExact(trimEvidence(x.evidence), trimEvidence(y.evidence)) ||
+    compareExact(x.id, y.id) || compareExact(x.title, y.title) || compareExact(x.sources.join('\u0000'), y.sources.join('\u0000')) || compareExact(x.severity, y.severity);
+const stableOrder = canonicalOrder;
 function clearestPhrasing(copies) {
     const wordSets = copies.map(significantWords);
     const scored = copies.map((copy, index) => {
@@ -184,10 +188,10 @@ function settle(merged) {
                 delete merged.end_line;
             else
                 merged.end_line = identity.end_line;
-            if (identity.check_version === undefined)
-                delete merged.check_version;
-            else
+            if (identity.check_version)
                 merged.check_version = identity.check_version;
+            else
+                delete merged.check_version; // absent and empty are one value
             if (identity.sid === undefined)
                 delete merged.sid;
             else
@@ -220,46 +224,54 @@ function settle(merged) {
         merged.anchor = copies[0].anchor; // one copy that already carries an anchor keeps it, as when a duplicate is merged in
     delete merged.merged;
 }
-const linked = (a, b) => (a.merged ?? []).some((x) => (b.merged ?? []).some((y) => same(x, y)));
-/**
- * An explicit same_as binds whatever order the passes were read in. The first sweep folds a finding into the first entry it
- * matches, so a repeat read before the finding it names, whose target then joined another entry, stayed alone. This joins any
- * two entries that an explicit link (or the same check and resource) ties together, until none is left. Nothing is matched by words.
- */
-function joinLinked(kept) {
-    const out = [...kept];
-    for (let again = true; again;) {
-        again = false;
-        for (let i = 0; i < out.length && !again; i++) {
-            for (let j = i + 1; j < out.length && !again; j++) {
-                const a = out[i];
-                const b = out[j];
-                if (!a || !b || !linked(a, b))
-                    continue;
-                // The scan finding's own entry stays the one that keeps its title.
-                const [into, from] = isScan(b) && !isScan(a) ? [b, a] : [a, b];
-                for (const copy of from.merged ?? [])
-                    absorb(into, copy);
-                out[i] = into;
-                out.splice(j, 1);
-                again = true;
-            }
+/** The evidence a finding carries: the lines an earlier merge collected, else its own. */
+const evidencesOf = (g) => (g.evidences?.length ? [...g.evidences] : g.evidence ? [g.evidence] : []);
+/** Any link between two findings, in either direction: the same problem by the existing rules. */
+const linkedPair = (a, b) => same(a, b) || near(a, b) || near(b, a) || nearby(a, b) || nearby(b, a) || sameProblem(a, b) || sameProblem(b, a);
+/** Connected components over every link kind (union-find), so group membership never depends on which finding came first. */
+function components(sorted) {
+    const parent = sorted.map((_, i) => i);
+    const root = (i) => {
+        let r = i;
+        for (let next = parent[r] ?? r; next !== r; next = parent[r] ?? r)
+            r = next;
+        for (let c = i; c !== r;) {
+            const next = parent[c] ?? r;
+            parent[c] = r;
+            c = next;
+        }
+        return r;
+    };
+    for (let i = 0; i < sorted.length; i++) {
+        const a = sorted[i];
+        for (let j = i + 1; j < sorted.length; j++) {
+            const b = sorted[j];
+            if (a && b && root(i) !== root(j) && linkedPair(a, b))
+                parent[root(j)] = root(i);
         }
     }
-    return out;
+    const groups = new Map();
+    sorted.forEach((finding, i) => { const r = root(i); const g = groups.get(r); if (g)
+        g.push(finding);
+    else
+        groups.set(r, [finding]); });
+    return [...groups.values()];
 }
 export function mergeFindings(findings) {
     const scanFirst = (g) => (isScan(g) ? 0 : 1);
-    const kept = [];
-    for (const finding of [...findings].sort((a, b) => scanFirst(a) - scanFirst(b))) {
-        const hit = kept.find((k) => same(k, finding) || (k.merged ?? []).some((copy) => same(copy, finding) || near(copy, finding) || nearby(copy, finding) || sameProblem(copy, finding)));
-        if (hit)
-            absorb(hit, finding);
-        else
-            kept.push({ ...finding, sources: [...finding.sources], evidences: finding.evidence ? [finding.evidence] : [], merged: [finding] });
+    // Spec section 11: a canonical input order first, so nothing after this step can depend on the order the passes were read.
+    const sorted = [...findings].sort(canonicalOrder);
+    const joined = [];
+    for (const group of components(sorted)) {
+        const [first, ...rest] = [...group].sort((a, b) => scanFirst(a) - scanFirst(b));
+        if (!first)
+            continue;
+        const entry = { ...first, sources: [...first.sources], evidences: evidencesOf(first), merged: [first] };
+        for (const member of rest)
+            absorb(entry, member);
+        joined.push(entry);
     }
     const seenIds = new Map();
-    const joined = joinLinked(kept);
     for (const merged of joined) {
         settle(merged);
         const count = (seenIds.get(merged.id) ?? 0) + 1;

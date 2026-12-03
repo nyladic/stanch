@@ -225,11 +225,15 @@ function syncFindings(input) {
     recordRun(context, conclusive);
     return result;
 }
+/** One normal form: an absent and an empty check version are the same (spec section 11, rule 3), shared with mergeFindings. */
+function presentVersion(version) {
+    return version === '' ? undefined : version;
+}
 /** Keys with occurrence numbers: identical repeats in one file are told apart by file and line order. */
 function numberOccurrences(findings, runInfo) {
     const items = findings.map((finding, index) => ({
         finding, index, file: normalizePath(finding.file), line: finding.line,
-        base: canonicalBase(finding, finding.check_version ?? runInfo.checkVersions?.[finding.check] ?? KEY_VERSION), occurrence: 0, key: '',
+        base: canonicalBase(finding, presentVersion(finding.check_version) ?? runInfo.checkVersions?.[finding.check] ?? KEY_VERSION), occurrence: 0, key: '',
     }));
     const seen = new Map();
     const inOrder = [...items].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.index - b.index));
