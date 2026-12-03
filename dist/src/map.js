@@ -64,7 +64,7 @@ function planFor(ctx, claims, opts, out) {
         return full;
     if (opts.recheck === undefined)
         return withHashes(ctx, full);
-    const result = applyRecheck({ ctx, full, claims, baseline: opts.recheck.baseline, openFiles: opts.recheck.openFiles });
+    const result = applyRecheck({ ctx, full, claims, baseline: opts.recheck.baseline });
     if (result.carried)
         out.carried = result.carried;
     return result.plan;

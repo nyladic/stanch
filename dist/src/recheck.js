@@ -6,7 +6,6 @@ import path from 'node:path';
 import { FILES, AI_PASSES, RECHECK_MAX_SHARE, WINDOW_LINES } from './config.js';
 import { readMaskedValue } from './envelope.js';
 import { privateFile } from './fsutil.js';
-import { normalizePath } from './paths.js';
 import { shard } from './plan.js';
 import { isRecord } from './parse.js';
 import { isPathHashes, mapPasses } from './shapes.js';
@@ -86,7 +85,7 @@ const skippedPass = () => ({ files: [], shards: [], skipped: true });
 export function withHashes(ctx, full) {
     return { ...full, fileHashes: toRecords(hashFiles(ctx.root, plannedFiles(full))), planSignature: planSignature(ctx) };
 }
-export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
+export function applyRecheck({ ctx, full, claims, baseline }) {
     const hashed = withHashes(ctx, full);
     const hashes = toMap(hashed.fileHashes ?? []);
     const planned = Object.keys(hashes).sort();
@@ -103,9 +102,8 @@ export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
         return needsFull(`More than a third of the planned files changed (${changed.length + deleted.length} of ${Math.max(planned.length, Object.keys(old).length)}).`, changed.length + deleted.length);
     }
     const plannedSet = new Set(planned);
-    const findingFiles = [...new Set(openFiles.map(normalizePath))].filter((rel) => plannedSet.has(rel)).sort();
     const importers = importersOf(ctx, [...changed, ...deleted], plannedSet).filter((rel) => !changed.includes(rel));
-    const reviewed = new Set([...changed, ...findingFiles, ...importers]);
+    const reviewed = new Set([...changed, ...importers]);
     // A claim that is new, moved or reworded cannot keep its old outcome: its file is read again.
     const oldClaims = new Map(baseline.claims.map((c) => [c.claim_id, c]));
     const keptClaims = new Set(claims.filter((c) => { const o = oldClaims.get(c.claim_id); return o?.file === c.file && o.text === c.text; }).map((c) => c.claim_id));
@@ -128,7 +126,7 @@ export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
     const judged = baseline.judged.filter((j) => !claimIds.has(j.o.claim_id) || eligible.has(j.o.claim_id));
     const plan = {
         ...hashed, mode: 'recheck', passes,
-        recheck: { state: 'active', baselineDate: baseline.date, baselineCommit: baseline.commit, changed, added: changed.filter((rel) => !(rel in old)), deleted, findingFiles, importers, reviewed: [...reviewed].sort(), carriedFiles },
+        recheck: { state: 'active', baselineDate: baseline.date, baselineCommit: baseline.commit, changed, added: changed.filter((rel) => !(rel in old)), deleted, importers, reviewed: [...reviewed].sort(), carriedFiles },
     };
     return { plan, carried: { fingerprint: null, date, findings: carriedFindings, judged, notCarried } };
 }

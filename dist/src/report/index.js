@@ -390,7 +390,7 @@ function recheckView(map, carried, gone) {
     const rc = map.recheck;
     if (rc?.state !== 'active')
         return undefined;
-    const why = (file) => (rc.added.includes(file) ? 'new' : rc.changed.includes(file) ? 'changed' : rc.findingFiles.includes(file) ? 'named by an earlier finding' : 'imports a changed file, a heuristic');
+    const why = (file) => (rc.added.includes(file) ? 'new' : rc.changed.includes(file) ? 'changed' : 'imports a changed file, a heuristic');
     return {
         date: rc.baselineDate, changedCount: rc.changed.length, deletedCount: rc.deleted.length, unchangedCount: rc.carriedFiles.length,
         reviewed: rc.reviewed.map((file) => ({ file, why: why(file) })), fixed: [...gone], carriedFindings: carried?.findings.length ?? 0,
@@ -420,11 +420,13 @@ export function buildReport(dir = '.', options = {}) {
     const keep = (recheck.checklist?.doNotRaise ?? []).filter((x) => !x.changed);
     const isHidden = (g) => g.sources.some((source) => source.startsWith('ai:')) && keep.some((x) => sameThing(x, g));
     const hidden = passes.findings.filter(isHidden);
-    const raised = passes.findings.filter((g) => !isHidden(g));
+    const visible = passes.findings.filter((g) => !isHidden(g));
     const baseline = recheck.carried ? readBaseline(path.resolve(dir)) : null;
     const carriedOn = recheck.carried?.date ?? '';
     const carriedFindings = recheck.carried?.findings ?? [];
-    const confirmed = confirmedFindings(passes.confirmed, baseline, [...raised, ...carriedFindings], carriedOn);
+    const confirmed = confirmedFindings(passes.confirmed, baseline, carriedFindings, carriedOn);
+    // A finding the checklist confirmed keeps the full run's own record, so its id holds even when the pass quotes other words.
+    const raised = visible.filter((g) => !confirmed.some((c) => sameThing(c, g)));
     const hiddenNotes = hidden.length > 0 ? [`${hidden.length} AI finding${plural(hidden.length)} not raised again: the user left ${hidden.length > 1 ? 'them' : 'it'} as wont_fix and the code there did not change`] : [];
     const found = [...scan.findings, ...raised, ...carriedFindings, ...confirmed];
     // A promise link only cites an existing finding and marks the claim in the list. It never creates a finding, never changes a
@@ -439,7 +441,9 @@ export function buildReport(dir = '.', options = {}) {
         });
     const findings = mergeFindings(allFindings);
     const verdictInfo = verdictFor(findings, { unfinished: [...new Set(gaps.unfinished)], cannotTell, light: map.light });
-    const coverage = new Set([...scan.scope.map(normalizePath), ...passes.scope]);
+    // A re-check only proves a finding gone in the files it looked at again: changed, importing and deleted files.
+    const lookedAt = map.recheck?.state === 'active' ? new Set([...map.recheck.reviewed, ...map.recheck.deleted]) : null;
+    const coverage = new Set([...scan.scope.map(normalizePath), ...passes.scope].filter((file) => lookedAt === null || lookedAt.has(file)));
     const isComplete = gaps.unfinished.length === 0 && !!scan.fingerprint && !map.light;
     const { stuck, gone } = recordRun(dir, findings, { isComplete, fingerprint: scan.fingerprint, coverage: [...coverage], hidden: mergeFindings(hidden) });
     if (isComplete && map.mode === 'full')
