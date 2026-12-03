@@ -7,11 +7,11 @@ import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { fx } from './helpers.js';
 
-test('any origin with credentials is medium; reflected origin on user data is high', () => {
+test('any origin with credentials is high, whatever the route returns', () => {
   const r = scanFx('config-pos');
   const c = find(r, 'config.cors_credentials');
   const by = Object.fromEntries(c.map((f) => [f.file, f.severity]));
-  assert.deepEqual(by, { 'api.ts': 'medium', 'reflect.ts': 'high', 'server.js': 'medium' });
+  assert.deepEqual(by, { 'api.ts': 'high', 'reflect.ts': 'high', 'server.js': 'high' });
 });
 test('negative: wildcard without credentials, credentials with a fixed origin', () => {
   assert.deepEqual(checks(scanFx('config-neg'), 'config.'), []);

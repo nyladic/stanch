@@ -58,7 +58,7 @@ Each finding has a stable id, a place in your code, a reason and a next step.
 | Money and data | A payment marked paid without a confirmed charge, or an unverified webhook |
 | Customer flows | A link to a page that does not exist, or a delete flow that breaks halfway |
 | Claims | "We never store card details" while the code does |
-| Settings and dependencies | Open cross-site settings, or a package with a known advisory |
+| Settings and dependencies | Open cross-site settings (CORS that lets any website call your API, in the common web frameworks, found by rule and labelled as a heuristic), or a package with a known advisory |
 | Mobile apps | A secret key bundled into the app, sign-in tokens in plain storage, plain http allowed, certificate checks skipped, a release build left debuggable, or Firebase rules left open |
 
 ## Languages

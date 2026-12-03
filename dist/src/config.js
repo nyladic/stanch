@@ -169,7 +169,7 @@ export const MAX_SHOWN_OUTCOME_LENGTH = 40;
 export const CHECK_IDS = [
     'secrets.service_role_browser', 'secrets.key_pattern', 'secrets.webhook_secret', 'secrets.hardcoded_credential', 'secrets.key_in_history',
     'db.rls_missing', 'db.policy_true_hint', 'db.bucket_public_hint', 'db.update_no_check', 'db.security_definer', 'db.view_no_invoker', 'db.storage_objects_policy', 'db.user_metadata_trust',
-    'auth.service_role_no_identity', 'auth.client_admin_gate', 'flows.link_unresolved', 'flows.payment_catch_swallowed', 'config.cors_credentials', 'config.env_exposed', 'config.supabase_auth', 'config.source_maps', 'config.debug_mode', 'config.dependency_advisory',
+    'auth.service_role_no_identity', 'auth.client_admin_gate', 'flows.link_unresolved', 'flows.payment_catch_swallowed', 'config.cors_credentials', 'config.cors_any_origin', 'config.env_exposed', 'config.supabase_auth', 'config.source_maps', 'config.debug_mode', 'config.dependency_advisory',
     'ci.pr_target_checkout', 'ci.fork_secrets', 'ci.write_all', 'ci.unpinned_action', 'secrets.env_committed', 'db.query_injection', 'config.url_localhost_fallback',
     'config.next_ignore_errors', 'config.docker_root', 'config.docker_secret', 'config.docker_copy_all', 'config.docker_latest', 'config.compose_secret', 'config.hosting_headers',
     'db.policy_owner_missing', 'db.storage_bucket_open_write', 'db.definer_executable',
