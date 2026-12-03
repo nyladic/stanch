@@ -93,14 +93,18 @@ export function scan(rootArg: string, opts: ScanOptions = {}): ScanResult {
   const findings = orderFindings(runChecks(ctx));
   if (computeFingerprint(root) !== fingerprint) { ctx.errors.push('files changed during the scan'); ctx.notRun.push({ check: 'scan', why: 'files changed during the scan' }); }
   const light = opts.light === true;
-  const baseline = opts.recheck === true && !light ? readBaseline(root) : null;
-  const records = opts.recheck === true && !light ? storedRecords(root) : [];
+  const baseline = light ? null : readBaseline(root);
+  const records = light ? [] : storedRecords(root);
   const out: { carried?: Carried } = {};
   const map = buildMap(ctx, { light, findings, fingerprint, ...(opts.recheck === true && !light ? { recheck: { baseline } } : {}), out });
   const totals = planTotals(map.scopePlan);
   if (!light && totals.subagents > 0) map.estimate = estimateFor(totals, opts.model);
   const carried = out.carried ? { ...out.carried, fingerprint } : undefined;
-  const checklist = baseline ? buildChecklist(root, baseline, map.scopePlan, records, fingerprint) : undefined;
+  const rc = map.scopePlan.recheck;
+  // The passes get the last run's open findings: the files a re-check reads, or every planned file of a full run. The first ever run has none.
+  const reviewed = light || rc?.state === 'needs-full' ? null : new Set(rc?.state === 'active' ? rc.reviewed : Object.values(map.scopePlan.passes).flatMap((p) => (p.skipped ? [] : p.files)));
+  const list = reviewed ? buildChecklist(root, baseline, reviewed, records, fingerprint) : undefined;
+  const checklist = list && (list.items.length > 0 || list.doNotRaise.length > 0) ? list : undefined;
   const envelope = buildEnvelope(ctx, findings, fingerprint);
   // final sweep: every string passes the trusted masker, so no raw secret or URL password survives anywhere we write
   const mask = (text: string): string => ctx.masker.text(text);

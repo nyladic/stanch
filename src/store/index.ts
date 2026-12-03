@@ -70,7 +70,7 @@ export function canonicalBase(input: KeyInput, version = KEY_VERSION): string {
   return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 
-export interface RunInfo { complete?: boolean; fingerprint?: string | null; head?: string | null; at?: string; renames?: Record<string, string>; exists?: (p: string) => boolean; checkVersions?: Record<string, string> }
+export interface RunInfo { complete?: boolean; fingerprint?: string | null; head?: string | null; at?: string; renames?: Record<string, string>; exists?: (p: string) => boolean; checkVersions?: Record<string, string>; keepOpen?: ReadonlySet<string> }
 export interface SyncResult { added: string[]; kept: string[]; gone: string[]; reappeared: string[]; moved: string[]; inconclusive: boolean; ids: (string | null)[] }
 export interface Store {
   get(id: string): StoredFinding | null;
@@ -361,7 +361,7 @@ function addRecords(context: SyncContext, items: RunItem[]): void {
 function retireUnseen(context: SyncContext, conclusive: boolean): void {
   for (const record of context.records) {
     if (context.matched.has(record.id) || record.status === 'gone') continue;
-    if (conclusive && context.covered.has(record.file ?? '')) {
+    if (conclusive && context.covered.has(record.file ?? '') && !context.runInfo.keepOpen?.has(record.id)) {
       context.journal.move(record, 'gone', 'absent from a complete run');
       context.result.gone.push(record.id);
     } else context.result.kept.push(record.id);

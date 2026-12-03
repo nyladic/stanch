@@ -293,3 +293,62 @@ test('recheck: ids of scan findings stay stable across a re-check, and a re-rais
   assert.deepEqual(sidsOf(r), before);
   assert.equal(r.findings.filter((g) => g.file === 'lib/m01.ts').length, 1);
 });
+
+// ---- a second full run: ids, and when a finding may be marked gone
+/** A full run after an earlier one: the passes get the checklist, and `answer` decides what each item is answered. */
+function secondFull(dir: string, byFile: Record<string, Raw[]>, answer: (item: { id: string; file: string; line: number }) => Raw) {
+  const res = scan(dir, scanOpts); writeOutputs(dir, res);
+  const checklist = (res.checklist?.items ?? []).flatMap((i) => { const a = answer(i); return a ? [a] : []; });
+  aiRun(dir, res, byFile, () => ({ checklist }));
+  return { res, r: buildReport(dir) };
+}
+const fixedAnswer = (i: { id: string; file: string; line: number }): Raw => ({ id: i.id, answer: 'fixed', evidence: [{ file: i.file, line: i.line }] });
+const openAnswer = (i: { id: string; file: string; line: number }): Raw => ({ id: i.id, answer: 'still_open', evidence: [{ file: i.file, line: i.line }] });
+
+test('full: a second full run that re-raises a finding in other words keeps its id', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  const id = sidOf(first.r, 'lib/m01.ts');
+  const { res, r } = secondFull(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2, { evidence: 'the same problem, quoted in other words' })] }, openAnswer);
+  assert.deepEqual((res.checklist?.items ?? []).map((i) => i.id), [id], 'the full run passes get the last run open findings');
+  assert.equal(sidOf(r, 'lib/m01.ts'), id);
+  assert.equal(r.findings.filter((g) => g.file === 'lib/m01.ts').length, 1);
+  const s = open(dir, { readonly: true });
+  assert.equal(s.list().length, 1); assert.equal(s.get(id)?.status, 'open');
+  s.close();
+});
+
+test('full: a finding is marked gone only on a fixed answer with a code line or a deleted file', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)], 'lib/m02.ts': [aiFinding('lib/m02.ts', 2)], 'lib/m03.ts': [aiFinding('lib/m03.ts', 2)] });
+  const [a, b, c] = ['lib/m01.ts', 'lib/m02.ts', 'lib/m03.ts'].map((x) => sidOf(first.r, x)) as [string, string, string];
+  fs.unlinkSync(path.join(dir, 'lib/m03.ts'));
+  // m01 is answered fixed with a code line, m02 fixed with none: that answer is rejected
+  const bad = secondFull(dir, {}, (i) => (i.id === a ? fixedAnswer(i) : i.id === b ? { id: b, answer: 'fixed' } : null));
+  assert.equal(bad.r.verdict, 'inconclusive');
+  let s = open(dir, { readonly: true });
+  assert.deepEqual([a, b, c].map((id) => s.get(id)?.status), ['open', 'open', 'open'], 'an incomplete run retires nothing');
+  s.close();
+  const good = secondFull(dir, {}, (i) => (i.id === a || i.id === b ? fixedAnswer(i) : null));
+  assert.equal(good.r.verdict, 'go');
+  s = open(dir, { readonly: true });
+  assert.deepEqual([a, b, c].map((id) => s.get(id)?.status), ['gone', 'gone', 'gone']);
+  s.close();
+});
+
+test('full: a finding a complete run neither answers nor re-raises stays open and is reported as not confirmed', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  const id = sidOf(first.r, 'lib/m01.ts');
+  const res = scan(dir, scanOpts);
+  res.checklist = { fingerprint: res.scan.fingerprint, items: [], doNotRaise: [] }; // the pass was given no item for it, so it cannot answer
+  writeOutputs(dir, res); aiRun(dir, res);
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'go');
+  const s = open(dir, { readonly: true });
+  assert.equal(s.get(id)?.status, 'open');
+  s.close();
+  assert.equal(sidOf(r, 'lib/m01.ts'), id, 'it is still listed under its id');
+  assert.match(r.markdown, new RegExp(`${id}[^\\n]*was not confirmed this run`));
+  assert.doesNotMatch(r.markdown, new RegExp(`${id}[^\\n]*fixed`));
+});

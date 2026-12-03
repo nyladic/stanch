@@ -18,8 +18,9 @@ import { asText } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import type { AiFinding, Judged, MapClaim } from './ai-rules.js';
-import type { PathHash, Carried, ChecklistFile, ChecklistItem, ClaimAnswer, Coverage, CoverageRow, EstimateRecord, Finding, FullRunBaseline, JudgedClaim, RecheckPlan, RecheckView, ReportInput, ReportMeta, RunView, Status } from '../types.js';
-import { hashFiles, readBaseline, windowHash, writeBaseline } from '../recheck.js';
+import type { StoredFinding, PathHash, Carried, ChecklistFile, ChecklistItem, ClaimAnswer, Coverage, CoverageRow, EstimateRecord, Finding, FullRunBaseline, JudgedClaim, RecheckPlan, RecheckView, ReportInput, ReportMeta, RunView, Status } from '../types.js';
+import fs from 'node:fs';
+import { isAiRecord, isOpenRecord, hashFiles, readBaseline, windowHash, writeBaseline } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 import { isPathHashes, isCarried, isChecklistFile, isEstimateRecord, isRecheckPlan } from '../shapes.js';
@@ -144,8 +145,10 @@ const NO_RECHECK: RecheckRead = { gaps: NO_GAPS, carried: null, checklist: null 
 /** The re-check's own conditions for a go: the plan asked for one, the carried material belongs to this scan, and every carried file still has the hash the full run gave it. */
 function readRecheck(dir: string, stanchDir: string, map: MapInfo, currentFingerprint: string): RecheckRead {
   const plan = map.recheck;
+  const listRead = readMaskedValue(path.join(stanchDir, FILES.checklist));
+  const checklist = isChecklistFile(listRead.data) && listRead.data.fingerprint === currentFingerprint ? listRead.data : null;
   if (plan?.state === 'needs-full') return { ...NO_RECHECK, gaps: didNotFinish('re-check', `a full check is needed (${plan.reason}). Run /stanch:check full`) };
-  if (plan?.state !== 'active') return NO_RECHECK;
+  if (plan?.state !== 'active') return { ...NO_RECHECK, checklist };
   const carriedRead = readMaskedValue(path.join(stanchDir, FILES.carried));
   const carried = isCarried(carriedRead.data) && carriedRead.data.fingerprint === currentFingerprint ? carriedRead.data : null;
   const gaps: Gaps[] = [];
@@ -154,8 +157,6 @@ function readRecheck(dir: string, stanchDir: string, map: MapInfo, currentFinger
   const now = hashFiles(dir, plan.carriedFiles.map((c) => c.path));
   const moved = plan.carriedFiles.filter((c) => now[c.path] !== c.hash).map((c) => c.path);
   if (moved.length > 0) gaps.push({ unfinished: ['carried files'], notRun: moved.slice(0, MAX_SHOWN_PROBLEMS * 4).map((file) => `carried file ${file} no longer matches the hash it had at the full check, so its earlier review does not count`) });
-  const listRead = readMaskedValue(path.join(stanchDir, FILES.checklist));
-  const checklist = isChecklistFile(listRead.data) && listRead.data.fingerprint === currentFingerprint ? listRead.data : null;
   return { gaps: joinGaps(...gaps), carried, checklist };
 }
 
@@ -169,18 +170,20 @@ function answerProblem(answer: unknown): string | null {
 }
 
 /** What a shard answered for the checklist items in its files, as problems and as the items it says are still open. */
-function readChecklistAnswers(fields: Record<string, unknown>, planned: readonly string[], items: readonly ChecklistItem[]): { problems: string[]; open: ChecklistItem[] } {
+function readChecklistAnswers(fields: Record<string, unknown>, planned: readonly string[], items: readonly ChecklistItem[]): { problems: string[]; open: ChecklistItem[]; fixed: string[] } {
   const mine = items.filter((item) => planned.includes(item.file));
   const answers = Array.isArray(fields['checklist']) ? fields['checklist'].map(fieldsOf) : [];
   const problems: string[] = [];
   const open: ChecklistItem[] = [];
+  const fixed: string[] = [];
   for (const item of mine) {
     const given = answers.find((a) => a['id'] === item.id);
     const bad = given === undefined ? 'is missing' : answerProblem(given);
     if (bad !== null) problems.push(`checklist answer for ${item.id} ${bad}`);
     else if (given?.['answer'] === 'still_open') open.push(item);
+    else fixed.push(item.id);
   }
-  return { problems, open };
+  return { problems, open, fixed };
 }
 
 // ---- scan.json
@@ -272,9 +275,11 @@ interface ShardRead {
   planned: string[];
   /** Checklist items this shard confirmed as still open. */
   confirmed: ChecklistItem[];
+  /** Checklist items this shard answered fixed with a code line. */
+  fixed: string[];
 }
 
-const unfinishedShard = (gaps: Gaps): ShardRead => ({ gaps, finished: false, findings: [], outcomes: [], covered: [], scope: [], planned: [], confirmed: [] });
+const unfinishedShard = (gaps: Gaps): ShardRead => ({ gaps, finished: false, findings: [], outcomes: [], covered: [], scope: [], planned: [], confirmed: [], fixed: [] });
 
 function readShardFile(stanchDir: string, pass: string, shard: PlannedShard, isSharded: boolean) {
   const first = isSharded ? `ai-${pass}-${shard.n}.json` : `ai-${pass}.json`;
@@ -321,6 +326,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
   const answerGaps = joinGaps(...answered.problems.map((problem) => notFinished(problem)));
   return {
     confirmed: answered.open,
+    fixed: answered.fixed,
     gaps: joinGaps(partialGaps, notes, answerGaps),
     finished: shape.status !== 'partial',
     findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic),
@@ -333,7 +339,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
 
 type PassRead =
   | { skipped: true; pass: string; byChoice: boolean; carriedOutcomes: ClaimAnswer[] }
-  | { skipped: false; pass: string; gaps: Gaps; finished: boolean; findings: AiFinding[]; outcomes: ClaimAnswer[]; carriedOutcomes: ClaimAnswer[]; unreadFiles: string[]; scope: string[]; confirmed: ChecklistItem[]; shardsRead: number };
+  | { skipped: false; pass: string; gaps: Gaps; finished: boolean; findings: AiFinding[]; outcomes: ClaimAnswer[]; carriedOutcomes: ClaimAnswer[]; unreadFiles: string[]; scope: string[]; confirmed: ChecklistItem[]; fixed: string[]; shardsRead: number };
 
 interface ReadContext { stanchDir: string; map: MapInfo; fingerprint: string; carried: Carried | null; checklist: readonly ChecklistItem[] }
 
@@ -367,6 +373,7 @@ function readAiPass(pass: string, { stanchDir, map, fingerprint: currentFingerpr
     outcomes,
     carriedOutcomes,
     confirmed: reads.flatMap((read) => read.confirmed),
+    fixed: reads.flatMap((read) => read.fixed),
     shardsRead: reads.filter((read) => read.finished).length,
     unreadFiles,
     scope: reads.flatMap((read) => read.scope),
@@ -384,12 +391,13 @@ interface AiPasses {
   skipped: string[];
   scope: string[];
   confirmed: ChecklistItem[];
+  fixed: string[];
   shardsRead: number;
 }
 
 function readAiPasses(context: ReadContext): AiPasses {
   const { map } = context;
-  const result: AiPasses = { gaps: NO_GAPS, checked: [], findings: [], judged: [], claims: [], answers: [], unread: [], skipped: [], scope: [], confirmed: [], shardsRead: 0 };
+  const result: AiPasses = { gaps: NO_GAPS, checked: [], findings: [], judged: [], claims: [], answers: [], unread: [], skipped: [], scope: [], confirmed: [], fixed: [], shardsRead: 0 };
   const allGaps: Gaps[] = [];
   for (const pass of AI_PASSES) {
     const read = readAiPass(pass, context);
@@ -404,6 +412,7 @@ function readAiPasses(context: ReadContext): AiPasses {
       continue;
     }
     result.confirmed.push(...read.confirmed);
+    result.fixed.push(...read.fixed);
     result.shardsRead += read.shardsRead;
     allGaps.push(read.gaps);
     if (read.unreadFiles.length > 0) result.unread.push({ pass, files: read.unreadFiles });
@@ -421,12 +430,12 @@ function readAiPasses(context: ReadContext): AiPasses {
 // ---- the findings memory
 
 /** Stable ids for the findings, and the earlier findings still stuck. A light run is never complete, so it never proves a finding gone. */
-function recordRun(dir: string, findings: Finding[], run: { isComplete: boolean; fingerprint: string | null; coverage: string[]; hidden?: Finding[] }): { stuck: NonNullable<ReportInput['stuck']>; gone: string[] } {
+function recordRun(dir: string, findings: Finding[], run: { isComplete: boolean; fingerprint: string | null; coverage: string[]; hidden?: Finding[]; keepOpen?: ReadonlySet<string> }): { stuck: NonNullable<ReportInput['stuck']>; gone: string[] } {
   const store = openStore(dir);
   try {
     const previous = store.lastRun();
     // Findings the user left as wont_fix go to the memory too, so it keeps them; they are not shown.
-    const sync = store.syncRun({ complete: run.isComplete, fingerprint: run.fingerprint, head: currentHead(dir), renames: renamesSince(dir, previous?.head) }, [...findings, ...(run.hidden ?? [])], { files: run.coverage });
+    const sync = store.syncRun({ complete: run.isComplete, fingerprint: run.fingerprint, head: currentHead(dir), renames: renamesSince(dir, previous?.head), ...(run.keepOpen ? { keepOpen: run.keepOpen } : {}) }, [...findings, ...(run.hidden ?? [])], { files: run.coverage });
     findings.forEach((finding, index) => {
       const id = sync.ids[index];
       if (id) finding.sid = id;
@@ -435,6 +444,12 @@ function recordRun(dir: string, findings: Finding[], run: { isComplete: boolean;
     const isStuck = (status: Status): boolean => status === 'failed' || status === 'unverified';
     return { gone: sync.gone, stuck: store.list().filter((row) => isStuck(row.status)).map((row) => ({ id: row.id, status: row.status, ...(row.title === undefined ? {} : { title: row.title }) })) };
   } finally { store.close(); }
+}
+
+/** The findings memory's records, read without taking its lock. */
+function storedRecords(dir: string): StoredFinding[] {
+  const store = openStore(dir, { readonly: true });
+  try { return store.list(); } finally { store.close(); }
 }
 
 function writeReports(stanchDir: string, view: ReportInput): { markdown: string; html: string } {
@@ -521,7 +536,7 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
   const isHidden = (g: Finding): boolean => g.sources.some((source) => source.startsWith('ai:')) && keep.some((x) => sameThing(x, g));
   const hidden = passes.findings.filter(isHidden);
   const visible = passes.findings.filter((g) => !isHidden(g));
-  const baseline = recheck.carried ? readBaseline(path.resolve(dir)) : null;
+  const baseline = readBaseline(path.resolve(dir));
   const carriedOn = recheck.carried?.date ?? '';
   const carriedFindings = recheck.carried?.findings ?? [];
   const confirmed = confirmedFindings(passes.confirmed, baseline, carriedFindings, carriedOn);
@@ -529,7 +544,21 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
   const raised = visible.filter((g) => !confirmed.some((c) => sameThing(c, g)));
   const hiddenNotes = hidden.length > 0 ? [`${hidden.length} AI finding${plural(hidden.length)} not raised again: the user left ${hidden.length > 1 ? 'them' : 'it'} as wont_fix and the code there did not change`] : [];
 
-  const found = [...scan.findings, ...raised, ...carriedFindings, ...confirmed];
+  // The earlier AI findings the memory holds open. One is marked gone only when a pass answered it fixed with a code line, or its file no longer exists.
+  const stored = storedRecords(dir);
+  const baselineIds = new Set((baseline?.findings ?? []).flatMap((g) => (g.sid === undefined ? [] : [g.sid])));
+  const exists = (file: string | undefined): boolean => file !== undefined && fs.existsSync(path.join(dir, file));
+  const aiOpen = stored.filter((r) => isOpenRecord(r) && isAiRecord(r, baselineIds) && exists(r.file));
+  const answeredOpen = new Set(passes.confirmed.map((item) => item.id));
+  const answeredFixed = new Set(passes.fixed.filter((id) => !answeredOpen.has(id)));
+  const keepOpen = new Set(aiOpen.map((r) => r.id).filter((id) => !answeredFixed.has(id)));
+  const shown = [...scan.findings, ...raised, ...carriedFindings, ...confirmed];
+  const earlier = new Map((baseline?.findings ?? []).flatMap((g) => (g.sid === undefined ? [] : [[g.sid, g] as const])));
+  // Held open but neither answered nor raised this run: listed again under its id and said so, never called fixed.
+  const unconfirmed = aiOpen.filter((r) => keepOpen.has(r.id) && !answeredOpen.has(r.id) && !shown.some((g) => g.sid === r.id || sameThing(g, { file: r.file ?? '', check: r.check ?? '', resource: r.resource ?? '' })));
+  const unconfirmedFindings = unconfirmed.flatMap((r) => { const g = earlier.get(r.id); return g ? [{ ...g, carried: (baseline?.date ?? '').slice(0, 10) }] : []; });
+  const unconfirmedNotes = unconfirmed.map((r) => `${r.id} was not confirmed this run: no pass answered or raised it, so it stays open`);
+  const found = [...shown, ...unconfirmedFindings];
   // A promise link only cites an existing finding and marks the claim in the list. It never creates a finding, never changes a
   // severity and never changes the verdict: the verdict reads the claims as the claims pass judged them.
   const links = map.mapClaims ? contradictions(map.mapClaims, passes.judged, found) : new Map<string, Finding>();
@@ -544,9 +573,10 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
 
   // A re-check only proves a finding gone in the files it looked at again: changed, importing and deleted files.
   const lookedAt = map.recheck?.state === 'active' ? new Set([...map.recheck.reviewed, ...map.recheck.deleted]) : null;
-  const coverage = new Set([...scan.scope.map(normalizePath), ...passes.scope].filter((file) => lookedAt === null || lookedAt.has(file)));
+  const deletedFiles = stored.flatMap((r) => (r.file !== undefined && !exists(r.file) ? [normalizePath(r.file)] : []));
+  const coverage = new Set([...[...scan.scope.map(normalizePath), ...passes.scope].filter((file) => lookedAt === null || lookedAt.has(file)), ...deletedFiles]);
   const isComplete = gaps.unfinished.length === 0 && !!scan.fingerprint && !map.light;
-  const { stuck, gone } = recordRun(dir, findings, { isComplete, fingerprint: scan.fingerprint, coverage: [...coverage], hidden: mergeFindings(hidden) });
+  const { stuck, gone } = recordRun(dir, findings, { isComplete, fingerprint: scan.fingerprint, coverage: [...coverage], hidden: mergeFindings(hidden), keepOpen });
   if (isComplete && map.mode === 'full') leaveBaseline(path.resolve(dir), map, scan, passes, findings);
 
   const rv = recheckView(map, recheck.carried, gone);
@@ -555,7 +585,7 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
     : undefined;
   const view: ReportInput = structuredClone({
     meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
-    checked: [...scan.checked, ...passes.checked], byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
+    checked: [...scan.checked, ...passes.checked], byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes, ...unconfirmedNotes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
     ...(map.coverage ? { coverage: map.coverage } : {}),
     ...(rv ? { recheck: rv } : {}),
     ...(run ? { run } : {}),
