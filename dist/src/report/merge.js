@@ -117,7 +117,6 @@ function absorb(into, duplicate) {
     if (!into.who_acts && duplicate.who_acts)
         into.who_acts = duplicate.who_acts;
 }
-/** The copy that shares the most significant words with the others (the common phrasing), then the shorter title. */
 /** A total order on copies that never looks at the order they arrived in: evidence, file, line, id, then every identity field. */
 /** Plain code-unit order: total over exact strings, 0 only for equal ones. Identity never uses locale collation, which ties strings that differ in bytes. */
 export const compareExact = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
@@ -131,14 +130,6 @@ const canonicalOrder = (x, y) => compareExact(x.class, y.class) || compareExact(
     compareExact(x.id, y.id) || compareExact(x.title, y.title) || compareExact(x.sources.join('\u0000'), y.sources.join('\u0000')) || compareExact(x.severity, y.severity) ||
     compareExact(exactJson(x), exactJson(y)); // last: every other field, so no two different findings tie
 const stableOrder = canonicalOrder;
-function clearestPhrasing(copies) {
-    const wordSets = copies.map(significantWords);
-    const scored = copies.map((copy, index) => {
-        const own = significantWords(copy);
-        return { copy, score: wordSets.reduce((total, other, otherIndex) => total + (index === otherIndex ? 0 : sharedCount(own, other)), 0) };
-    });
-    return scored.sort((x, y) => y.score - x.score || x.copy.title.length - y.copy.title.length || stableOrder(x.copy, y.copy)).at(0)?.copy;
-}
 /** Evidence without lines that another line already contains, at most three, in sorted order. */
 function distinctEvidence(evidences) {
     const kept = [];
@@ -157,13 +148,13 @@ function settle(merged) {
     // before it is stored; (c) else the lead.
     const sidNumber = (copy) => Number(/\d+/.exec(copy.sid ?? '')?.[0] ?? Infinity);
     const stored = copies.filter((copy) => copy.sid !== undefined).sort((x, y) => sidNumber(x) - sidNumber(y) || compareExact(x.sid ?? '', y.sid ?? '') || stableOrder(x, y)).at(0);
-    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && copy.anchor !== undefined).sort((x, y) => compareExact(x.claim_id ?? '', y.claim_id ?? '') || stableOrder(x, y)).at(0);
+    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id).sort((x, y) => compareExact(x.claim_id ?? '', y.claim_id ?? '') || stableOrder(x, y)).at(0);
     const earlier = stored ?? claimCopy;
     let lead;
     if (copies.length > 1) {
         const top = Math.max(...copies.map((copy) => SEV[copy.severity]));
         const leaders = copies.filter((copy) => SEV[copy.severity] === top);
-        lead = copies.filter(isScan).sort(stableOrder).at(0) ?? clearestPhrasing(leaders); // a scan finding's own text stays (existing rule), whatever its severity
+        lead = copies.filter(isScan).sort(stableOrder).at(0) ?? [...leaders].sort(stableOrder).at(0); // a scan finding's own text stays (existing rule), whatever its severity
         if (lead) {
             merged.title = lead.title;
             merged.evidence = lead.evidence;
@@ -208,7 +199,7 @@ function settle(merged) {
     const folded = copies.filter((copy) => copy !== stands);
     if (stands && folded.length > 0) {
         const seen = new Set();
-        const place = (g) => `${g.id}|${g.check}|${g.file}|${g.line}`;
+        const place = (g) => exactJson(g); // the whole finding, so two different members are never taken for one
         seen.add(place(stands));
         merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])].filter((g) => !seen.has(place(g)) && !!seen.add(place(g)));
     }

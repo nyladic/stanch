@@ -144,3 +144,23 @@ test('a stored copy with an empty anchor still gives the entry its sid, whatever
     assert.deepEqual([e.id, e.sid, e.anchor, e.title], ['A-1', 'S-001', '', 'Strong']);
   }
 });
+
+// Round 13 counterexamples on raw findings.
+test('a claims copy gives the entry its identity whether its anchor is absent or empty', () => {
+  const hi = ai({ id: 'HI', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'critical', class: 'database', evidence: 'e2' });
+  for (const anchor of [undefined, '']) {
+    const cl = ai({ id: 'CL', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low', class: 'claims', claim_id: 'cl1', evidence: 'e1', ...(anchor === undefined ? {} : { anchor }) });
+    for (const order of [[cl, hi], [hi, cl]]) assert.equal(run(order)[0]!.id, 'CL', `anchor ${String(anchor)}`);
+  }
+});
+test('among equal-severity leads the first in canonical order leads, not the shorter title', () => {
+  const a1 = ai({ id: 'A', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 1, severity: 'high', title: 'Longer title', evidence: 'ea' });
+  const b1 = ai({ id: 'B', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 2, severity: 'high', title: 'Short', evidence: 'eb' });
+  for (const order of [[a1, b1], [b1, a1]]) assert.deepEqual([run(order)[0]!.id, run(order)[0]!.title], ['A', 'Longer title']);
+});
+test('every other member is listed once in merged_from, even when it shares id, check, file and line', () => {
+  const x = ai({ id: 'A', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 1, severity: 'high', title: 'First', sources: ['ai:access'] });
+  const y = ai({ id: 'A', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 1, severity: 'low', title: 'Second', sources: ['ai:logic'] });
+  const e = run([x, y])[0]!;
+  assert.equal((e.merged_from ?? []).length, 1);
+});
