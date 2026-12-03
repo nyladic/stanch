@@ -69,7 +69,7 @@ test('G1 history: a changed example file never says the file is no longer in the
   assert.equal(hist[0]!.severity, 'low');
   assert.match(hist[0]!.title, /replace with a placeholder/);
   assert.match(hist[0]!.title, /file is still in the tree/);
-  assert.ok(!/no longer in the tree/.test(hist[0]!.title));
+  assert.ok(!hist[0]!.title.includes('no longer in the tree'));
 });
 
 test('G1 history: a removed real env file is still high and says no longer in the tree', () => {

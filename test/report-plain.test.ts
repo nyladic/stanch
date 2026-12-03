@@ -231,6 +231,6 @@ test('G2 passed: an AI finding of the same class removes the passed line of that
   const cors = f({ id: 'AI1', check: 'ai.access.cors_open', class: 'config', resource: 'cors', file: 'api/server.ts', line: 4, severity: 'high', sources: ['ai:access'], title: 'Any origin is allowed with credentials' });
   const { markdown } = run([cors], { scan: { checked: ['config.cors_credentials', 'secrets.key_pattern'] } });
   const passed = markdown.split('## What passed')[1]!.split('## Not checked')[0]!;
-  assert.ok(!/CORS/.test(passed), 'CORS listed as passed next to an AI CORS finding');
+  assert.ok(!passed.includes('CORS'), 'CORS listed as passed next to an AI CORS finding');
   assert.match(passed, /Keys and passwords in code/);
 });
