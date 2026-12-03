@@ -60,13 +60,13 @@ const isAlive = (pid: number): boolean => {
 };
 
 // Canonical key v1: check id | check version | resource | hash of the content anchor | occurrence.
-// The anchor (set by mergeFindings) is the identity member's own: a stored or claim copy's anchor, else the lead's own matched text or evidence (one finding alone: the scan matched text, else its smallest evidence line); masked and whitespace-collapsed. The path is NOT in the key.
+// The anchor (always set by mergeFindings, possibly empty) is the identity member's own; the evidences array is never an anchor source: a stored or claim copy's anchor, else the lead's own matched text or evidence (one finding alone: the scan matched text, else its smallest evidence line); masked and whitespace-collapsed. The path is NOT in the key.
 // AI-only findings have no stable matched text: their anchor is the evidence line the model quoted, so a
 // model that quotes different lines on a rerun produces a new id (documented weakness). Titles never count.
 /** The part of a finding the store keys on. Reads findings from the scan and from AI envelopes, so every field is optional. */
 export interface KeyInput { check?: string; resource?: unknown; anchor?: string; evidences?: string[]; evidence?: string }
 export function canonicalBase(input: KeyInput, version = KEY_VERSION): string {
-  const anchor = collapse(maskSecrets((input.anchor === '' ? undefined : input.anchor) ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
+  const anchor = collapse(maskSecrets((input.anchor === '' ? undefined : input.anchor) ?? input.evidence ?? ''));
   return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 

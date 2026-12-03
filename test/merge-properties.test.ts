@@ -184,3 +184,27 @@ test('ids are unique after merging, and a suffix skips ids already taken', () =>
   assert.equal(new Set(ids).size, ids.length, ids.join(','));
   assert.deepEqual([...ids].sort(), ['A', 'A-2', 'A-3']);
 });
+test('round 15: a suffix never takes an id a settled group chose (claims copy supplies A-2)', () => {
+  const mk = (id: string, resource: string): Raw => ai({ id, check: `ai.x.${resource}`, resource, file: `${resource}.sql`, line: 1, title: `Unrelated ${resource}`, evidence: resource });
+  const list = [
+    mk('A', 'one'), mk('A', 'two'),
+    f({ id: 'X', check: 'ai.x.three', resource: 'three', class: 'claims', file: 'three.sql', line: 1, title: 'Three', evidence: 'three' }),
+    ai({ id: 'A-2', check: 'ai.x.three', resource: 'three', class: 'claims', claim_id: 'cl1', file: 'three.sql', line: 1, title: 'Three', evidence: 'three', severity: 'low' }),
+  ];
+  for (const order of orders(list)) {
+    const ids = run(order).map((e) => e.id);
+    assert.equal(new Set(ids).size, ids.length, ids.join(','));
+    assert.equal(ids.length, 3);
+  }
+  assert.equal(bytes(list), bytes([...list].reverse()));
+});
+test('round 15: a lower duplicate never changes the store key of a lead with empty evidence', () => {
+  const lead = ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'high', evidence: '' });
+  const dup = ai({ id: 'A-2', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'low', evidence: 'other' });
+  const alone = run([lead]);
+  const both = run([lead, dup]);
+  assert.equal(both.length, 1);
+  assert.equal(both[0]!.anchor, '');
+  assert.equal(canonicalBase(both[0]), canonicalBase(alone[0]));
+  assert.equal(canonicalBase({ check: 'c', resource: 'r', anchor: '', evidences: ['x'] }), canonicalBase({ check: 'c', resource: 'r', anchor: '' }));
+});

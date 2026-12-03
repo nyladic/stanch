@@ -247,11 +247,11 @@ export function mergeFindings(findings: Finding[]): Finding[] {
     for (const member of rest) absorb(entry, member);
     joined.push(entry);
   }
-  // Generated suffixes skip every id already in use, so ids are unique.
+  // Settle every group first, then give generated suffixes against the settled ids, in canonical group order, so ids are unique.
+  for (const merged of joined) settle(merged);
   const used = new Set(joined.map((merged) => merged.id));
   const seen = new Set<string>();
   for (const merged of joined) {
-    settle(merged);
     if (seen.has(merged.id)) {
       let n = 2;
       while (used.has(`${merged.id}-${n}`)) n++;
