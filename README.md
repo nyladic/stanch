@@ -14,11 +14,11 @@ Stanch checks an app before you launch it. It finds leaked keys, open databases,
 
 We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A separate agent scored them. Stanch alone caught 92.5 percent, Codex alone 88 percent, and both together 97 percent. See [the full results and method](docs/results.md).
 
-![A Stanch report on Parcelo, a made-up test app](assets/report.png)
+![A Stanch report from a test app](assets/report.png)
 
 ## Install
 
-Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get Node from nodejs.org if it is missing.
+Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get Node from nodejs.org if it is missing. Type these in Claude Code.
 
 ```text
 /plugin marketplace add nyladic/stanch
@@ -37,13 +37,13 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get N
    /stanch:check
    ```
 
-3. Read the verdict and the "Fix these first" list. Each finding has an id that stays the same between runs. Fix one on its own branch, and lowercase ids work too.
+3. Read the verdict and the "Fix these first" list. Replace `S-005` with an id from your report. The fix goes on its own branch, and lowercase ids work too.
 
    ```text
    /stanch:fix S-005
    ```
 
-Run `/stanch:check full` to read every file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review only what changed. Modes are in the [reference](docs/reference.md).
+Run `/stanch:check full` to read every planned file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review changed files and the files that import them. Modes are in the [reference](docs/reference.md).
 
 ## Works with our other tools
 
@@ -58,9 +58,9 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 ## Privacy
 
 1. Stanch reads your project files and git history, on your machine.
-2. It writes `.stanch/` in your project and nothing elsewhere. Delete the folder to reset.
-3. Claude sends the code it reads to Anthropic, under your own Claude terms. Package names and versions go to registry.npmjs.org and api.osv.dev. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
-4. Check the hosts in `network.hosts` of `.claude-plugin/plugin.json`. The plugin declares no others.
+2. It writes `.stanch/` in your project. Delete it to reset. `/stanch:fix` also makes a git branch and a worktree folder.
+3. Claude sends the code it reads to Anthropic, under your own Claude terms. `npm audit` sends package names and versions to your npm registry. With osv-scanner installed they also go to api.osv.dev. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
+4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 
 ## Status and limits
 

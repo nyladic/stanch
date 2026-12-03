@@ -1,8 +1,8 @@
 # Languages
 
-Stanch reads 14 languages and has tested 8 of them on sealed benchmark apps. Back to the [README](../README.md).
+Stanch reads 14 languages and has tested 8 of them on sealed benchmark apps. SQL files are also AI-reviewed and are not counted as a language. Back to the [README](../README.md).
 
-Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows this table for your project and lists the source files nobody read.
+Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows a coverage table for your project, without the Full support column, and lists the source files nobody read.
 
 ## Full support
 
