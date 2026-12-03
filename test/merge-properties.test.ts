@@ -215,6 +215,6 @@ test('whole-branch round 1: a stored lead with empty evidence keeps its store ke
   const both = run([stored, dup]);
   assert.equal(both.length, 1);
   assert.equal(both[0]!.anchor, '');
-  assert.equal(canonicalBase(both[0]!), canonicalBase(alone));
+  assert.equal(canonicalBase(both[0]), canonicalBase(alone));
   assert.equal(JSON.stringify(run(both).map((e) => e.anchor)), JSON.stringify(both.map((e) => e.anchor)));
 });

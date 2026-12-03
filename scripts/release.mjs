@@ -49,12 +49,14 @@ export function bump(version, kind) {
 
 const cmp = (x, y) => { const [p, q] = [x, y].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if (p[i] !== q[i]) return p[i] - q[i]; return 0; };
 
-/** The next version, or null when nothing releasable happened. A Release-As: X.Y.Z footer wins when it is above the current version. */
+/** The next version, or null when nothing releasable happened. A Release-As: X.Y.Z footer wins only when it is above the current version and above the computed one. */
 export function nextVersion(version, commits) {
   const forced = commits.map((c) => (typeof c === 'string' ? null : parseCommit(c.subject, c.body).releaseAs)).filter(Boolean).sort(cmp).pop();
-  if (forced && cmp(forced, version) > 0) return forced;
   const kind = bumpKind(version, commits);
-  return kind ? bump(version, kind) : null;
+  const computed = kind ? bump(version, kind) : null;
+  // A Release-As footer only raises the version: above the current one and above what the commits compute.
+  if (forced && cmp(forced, computed ?? version) > 0) return forced;
+  return computed;
 }
 
 const UNRELEASED = /^## \[Unreleased\][^\n]*$/m;

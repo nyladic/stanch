@@ -66,3 +66,8 @@ test('a release with an empty Unreleased section fails, and so does a repeated v
   assert.throws(() => rel.releaseChangelog(LOG, '0.3.0', 'today'), /not a date/);
   assert.throws(() => rel.releaseChangelog('# Changelog\n', '0.3.0', '2026-12-04'), /no "## \[Unreleased\]"/);
 });
+
+test('a Release-As footer below the computed bump does not lower it', () => {
+  assert.equal(rel.nextVersion('0.2.1', [c('feat: example', 'Release-As: 0.2.2')]), '0.3.0');
+  assert.equal(rel.nextVersion('0.2.1', [c('docs: x', 'Release-As: 0.2.2')]), '0.2.2');
+});

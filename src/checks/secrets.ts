@@ -51,9 +51,13 @@ const ENV_VALUE = /['"](?:production|prod|development|dev|test|local)['"]/i;
 
 const REFUSAL = /\b(?:return|exit|throw|raise|abort|panic|die)\b|process\.exit|sys\.exit|os\.Exit/;
 
-/** A line that names the environment and a value, followed within four lines by a refusal: the script stops in production. */
+const COMMENT_LINE = /^\s*(?:\/\/|#|\*|\/\*|--)/;
+/** The environment is production (== 'production'), or is not a development one (!= 'development'): the two conditions under which a guard refuses. A negated production test is the opposite and does not count. */
+const REFUSES_ON_PRODUCTION = /(?<!!)={2,3}\s*['"](?:production|prod)['"]|['"](?:production|prod)['"]\s*={2,3}|!={1,2}\s*['"](?:development|dev|test|local)['"]/i;
+
+/** A code line that tests the environment so it is true in production, followed within four lines by a refusal: the script stops in production. */
 function hasProductionGuard(lines: readonly string[]): boolean {
-  return lines.some((line, i) => ENV_WORD.test(line) && ENV_VALUE.test(line) && REFUSAL.test(lines.slice(i, i + 5).join('\n')));
+  return lines.some((line, i) => !COMMENT_LINE.test(line) && ENV_WORD.test(line) && ENV_VALUE.test(line) && REFUSES_ON_PRODUCTION.test(line) && REFUSAL.test(lines.slice(i, i + 5).filter((l) => !COMMENT_LINE.test(l)).join('\n')));
 }
 
 export const id = 'secrets';
@@ -146,13 +150,16 @@ const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g;
 const FIREBASE_CLIENT_FILE = /(?:^|\/)(?:firebase_options\.dart|google-services\.json|GoogleService-Info\.plist)$/;
 const FIREBASE_CONFIG_MARKER = /\b(?:authDomain|messagingSenderId|firebaseConfig|FirebaseOptions)\b/;
 export const isFirebaseClientFile = (file: SrcFile): boolean => FIREBASE_CLIENT_FILE.test(file.rel) || FIREBASE_CONFIG_MARKER.test(file.text);
+/** A line that names a non-Firebase use of the key (a Gemini, Maps or server key): such a key is a secret even in a file that has a Firebase config. */
+const NOT_FIREBASE_KEY_LINE = /gemini|generativ|palm|openai|vertex|maps|vision|translate|server|secret|private|admin|token/i;
+export const isPublicFirebaseKeyLine = (line: string): boolean => !NOT_FIREBASE_KEY_LINE.test(line);
 export const isGoogleApiKey = (value: string): boolean => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
 
 function firebaseKeyFindings(ctx: Ctx, file: SrcFile): Finding[] {
   const out: Finding[] = [];
   const seen = new Set<string>();
   file.lines.forEach((line, i) => {
-    if (line.length > MAX_SCANNED_LINE_LENGTH) return;
+    if (line.length > MAX_SCANNED_LINE_LENGTH || !isPublicFirebaseKeyLine(line)) return;
     for (const match of line.matchAll(GOOGLE_API_KEY)) {
       if (seen.has(match[0])) continue;
       seen.add(match[0]);
@@ -176,7 +183,7 @@ function credentialFindings(ctx: Ctx, site: LineSite, isFirebaseFile: boolean): 
     // and the value must be a literal, never a read from the environment.
     if (inString(site.line, match.index) || ENV_READ.test(site.line.slice(match.index))) continue;
     if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value)) continue;
-    if (NOT_A_CREDENTIAL_NAME.test(name) || (isFirebaseFile && isGoogleApiKey(value))) continue;
+    if (NOT_A_CREDENTIAL_NAME.test(name) || (isFirebaseFile && isGoogleApiKey(value) && isPublicFirebaseKeyLine(site.line))) continue;
     ctx.masker.register(value, 'credential');
     // A known password in a seed or demo script is a development convenience: noted when the script refuses to run in production, low otherwise.
     const isSeedPassword = SEED_FILE.test(site.file.rel) && PASSWORD_NAME.test(name);

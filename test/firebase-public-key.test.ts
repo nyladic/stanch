@@ -67,3 +67,11 @@ test('F3 firebase: the report gives restrict-and-rules advice and the finding al
   assert.match(md, /Restrict the key in the Google Cloud console and rely on Firebase (security )?rules/);
   assert.doesNotMatch(md, /Rotate this key/);
 });
+
+test('whole-branch round 1: a Firebase marker does not make a Gemini key in the same file public', () => {
+  const src = `const firebaseConfig = { authDomain: "x.firebaseapp.com" };\nconst geminiApiKey = "${GKEY}";\n`;
+  const r: Raw = scan(repo({ 'package.json': PKG, 'src/ai.ts': src }), { audit: false, history: false });
+  const hits = r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
+  assert.ok(hits.some((x: Raw) => !x.noted && x.severity === 'high'), JSON.stringify(hits));
+  assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'));
+});

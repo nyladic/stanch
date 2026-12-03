@@ -110,3 +110,13 @@ test('secrets noise L4: server keys in a client bundle are loud, whatever the fo
   const by = Object.fromEntries(counted(r).map((g) => [g.resource, g.severity]));
   assert.deepEqual(by, { stripe_live_secret: 'critical', openai_key: 'high', anthropic_key: 'high' });
 });
+
+test('whole-branch round 1: an inverted or commented production test is not a guard', () => {
+  for (const guard of ["if (process.env.NODE_ENV !== 'production') return;\n", "// if (process.env.NODE_ENV === 'production') process.exit(1);\n"]) {
+    const r = run({ 'scripts/seed.ts': `${guard}const password = 'demo1234';\n` });
+    assert.equal(noted(r).length, 0, guard);
+    assert.equal(counted(r).length, 1, guard);
+  }
+  const outside = run({ 'scripts/seed.ts': "if (process.env.NODE_ENV !== 'development') { process.exit(1); }\nconst password = 'demo1234';\n" });
+  assert.equal(noted(outside).length, 1);
+});
