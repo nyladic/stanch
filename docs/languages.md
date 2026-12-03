@@ -13,7 +13,7 @@ Full support is a measured bar. On the language's sealed test app, Stanch must g
 
 ## Table
 
-The dependency files in the Rule-checked column are checked for advisories by osv-scanner, so those checks need it installed. Without it they are recorded as not run. For package-lock.json, npm audit runs first and osv-scanner is the fallback if it fails.
+The dependency files in the Rule-checked column are checked for advisories by osv-scanner, so those checks need it installed. Without it they are recorded as not run. The exceptions are package-lock.json, which npm audit checks first with osv-scanner as the fallback if it fails, and Package.resolved and Podfile.lock, which need Trivy.
 
 | Language | Full support | Rule-checked | AI-reviewed | Deep framework rules |
 | --- | --- | --- | --- | --- |
@@ -32,4 +32,4 @@ The dependency files in the Rule-checked column are checked for advisories by os
 | Scala | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile | Yes | None |
 | C/C++ | Read, not tested | Secrets, settings, conan.lock | Yes | None |
 
-Vendored, generated and build output folders are left out and listed as not checked. In a light check the planner picks files by entry points, route markers, mobile files, scan flags and risk words. A file none of these picks is not sent to an AI review, and is listed as not read.
+Vendored, generated and build output folders are left out and listed as not checked. In a light check the planner picks files by factors such as entry points, route markers, mobile files, scan flags, SQL files, payment terms and risk words. A file none of these picks is not sent to an AI review, and is listed as not read.

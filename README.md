@@ -18,7 +18,7 @@ We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A
 
 ## Install
 
-Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get Node from nodejs.org if it is missing. Type these in Claude Code.
+Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get Node from [nodejs.org](https://nodejs.org) if it is missing. Type these in Claude Code.
 
 ```text
 /plugin marketplace add nyladic/stanch
@@ -43,7 +43,7 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get N
    /stanch:fix S-005
    ```
 
-Run `/stanch:check full` to read every planned file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review changed files and the files that import them. It needs an earlier full check, or it runs one. If over a third of files changed, it runs no AI passes and asks for a full check. Modes are in the [reference](docs/reference.md).
+Run `/stanch:check full` to read every planned file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review changed files and the files that import them. It needs an earlier full check, or it runs one. If over a third of planned files changed, or the scan plan changed, it runs no AI passes and asks for a full check. Modes are in the [reference](docs/reference.md).
 
 ## Works with our other tools
 
