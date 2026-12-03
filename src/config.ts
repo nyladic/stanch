@@ -88,6 +88,8 @@ export const OSV_VERSION_TIMEOUT_MS = 10000;
 export const OSV_SCAN_TIMEOUT_MS = 120000;
 export const OSV_MAX_BUFFER = 64 * 1024 * 1024;
 export const OSV_IDS_SHOWN = 5;
+/** Room for five advisories with all their aliases on a dependency finding. */
+export const ADVISORY_EVIDENCE_MAX_LENGTH = 700;
 export const MIN_LIVE_VALUE_LENGTH = 12;
 export const GIT_LS_FILES_TIMEOUT_MS = 20000;
 export const GIT_CHECK_IGNORE_TIMEOUT_MS = 10000;

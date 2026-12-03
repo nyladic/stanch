@@ -3,7 +3,7 @@ import { mk } from '../finding.js';
 import { StanchError } from '../errors.js';
 import { isRecord, parseJson } from '../parse.js';
 import { auditSnapshotPath, npmAuditFindings } from './deps-npm.js';
-import { NPM_LOCKFILE, BUN_LOCKFILE, OSV_VERSION_TIMEOUT_MS, OSV_SCAN_TIMEOUT_MS, OSV_MAX_BUFFER, OSV_IDS_SHOWN, AUDIT_SEVERITY } from '../config.js';
+import { NPM_LOCKFILE, BUN_LOCKFILE, OSV_VERSION_TIMEOUT_MS, OSV_SCAN_TIMEOUT_MS, OSV_MAX_BUFFER, OSV_IDS_SHOWN, ADVISORY_EVIDENCE_MAX_LENGTH, AUDIT_SEVERITY } from '../config.js';
 import { emptyToUndefined } from '../text.js';
 const CHECK = 'config.dependency_advisory';
 // Every file osv-scanner documents, one call each. go.mod is the Go file (osv-scanner does not read go.sum). requirements.txt and pom.xml are manifests, so their versions are best effort.
@@ -35,7 +35,7 @@ const MANIFEST_LOCKS = new Map([
     ['build.gradle.kts', ['gradle.lockfile']],
 ]);
 const folderOf = (rel) => rel.split('/').slice(0, -1).join('/');
-const orList = (names) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+const orList = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`);
 /** Manifests whose lockfile is missing from their folder and every parent folder, with the note for each. */
 function unlockedManifests(paths) {
     const present = new Set(paths);
@@ -61,6 +61,19 @@ function osvSeverity(advisory) {
     const label = typeof details === 'string' && details ? details : OSV_DEFAULT_SEVERITY;
     return AUDIT_SEVERITY.get(label.toLowerCase()) ?? 'medium';
 }
+function namesOf(advisory) {
+    if (!isRecord(advisory))
+        return [];
+    const id = typeof advisory['id'] === 'string' ? [advisory['id']] : [];
+    const aliases = listOf(advisory['aliases']).filter((alias) => typeof alias === 'string' && alias !== '');
+    return [...new Set([...id, ...aliases])];
+}
+/** The evidence line: each advisory shown with every alias, so a user searching a CVE finds it. */
+function advisoryEvidence(pkg) {
+    const shown = pkg.advisories.slice(0, OSV_IDS_SHOWN).map(([id = '', ...aliases]) => (aliases.length ? `${id} (${aliases.join(', ')})` : id));
+    const more = pkg.advisories.length - OSV_IDS_SHOWN;
+    return `${shown.join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
+}
 function parseOsvPackage(raw) {
     if (!isRecord(raw) || !isRecord(raw['package']))
         return null;
@@ -70,8 +83,7 @@ function parseOsvPackage(raw) {
     const advisories = listOf(raw['vulnerabilities']);
     if (!advisories.length)
         return null;
-    const advisoryIds = advisories.map((advisory) => (isRecord(advisory) && typeof advisory['id'] === 'string' ? advisory['id'] : ''));
-    return { name, version, advisoryIds, severities: advisories.map(osvSeverity) };
+    return { name, version, advisories: advisories.map(namesOf), severities: advisories.map(osvSeverity) };
 }
 /** Every vulnerable package an osv-scanner JSON report lists, or null when the text is not JSON. */
 function parseOsvReport(text) {
@@ -93,7 +105,7 @@ function osvFinding(ctx, pkg, lockfile) {
     if (top === 'low')
         return null;
     return mk(ctx, { check: CHECK, resource: pkg.name, severity: top, confidence: 'certain', file: lockfile, line: 1,
-        title: `${pkg.name} ${pkg.version} has ${pkg.advisoryIds.length} known ${pkg.advisoryIds.length === 1 ? 'advisory' : 'advisories'}`, evidence: pkg.advisoryIds.slice(0, OSV_IDS_SHOWN).join(', '), fix: 'Upgrade to a patched version.' });
+        title: `${pkg.name} ${pkg.version} has ${pkg.advisories.length} known ${pkg.advisories.length === 1 ? 'advisory' : 'advisories'}`, evidence: advisoryEvidence(pkg), evidenceMax: ADVISORY_EVIDENCE_MAX_LENGTH, fix: 'Upgrade to a patched version.' });
 }
 function osvFindings(ctx, lockfiles) {
     const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: ${message}` });
@@ -153,8 +165,8 @@ function parseTrivyReport(text) {
                 continue;
             const version = typeof vuln['InstalledVersion'] === 'string' ? vuln['InstalledVersion'] : '';
             const key = `${vuln['PkgName']}\0${version}`;
-            const pkg = byPackage.get(key) ?? { name: vuln['PkgName'], version, advisoryIds: [], severities: [] };
-            pkg.advisoryIds.push(vuln['VulnerabilityID']);
+            const pkg = byPackage.get(key) ?? { name: vuln['PkgName'], version, advisories: [], severities: [] };
+            pkg.advisories.push([vuln['VulnerabilityID']]); // Trivy names each vulnerability once, with no alias list
             pkg.severities.push(TRIVY_SEVERITY.get(String(vuln['Severity']).toLowerCase()) ?? 'medium');
             byPackage.set(key, pkg);
         }

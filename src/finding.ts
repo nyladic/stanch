@@ -4,7 +4,7 @@ import { FINDING_EVIDENCE_MAX_LENGTH } from './config.js';
 /** The class a check id belongs to, by the part before the first dot. A prefix not listed here is a config problem. */
 const CLASS_BY_PREFIX = { secrets: 'secrets', db: 'database', auth: 'auth', flows: 'flows', config: 'config', claims: 'claims' } as const satisfies Record<string, FindingClass>;
 
-export interface FindingInput { check: string; resource: string; severity: Severity; confidence: Confidence; file: string; line: number; title: string; evidence: string; fix: string }
+export interface FindingInput { check: string; resource: string; severity: Severity; confidence: Confidence; file: string; line: number; title: string; evidence: string; fix: string; evidenceMax?: number }
 
 function classOf(check: string): FindingClass {
   const prefix = check.split('.')[0];
@@ -16,7 +16,7 @@ export function mk(ctx: Ctx, input: FindingInput): Finding {
   const mask = (text: string): string => ctx.masker.text(text);
   return {
     id: '', check: input.check, resource: mask(input.resource), class: classOf(input.check), severity: input.severity, confidence: input.confidence,
-    file: input.file, line: input.line, title: mask(input.title), evidence: mask(input.evidence.trim().replace(/\s+/g, ' ').slice(0, FINDING_EVIDENCE_MAX_LENGTH)), fix: input.fix, sources: [`scan:${input.check}`],
+    file: input.file, line: input.line, title: mask(input.title), evidence: mask(input.evidence.trim().replace(/\s+/g, ' ').slice(0, input.evidenceMax ?? FINDING_EVIDENCE_MAX_LENGTH)), fix: input.fix, sources: [`scan:${input.check}`],
   };
 }
 const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|examples?|mocks?|e2e|__mocks__)\//i;

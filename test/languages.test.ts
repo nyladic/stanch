@@ -256,3 +256,31 @@ test('deps: a lockfile in the same or a parent folder covers the manifest, so no
   assert.deepEqual(res.scan.notRun.filter((n: Raw) => n.check === 'config.dependency_advisory'), []);
   assert.deepEqual(osv.calls(), ['Cargo.lock', 'composer.lock']);
 });
+
+test('F6 deps: every alias osv-scanner gives is in the evidence, so a CVE search finds the finding', { skip: win }, () => {
+  const bin = fakeBin('fake-osv-aliases', `if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
+console.log(JSON.stringify({ results: [{ packages: [
+  { package: { name: 'openssl', version: '0.10.1' }, vulnerabilities: [
+    { id: 'RUSTSEC-2099-0001', aliases: ['CVE-2099-1111', 'GHSA-aaaa-bbbb-cccc'], database_specific: { severity: 'HIGH' } },
+    { id: 'GHSA-dddd-eeee-ffff', aliases: ['CVE-2099-2222', 'PYSEC-2099-7'], database_specific: { severity: 'MODERATE' } },
+    { id: 'RUSTSEC-2099-0003', database_specific: { severity: 'LOW' } } ] },
+  { package: { name: 'lone', version: '1.0.0' }, vulnerabilities: [{ id: 'GHSA-gggg-hhhh-iiii', aliases: [], database_specific: { severity: 'HIGH' } }] } ] }] }));
+`);
+  const res = scan(repo({ 'Cargo.lock': 'x\\n' }), { ...NO_NPM, osvBin: bin });
+  const hits = find(res, 'config.dependency_advisory');
+  const open = hits.find((h) => h.resource === 'openssl');
+  assert.equal(open?.title, 'openssl 0.10.1 has 3 known advisories');
+  for (const id of ['RUSTSEC-2099-0001', 'CVE-2099-1111', 'GHSA-aaaa-bbbb-cccc', 'GHSA-dddd-eeee-ffff', 'CVE-2099-2222', 'PYSEC-2099-7', 'RUSTSEC-2099-0003']) assert.ok(open?.evidence.includes(id), id);
+  assert.equal(hits.find((h) => h.resource === 'lone')?.evidence, 'GHSA-gggg-hhhh-iiii', 'no aliases, no empty brackets');
+});
+
+test('F6 deps: more advisories than the cap still show every alias of the ones shown and a count of the rest', { skip: win }, () => {
+  const bin = fakeBin('fake-osv-many', `if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
+const v = (i) => ({ id: 'GHSA-' + i, aliases: ['CVE-2099-' + i, 'PYSEC-2099-' + i], database_specific: { severity: 'HIGH' } });
+console.log(JSON.stringify({ results: [{ packages: [{ package: { name: 'big', version: '1.0.0' }, vulnerabilities: [1,2,3,4,5,6,7].map(v) }] }] }));
+`);
+  const res = scan(repo({ 'Cargo.lock': 'x\\n' }), { ...NO_NPM, osvBin: bin });
+  const ev = find(res, 'config.dependency_advisory')[0]?.evidence ?? '';
+  for (const i of [1, 2, 3, 4, 5]) assert.ok(ev.includes(`CVE-2099-${i}`) && ev.includes(`PYSEC-2099-${i}`), String(i));
+  assert.match(ev, /and 2 more$/);
+});

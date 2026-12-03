@@ -147,6 +147,8 @@ A dependency manifest with no lockfile in its own folder or a parent folder is r
 
 osv-scanner cannot read `Package.resolved` (Swift) or `Podfile.lock` (CocoaPods). When Trivy is installed, Stanch runs `trivy fs --scanners vuln --format json --quiet <file>` on them. Otherwise each file is reported as "not checked: osv-scanner cannot read it and Trivy is not installed", which makes the verdict inconclusive until it is checked. `bun.lockb` stays unread.
 
+Each dependency finding lists its advisories in the evidence with every alias osv-scanner gives, for example `GHSA-xxxx (CVE-2024-0001, PYSEC-2024-1)`, so a CVE search finds it. Up to five advisories are shown per package, with a count of the rest. Trivy names each vulnerability once, so that one id is printed. npm audit findings keep the GHSA id npm gives.
+
 ### Mobile source checks
 
 These read committed source and config files only: Android (`AndroidManifest.xml`, `res/xml` network configs, `res/values` strings, `build.gradle` and `build.gradle.kts`), iOS (`Info.plist`), Expo (`app.json`, `app.config.*`, `.env` files), Flutter and native source, and Firebase rules. They skip test paths and Android `src/debug`. They never read a built app.
