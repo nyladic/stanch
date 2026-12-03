@@ -13,7 +13,7 @@ Full support is a measured bar. On the language's sealed test app, Stanch must g
 
 ## Table
 
-The dependency files in the Rule-checked column are checked for advisories by osv-scanner, so those checks need it installed. Without it they are recorded as not run. The exceptions are package-lock.json, which npm audit checks first with osv-scanner as the fallback if it fails, and Package.resolved and Podfile.lock, which need Trivy.
+The dependency files in the Rule-checked column are checked for advisories by osv-scanner, so those checks need it installed. Without it they are recorded as not run. The exceptions are the root package-lock.json, which npm audit checks first with osv-scanner as the fallback if it fails (nested package-lock.json files go to osv-scanner), and Package.resolved and Podfile.lock, which need Trivy.
 
 | Language | Full support | Rule-checked | AI-reviewed | Deep framework rules |
 | --- | --- | --- | --- | --- |

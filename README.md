@@ -59,7 +59,7 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 
 1. Stanch reads your project files and git history, on your machine.
 2. It writes `.stanch/` in your project. Delete it to reset. `/stanch:fix` also makes a git branch and a worktree folder.
-3. Claude sends the code it reads to Anthropic, under your own Claude terms. `npm audit` sends package names and versions to your npm registry. With osv-scanner installed, other lockfiles go to api.osv.dev, and so does package-lock.json if `npm audit` fails. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
+3. Claude sends the code it reads to Anthropic, under your own Claude terms. `npm audit` sends package names and versions to your npm registry. With osv-scanner installed, package names and versions from its supported files go to api.osv.dev, and nested package-lock.json files do too. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
 4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 
 ## Status and limits
