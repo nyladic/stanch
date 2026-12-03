@@ -58,8 +58,10 @@ const isAlive = (pid) => {
         return errnoCode(error) === 'EPERM';
     }
 };
+/** One normal form: an empty anchor is an absent one. A raw finding falls back to its own evidence; a merged entry (it carries evidences) never does, because its evidence is the lead's and its anchor is the identity member's. */
+const ownAnchorOf = (input) => (input.anchor === '' ? undefined : input.anchor) ?? (input.evidences === undefined ? input.evidence ?? '' : '');
 export function canonicalBase(input, version = KEY_VERSION) {
-    const anchor = collapse(maskSecrets(input.anchor ?? input.evidence ?? ''));
+    const anchor = collapse(maskSecrets(ownAnchorOf(input)));
     return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 function createJournal(eventsFile) {

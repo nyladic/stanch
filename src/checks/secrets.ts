@@ -41,39 +41,6 @@ const FIX_MOVE_TO_ENV = 'Move the secret to an environment variable and rotate i
 
 const SECRETS_PYTHON_EXTENSION = '.py';
 
-const SEED_FILE = /(?:^|\/)(?:seeds?|seeders?|demos?|fixtures?)\/|(?:^|\/)(?:seed|demo)[\w.-]*\.[a-z]+$|[_.-]seed(?:s|ers?)?\.[a-z]+$/i;
-
-const PASSWORD_NAME = /passw(?:or)?d|pwd/i;
-
-const ENV_WORD = /\b(?:NODE_ENV|APP_ENV|RAILS_ENV|RACK_ENV|FLASK_ENV|DJANGO_ENV|GO_ENV|ENVIRONMENT|ENV)\b/i;
-
-const ENV_VALUE = /['"](?:production|prod|development|dev|test|local)['"]/i;
-
-const REFUSAL = /\b(?:return|exit|throw|raise|abort|panic|die)\b|process\.exit|sys\.exit|os\.Exit/;
-
-const COMMENT_LINE = /^\s*(?:\/\/|#|\*|\/\*|--)/;
-/** The environment is production (== 'production'), or is not a development one (!= 'development'): the two conditions under which a guard refuses. A negated production test is the opposite and does not count. */
-const REFUSES_ON_PRODUCTION = /(?<!!)={2,3}\s*['"](?:production|prod)['"]|['"](?:production|prod)['"]\s*={2,3}|!={1,2}\s*['"](?:development|dev|test|local)['"]/i;
-
-const BLOCK_START = /[{:]\s*$/;
-const NEW_SCOPE = /\b(?:function|def|class)\b|=>/;
-/**
- * A code line that tests the environment so it is true in production, with the refusal in the same statement (after the test on that line) or, when the line opens a block,
- * in the next two lines before another function begins: the script stops in production. A return elsewhere in the file is not a refusal.
- */
-function hasProductionGuard(lines: readonly string[]): boolean {
-  return lines.some((line, i) => {
-    if (COMMENT_LINE.test(line) || !ENV_WORD.test(line) || !ENV_VALUE.test(line)) return false;
-    const test = REFUSES_ON_PRODUCTION.exec(line);
-    if (!test) return false;
-    if (REFUSAL.test(line.slice(test.index + test[0].length))) return true;
-    if (!BLOCK_START.test(line)) return false;
-    const body: string[] = [];
-    for (const next of lines.slice(i + 1, i + 3)) { if (COMMENT_LINE.test(next)) continue; if (NEW_SCOPE.test(next)) break; body.push(next); }
-    return REFUSAL.test(body.join('\n'));
-  });
-}
-
 export const id = 'secrets';
 
 /** True when idx sits inside an open '...', "..." or `...` string on this line. */
@@ -162,15 +129,15 @@ function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | nu
  */
 const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g;
 const FIREBASE_CLIENT_FILE = /(?:^|\/)(?:firebase_options\.dart|google-services\.json|GoogleService-Info\.plist)$/;
-const FIREBASE_CONFIG_MARKER = /\b(?:authDomain|messagingSenderId|firebaseConfig|FirebaseOptions)\b/;
 /** A Firebase client file by its name alone. */
 const isFirebaseNamedFile = (file: SrcFile): boolean => FIREBASE_CLIENT_FILE.test(file.rel);
 /** A line that names a non-Firebase use of the key (a Gemini, Maps or server key): such a key is a secret even in a file that has a Firebase config. */
 const NOT_FIREBASE_KEY_LINE = /gemini|generativ|palm|openai|vertex|maps|vision|translate|server|secret|private|admin|token/i;
 const OPENERS = '({[';
 const CLOSERS = ')}]';
-/** The text of the innermost bracket group around a position, from the start of the line that opens it, or null at the top level. */
-function enclosingGroup(text: string, pos: number): string | null {
+const OWN_FIREBASE_KEY = /\b(?:authDomain|messagingSenderId|projectId|appId)['"]?\s*:/;
+/** An object literal (or a FirebaseOptions( call) around a position: its own text with nested groups removed, or null at the top level or inside a function body or block. */
+function enclosingObject(text: string, pos: number): string | null {
   let depth = 0;
   let open = -1;
   for (let i = pos - 1; i >= 0; i--) {
@@ -179,28 +146,31 @@ function enclosingGroup(text: string, pos: number): string | null {
     else if (OPENERS.includes(ch)) { if (depth === 0) { open = i; break; } depth--; }
   }
   if (open < 0) return null;
-  let end = text.length;
+  const before = text.slice(0, open).trimEnd();
+  const literal = text.charAt(open) === '{' ? /(?:[=(,:[]|\breturn|\bdefault)$/.test(before) : /\bFirebaseOptions$/.test(before);
+  if (!literal) return null;
+  let own = '';
   depth = 0;
   for (let i = open; i < text.length; i++) {
     const ch = text.charAt(i);
     if (OPENERS.includes(ch)) depth++;
-    else if (CLOSERS.includes(ch) && --depth === 0) { end = i + 1; break; }
+    else if (CLOSERS.includes(ch) && --depth === 0) break;
+    else if (depth === 1) own += ch;
   }
-  return text.slice(text.lastIndexOf('\n', open) + 1, end);
+  return own;
 }
 /**
- * Whether the Google key on this line is a public Firebase client key: the file is named like one, or the key sits inside the same bracket group
- * as a Firebase config marker (authDomain, messagingSenderId, FirebaseOptions) and its line names no other use. A marker elsewhere in the file proves nothing.
+ * Whether the Google key on this line is a public Firebase client key: the file is named like a Firebase client file, or the key sits directly in an object literal
+ * whose own keys include a Firebase config key (projectId, authDomain, appId, messagingSenderId) and its line names no other use. A function body or marker elsewhere proves nothing.
  */
 export function isPublicFirebaseKey(file: SrcFile, lineIndex: number): boolean {
   if (isFirebaseNamedFile(file)) return true;
-  if (!FIREBASE_CONFIG_MARKER.test(file.text)) return false;
   const line = file.lines[lineIndex] ?? '';
   const at = line.search(/AIza/);
   if (at < 0 || NOT_FIREBASE_KEY_LINE.test(line)) return false;
   const start = file.lines.slice(0, lineIndex).reduce((n, l) => n + l.length + 1, 0);
-  const group = enclosingGroup(file.lines.join('\n'), start + at);
-  return group !== null && FIREBASE_CONFIG_MARKER.test(group);
+  const own = enclosingObject(file.lines.join('\n'), start + at);
+  return own !== null && OWN_FIREBASE_KEY.test(own);
 }
 export const isGoogleApiKey = (value: string): boolean => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
 
@@ -234,11 +204,8 @@ function credentialFindings(ctx: Ctx, site: LineSite): Finding[] {
     if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value)) continue;
     if (NOT_A_CREDENTIAL_NAME.test(name) || (isGoogleApiKey(value) && isPublicFirebaseKey(site.file, site.lineNumber - 1))) continue;
     ctx.masker.register(value, 'credential');
-    // A known password in a seed or demo script is a development convenience: noted when the script refuses to run in production, low otherwise.
-    const isSeedPassword = SEED_FILE.test(site.file.rel) && PASSWORD_NAME.test(name);
-    const guarded = isSeedPassword && hasProductionGuard(site.file.lines);
-    out.push({ ...mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: isSeedPassword ? 'low' : 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
-      title: `Hardcoded value assigned to ${name}${guarded ? ' in a seed script that refuses to run in production (not counted)' : isSeedPassword ? ' in a seed or demo script' : ''}`, evidence: site.line, fix: 'Read it from an environment variable or secret store instead of source.' }), ...(guarded ? { noted: true } : {}) });
+    out.push(mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
+      title: `Hardcoded value assigned to ${name}`, evidence: site.line, fix: 'Read it from an environment variable or secret store instead of source.' }));
   }
   return out;
 }

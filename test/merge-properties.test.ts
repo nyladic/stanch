@@ -218,3 +218,7 @@ test('whole-branch round 1: a stored lead with empty evidence keeps its store ke
   assert.equal(canonicalBase(both[0]), canonicalBase(alone));
   assert.equal(JSON.stringify(run(both).map((e) => e.anchor)), JSON.stringify(both.map((e) => e.anchor)));
 });
+test('round 3: canonicalBase gives an absent and an empty anchor the same key', () => {
+  const base = { check: 'ai.x', resource: 'one', evidence: 'e1' };
+  assert.equal(canonicalBase({ ...base, anchor: '' }), canonicalBase(base));
+});

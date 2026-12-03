@@ -49,13 +49,19 @@ test('secrets noise S2 lookalikes: a database published on all interfaces keeps 
   assert.deepEqual(composeSeverity('    ports:\n      - "0.0.0.0:5432:5432"\n'), ['medium']);
 });
 
-test('secrets noise S3: a seed script password that refuses in production is noted, and is low without a recognised guard', () => {
-  const guarded = run({ 'prisma/seed.ts': "if (process.env.NODE_ENV === 'production') { console.error('refusing to seed production'); process.exit(1); }\nconst password = 'demo1234';\n" });
-  assert.deepEqual(counted(guarded), []);
-  assert.equal(noted(guarded).length, 1);
-  const unguarded = counted(run({ 'scripts/seed-demo.ts': "const password = 'demo1234';\n" }));
-  assert.equal(unguarded.length, 1);
-  assert.equal(unguarded[0]!.severity, 'low');
+test('secrets noise S3: a seed or demo script password is reported at normal severity, whatever the script does about production', () => {
+  for (const [file, text] of [
+    ['prisma/seed.ts', "if (process.env.NODE_ENV === 'production') { console.error('refusing to seed production'); process.exit(1); }\nconst password = 'demo1234';\n"],
+    ['scripts/seed-demo.ts', "const password = 'demo1234';\n"],
+    ['scripts/seed.ts', "if (process.env.NODE_ENV === \"production\") {\n  if (false) return;\n}\nconst password = 'demo1234';\n"],
+    ['scripts/seed.ts', "if (process.env.NODE_ENV !== 'production') return;\nconst password = 'demo1234';\n"],
+  ] as const) {
+    const r = run({ [file]: text });
+    assert.equal(noted(r).length, 0, text);
+    const hit = counted(r);
+    assert.equal(hit.length, 1, text);
+    assert.equal(hit[0]!.severity, 'high', text);
+  }
 });
 
 test('secrets noise S3 lookalike: a default password on a production path with no guard stays high', () => {
@@ -109,22 +115,4 @@ test('secrets noise L4: server keys in a client bundle are loud, whatever the fo
   const r = run({ 'public/bundle.js': `var a = '${LIVE_KEY}';\nvar b = '${OPENAI_KEY}';\nvar c = '${ANTHROPIC_KEY}';\n` });
   const by = Object.fromEntries(counted(r).map((g) => [g.resource, g.severity]));
   assert.deepEqual(by, { stripe_live_secret: 'critical', openai_key: 'high', anthropic_key: 'high' });
-});
-
-test('whole-branch round 1: an inverted or commented production test is not a guard', () => {
-  for (const guard of ["if (process.env.NODE_ENV !== 'production') return;\n", "// if (process.env.NODE_ENV === 'production') process.exit(1);\n"]) {
-    const r = run({ 'scripts/seed.ts': `${guard}const password = 'demo1234';\n` });
-    assert.equal(noted(r).length, 0, guard);
-    assert.equal(counted(r).length, 1, guard);
-  }
-  const outside = run({ 'scripts/seed.ts': "if (process.env.NODE_ENV !== 'development') { process.exit(1); }\nconst password = 'demo1234';\n" });
-  assert.equal(noted(outside).length, 1);
-});
-
-test('whole-branch round 2: a return elsewhere in the file is not a production refusal, a refusal in the guard block is', () => {
-  const r = run({ 'scripts/seed.ts': "if (process.env.NODE_ENV === 'production') console.log('production');\nfunction helper() { return 1; }\nconst password = 'demo1234';\n" });
-  assert.equal(noted(r).length, 0);
-  assert.equal(counted(r).length, 1);
-  const block = run({ 'scripts/seed.py': "if os.environ.get('ENV') == 'production':\n    sys.exit(1)\npassword = 'demo1234'\n" });
-  assert.equal(noted(block).length, 1);
 });

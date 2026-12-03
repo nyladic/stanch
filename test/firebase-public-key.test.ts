@@ -76,11 +76,16 @@ test('whole-branch round 1: a Firebase marker does not make a Gemini key in the 
   assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'));
 });
 
-test('whole-branch round 2: a generic apiKey outside the Firebase config group is not public, one inside it is', () => {
-  const outside = `const firebaseConfig = {};\nconst apiKey = "${GKEY}";\nconst model = 'gemini-pro';\n`;
-  const r: Raw = scan(repo({ 'package.json': PKG, 'src/ai.ts': outside }), { audit: false, history: false });
-  const hits = r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
-  assert.ok(hits.some((x: Raw) => !x.noted && x.severity === 'high'), JSON.stringify(hits));
+test('round 3: a Google key is public only in a named client file or an object literal with its own Firebase keys', () => {
+  const loud = (src: string): void => {
+    const r: Raw = scan(repo({ 'package.json': PKG, 'src/ai.ts': src }), { audit: false, history: false });
+    const hits = r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
+    assert.ok(hits.some((x: Raw) => !x.noted && x.severity === 'high'), src + JSON.stringify(hits));
+    assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'), src);
+  };
+  loud(`const firebaseConfig = {};\nconst apiKey = "${GKEY}";\nconst model = 'gemini-pro';\n`);
+  loud(`function init() {\n  const firebaseConfig = {};\n  const apiKey = "${GKEY}";\n  const model = "gemini-pro";\n}\n`);
+  loud(`const cfg = { apiKey: "${GKEY}", region: "us" };\nconst other = { authDomain: "x.firebaseapp.com" };\n`);
   const inside: Raw = scan(repo({ 'package.json': PKG, 'src/firebase.ts': web }), { audit: false, history: false });
   assert.ok(inside.scan.findings.some((x: Raw) => x.check === 'config.firebase_public_key' && x.noted));
 });

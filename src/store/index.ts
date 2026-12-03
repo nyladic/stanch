@@ -65,8 +65,10 @@ const isAlive = (pid: number): boolean => {
 // model that quotes different lines on a rerun produces a new id (documented weakness). Titles never count.
 /** The part of a finding the store keys on. Reads findings from the scan and from AI envelopes, so every field is optional. */
 export interface KeyInput { check?: string; resource?: unknown; anchor?: string; evidences?: string[]; evidence?: string }
+/** One normal form: an empty anchor is an absent one. A raw finding falls back to its own evidence; a merged entry (it carries evidences) never does, because its evidence is the lead's and its anchor is the identity member's. */
+const ownAnchorOf = (input: KeyInput): string => (input.anchor === '' ? undefined : input.anchor) ?? (input.evidences === undefined ? input.evidence ?? '' : '');
 export function canonicalBase(input: KeyInput, version = KEY_VERSION): string {
-  const anchor = collapse(maskSecrets(input.anchor ?? input.evidence ?? ''));
+  const anchor = collapse(maskSecrets(ownAnchorOf(input)));
   return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 
