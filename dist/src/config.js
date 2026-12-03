@@ -129,6 +129,14 @@ export const CREDENTIAL_ASSIGN = /\b([A-Za-z0-9_]*(?:secret|passw(?:or)?d|api_?k
 /** A pass whose file list is longer than this is split into shards, one subagent each. */
 export const SHARD_MAX = 25;
 export const AI_PASSES = ['access', 'money-data', 'flows', 'claims', 'logic', 'general'];
+/**
+ * The finding classes a pass owns in the files it reads. The general pass is told, for its own files, which specialist pass
+ * covers which classes there, so it does not raise them again. money-data owns none: its payment and data findings are filed
+ * under flows, database and secrets, which other passes own too, and a class alone cannot tell them apart.
+ */
+export const PASS_OWNS = {
+    access: ['auth', 'database'], 'money-data': [], flows: ['flows'], claims: ['claims'], logic: ['logic'], general: [],
+};
 export const MIN_WHY_NOT_PUBLIC_LENGTH = 8;
 export const MIN_SCENARIO_LENGTH = 20;
 export const MAX_SCENARIO_LENGTH = 400;
