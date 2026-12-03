@@ -112,7 +112,7 @@ function clusterByRootCause(findings: Finding[]): Finding[][] {
   for (const node of nodes) {
     const earlier = firstAt.get(node.key) ?? [];
     if (!node.key.startsWith(SINGLETON_PREFIX)) {
-      for (const other of earlier) if (sameProblem(node, nodes[other] as Node)) join(node.index, other);
+      for (const other of earlier) if (sameProblem(node, nodes[other] ?? node)) join(node.index, other);
     }
     firstAt.set(node.key, [...earlier, node.index]);
   }
