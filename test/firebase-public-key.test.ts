@@ -19,9 +19,10 @@ const secretsOf = (r: Raw) => r.scan.findings.filter((x: Raw) => /secret|firebas
 test('F3 firebase: a client API key in the four Firebase files is at most low and never a blocker', () => {
   const r: Raw = scan(repo({ 'package.json': PKG, 'src/firebase.ts': web, 'lib/firebase_options.dart': dart, 'android/app/google-services.json': gjson, 'ios/Runner/GoogleService-Info.plist': plist }), { audit: false, history: false });
   const all = r.scan.findings.filter((x: Raw) => !x.check.startsWith('deps.'));
-  assert.deepEqual(all.filter((x: Raw) => ['high', 'critical'].includes(x.severity)), [], JSON.stringify(all));
+  // the web file is not a named client file, so its key is a finding: no heuristic outside the three named files
+  assert.deepEqual(all.filter((x: Raw) => ['high', 'critical'].includes(x.severity)).map((x: Raw) => x.file), ['src/firebase.ts'], JSON.stringify(all));
   const keyed = all.filter((x: Raw) => x.check === 'config.firebase_public_key');
-  assert.deepEqual(keyed.map((x: Raw) => x.file).sort(), ['android/app/google-services.json', 'ios/Runner/GoogleService-Info.plist', 'lib/firebase_options.dart', 'src/firebase.ts']);
+  assert.deepEqual(keyed.map((x: Raw) => x.file).sort(), ['android/app/google-services.json', 'ios/Runner/GoogleService-Info.plist', 'lib/firebase_options.dart']);
   assert.ok(keyed.every((x: Raw) => x.severity === 'low' && /restrict/i.test(x.fix) && /rules/i.test(x.fix)));
   assert.ok(!JSON.stringify(r).includes('SyD3mo0Zq8Xv2LmN7p'), 'masked everywhere');
 });
@@ -43,8 +44,8 @@ test('F3 firebase lookalikes: the same key shape outside Firebase config keeps i
 });
 
 test('F3 firebase lookalikes: a Firebase file holding a non-Google credential name stays a finding', () => {
-  const svc = `const firebaseConfig = { apiKey: "${GKEY}", authDomain: "demo.firebaseapp.com", projectId: "demo" };\nconst adminToken = "Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5";\n`;
-  const r: Raw = scan(repo({ 'package.json': PKG, 'src/firebase.ts': svc }), { audit: false, history: false });
+  const svc = `${dart}const adminToken = "Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5";\n`;
+  const r: Raw = scan(repo({ 'package.json': PKG, 'lib/firebase_options.dart': svc }), { audit: false, history: false });
   assert.deepEqual(secretsOf(r).map((x: Raw) => x.resource).sort(), ['adminToken', 'google_api_key']);
   assert.equal(secretsOf(r).find((x: Raw) => x.resource === 'adminToken').severity, 'high');
   assert.equal(secretsOf(r).find((x: Raw) => x.resource === 'google_api_key').severity, 'low');
@@ -76,7 +77,7 @@ test('whole-branch round 1: a Firebase marker does not make a Gemini key in the 
   assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'));
 });
 
-test('round 3 and 4: a Google key is public only as the Firebase key field of a named file, or the apiKey of an object with a firebaseapp.com authDomain', () => {
+test('rounds 3 to 5: a Google key is public only as the Firebase key field of its own, in a named client file', () => {
   const scanHits = (files: Record<string, string>): Raw[] => {
     const r: Raw = scan(repo({ 'package.json': PKG, ...files }), { audit: false, history: false });
     return r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
@@ -89,10 +90,16 @@ test('round 3 and 4: a Google key is public only as the Firebase key field of a 
   loud({ 'src/ai.ts': `const firebaseConfig = {};\nconst apiKey = "${GKEY}";\nconst model = 'gemini-pro';\n` });
   loud({ 'src/ai.ts': `function init() {\n  const firebaseConfig = {};\n  const apiKey = "${GKEY}";\n}\n` });
   loud({ 'src/vertex.ts': `const vertex = {\n  projectId: "my-cloud-project",\n  apiKey: "${GKEY}"\n};\n` });
-  loud({ 'src/cfg.ts': `const cfg = { apiKey: "${GKEY}", authDomain: "example.com" };\n` });
+  loud({ 'src/firebase.ts': web });
   loud({ 'lib/firebase_options.dart': `static const o = FirebaseOptions(\n  projectId: 'demo',\n  geminiApiKey: '${GKEY}',\n);\n` });
-  // a quoted JSON name is outside the credential-name rule (pre-existing), but the key must never be called public
+  const second = GKEY.replace('SyD3', 'SyD4');
+  const same = scanHits({ 'lib/firebase_options.dart': `const o = FirebaseOptions(apiKey: "${GKEY}", serverApiKey: "${second}");\n` });
+  assert.equal(same.filter((x: Raw) => x.check === 'config.firebase_public_key').length, 1, 'only the apiKey field is public');
+  assert.ok(same.some((x: Raw) => !x.noted && x.severity === 'high'), JSON.stringify(same));
   assert.ok(!scanHits({ 'android/app/google-services.json': `{"client":[{"serverApiKey":"${GKEY}"}]}\n` }).some((x: Raw) => x.check === 'config.firebase_public_key'));
-  const inside = scanHits({ 'src/firebase.ts': web });
-  assert.ok(inside.some((x: Raw) => x.check === 'config.firebase_public_key' && x.noted));
+});
+
+test('round 5: only a FIREBASE_API_KEY env name is a public Firebase key', () => {
+  const r: Raw = scan(repo({ 'package.json': PKG, '.env': `FIREBASE_GEMINI_API_KEY=${GKEY}\n` }, { git: true }), { audit: false, history: false });
+  assert.equal(r.scan.findings.filter((x: Raw) => x.check === 'secrets.env_committed').length, 1);
 });

@@ -71,8 +71,8 @@ test('secrets noise S3 lookalike: a default password on a production path with n
 });
 
 test('secrets noise S4: a Firebase client key is noted, and the note points at the rules finding when there is one', () => {
-  const cfg = `export const firebaseConfig = { apiKey: "${GOOGLE_KEY}", authDomain: "x.firebaseapp.com", messagingSenderId: "1" };\n`;
-  const r = run({ 'src/firebase.ts': cfg, 'database.rules.json': '{ "rules": { ".read": true, ".write": true } }\n', 'firebase.json': '{ "database": { "rules": "database.rules.json" } }\n' });
+  const cfg = `const o = FirebaseOptions(\n  apiKey: '${GOOGLE_KEY}',\n  messagingSenderId: '1',\n);\n`;
+  const r = run({ 'lib/firebase_options.dart': cfg, 'database.rules.json': '{ "rules": { ".read": true, ".write": true } }\n', 'firebase.json': '{ "database": { "rules": "database.rules.json" } }\n' });
   assert.deepEqual(counted(r, 'config.firebase_public_key'), []);
   const n = noted(r).filter((g) => g.check === 'config.firebase_public_key');
   assert.equal(n.length, 1);
