@@ -48,6 +48,15 @@ const FIXTURES: Record<string, Raw[]> = {
     ai({ id: 'A-1', sid: 'S-1000', anchor: 'b', check: 'ai.x.a', resource: 'one', file: 'b.ts', line: 5, class: 'database', severity: 'critical', evidence: 'e1' }),
     ai({ id: 'A-2', sid: 'S-999', anchor: 'a', check: 'ai.x.a', resource: 'one', file: 'a.ts', line: 6, class: 'database', severity: 'low', evidence: 'e2' }),
     ai({ id: 'A-3', check: 'ai.x.a', resource: 'one', file: 'c.ts', line: 7, class: 'database', severity: 'high', evidence: 'e3', title: 'Lead title' })],
+  'ties that differ only in why (round 12)': [
+    ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, evidence: 'same', why: 'one' }),
+    ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, evidence: 'same', why: 'two' })],
+  'a lead with empty evidence beside a lower copy with evidence (round 12)': [
+    ai({ id: 'A-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'high', evidence: '', title: 'Lead' }),
+    ai({ id: 'A-2', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'low', evidence: 'other', title: 'Low' })],
+  'a stored copy with an empty anchor beside a stronger duplicate (round 12)': [
+    ai({ id: 'A-1', sid: 'S-001', anchor: '', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low', evidence: 'e1' }),
+    ai({ id: 'A-2', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'critical', evidence: 'e2' })],
   'sort-injection and no-page-size stay two (run12 java)': [
     ai({ id: 'A-1', class: 'database', check: 'ai.access.sql_injection_sort', resource: 'GET /api/bookings?sort=', file: 'B.java', line: 39, severity: 'critical', title: 'Booking list builds SQL from the sort parameter' }),
     ai({ id: 'L-1', class: 'logic', check: 'ai.logic.unbounded_query', resource: 'GET /api/bookings', file: 'B.java', line: 38, severity: 'low', title: 'Booking list and search have no page size', sources: ['ai:logic'] })],
@@ -99,3 +108,39 @@ for (const run_ of ['run11', 'run12']) {
     });
   }
 }
+
+// Generated sets: small value pools make links, ties and empty fields collide often. Every set must satisfy every property.
+test('generated sets: permutation invariance and convergence of re-merging', () => {
+  const rand = seeded(2026);
+  const pick = <T>(xs: T[]): T => xs[Math.floor(rand() * xs.length)] as T;
+  for (let n = 0; n < 300; n++) {
+    const list: Raw[] = Array.from({ length: 2 + Math.floor(rand() * 4) }, (_, i) => {
+      const scan = rand() < 0.2;
+      const o: Raw = { id: pick(['A-1', 'A-2', 'S-1', 'M-9']), check: pick(['ai.x.a', 'ai.x.a', 'ai.y.b']), resource: pick(['one', 'one', 'two']), file: pick(['m.sql', 'm.sql', 'n.sql']),
+        line: pick([3, 4, 5, 9, 20]), severity: pick(['low', 'medium', 'high', 'critical']), evidence: pick(['', 'e1', 'e2', 'e1']), title: pick(['Card stored', 'Card number kept', 'Other thing']),
+        why: pick(['', 'w1', 'w2']), class: pick(['secrets', 'secrets', 'logic']), sources: [scan ? 'scan:x.y' : pick(['ai:access', 'ai:logic'])] };
+      if (rand() < 0.3) o.anchor = pick(['', 'k1', 'k2']);
+      if (rand() < 0.2) { o.sid = pick(['S-999', 'S-1000', 'S-002']); o.anchor ??= pick(['', 'k1']); }
+      if (rand() < 0.15) o.check_version = pick(['', '2']);
+      if (rand() < 0.15) { o.class = 'claims'; o.claim_id = pick(['cl1', 'cl2']); o.anchor ??= pick(['', 'q1']); }
+      if (rand() < 0.15) o.same_as = pick(['A-1', 'A-2', 'M-9']);
+      return ai({ ...o, id: o.id + (i % 2 ? '' : '') });
+    });
+    const want = bytes(list);
+    for (const order of shuffles(list, 8, n)) assert.equal(bytes(order), want, JSON.stringify(list));
+    // An entry carries the union of its members' sources, so re-merging a merged list may link entries the first pass kept apart
+    // (not a production path: the pipeline merges raw findings once). The property that holds for every set is convergence: a second
+    // re-merge changes nothing.
+    const twice = run(run(list));
+    assert.equal(JSON.stringify(run(twice)), JSON.stringify(twice), JSON.stringify(list));
+  }
+});
+
+test('a stored copy with an empty anchor still gives the entry its sid, whatever the other copy', () => {
+  const stored = ai({ id: 'A-1', sid: 'S-001', anchor: '', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, severity: 'low', evidence: 'e1' });
+  const strong = ai({ id: 'A-2', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'critical', evidence: 'e2', title: 'Strong' });
+  for (const order of [[stored, strong], [strong, stored]]) {
+    const e = run(order)[0]!;
+    assert.deepEqual([e.id, e.sid, e.anchor, e.title], ['A-1', 'S-001', '', 'Strong']);
+  }
+});

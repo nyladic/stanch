@@ -121,10 +121,15 @@ function absorb(into: Kept, duplicate: Finding): void {
 /** Plain code-unit order: total over exact strings, 0 only for equal ones. Identity never uses locale collation, which ties strings that differ in bytes. */
 export const compareExact = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
 /** The canonical total order (spec section 11): class, check, resource, file, line, check version, anchor, evidence, id, then the rest. Absent and empty fields are one value. */
+/** JSON with keys sorted at every level: the same text for equal findings whatever order their keys were written in. */
+function exactJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([k1], [k2]) => compareExact(k1, k2))) : v));
+}
 const canonicalOrder = (x: Finding, y: Finding): number =>
   compareExact(x.class, y.class) || compareExact(x.check, y.check) || compareExact(x.resource, y.resource) || compareExact(x.file, y.file) || x.line - y.line ||
   compareExact(x.check_version ?? '', y.check_version ?? '') || compareExact(x.anchor ?? '', y.anchor ?? '') || compareExact(trimEvidence(x.evidence), trimEvidence(y.evidence)) ||
-  compareExact(x.id, y.id) || compareExact(x.title, y.title) || compareExact(x.sources.join('\u0000'), y.sources.join('\u0000')) || compareExact(x.severity, y.severity);
+  compareExact(x.id, y.id) || compareExact(x.title, y.title) || compareExact(x.sources.join('\u0000'), y.sources.join('\u0000')) || compareExact(x.severity, y.severity) ||
+  compareExact(exactJson(x), exactJson(y)); // last: every other field, so no two different findings tie
 const stableOrder = canonicalOrder;
 
 function clearestPhrasing(copies: Finding[]): Finding | undefined {
@@ -153,8 +158,8 @@ function settle(merged: Kept): void {
   // among copies that carry an anchor; (b) else a claims copy with a claim_id and an anchor, whose anchor is the only stable key of a promise finding
   // before it is stored; (c) else the lead.
   const sidNumber = (copy: Finding): number => Number(/\d+/.exec(copy.sid ?? '')?.[0] ?? Infinity);
-  const stored = copies.filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => sidNumber(x) - sidNumber(y) || compareExact(x.sid ?? '', y.sid ?? '') || stableOrder(x, y)).at(0);
-  const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor).sort((x, y) => compareExact(x.claim_id ?? '', y.claim_id ?? '') || stableOrder(x, y)).at(0);
+  const stored = copies.filter((copy) => copy.sid !== undefined).sort((x, y) => sidNumber(x) - sidNumber(y) || compareExact(x.sid ?? '', y.sid ?? '') || stableOrder(x, y)).at(0);
+  const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && copy.anchor !== undefined).sort((x, y) => compareExact(x.claim_id ?? '', y.claim_id ?? '') || stableOrder(x, y)).at(0);
   const earlier = stored ?? claimCopy;
   let lead: Finding | undefined;
   if (copies.length > 1) {
@@ -163,6 +168,7 @@ function settle(merged: Kept): void {
     lead = copies.filter(isScan).sort(stableOrder).at(0) ?? clearestPhrasing(leaders); // a scan finding's own text stays (existing rule), whatever its severity
     if (lead) {
       merged.title = lead.title;
+      merged.evidence = lead.evidence;
       if (lead.why) merged.why = lead.why; else delete merged.why;
       merged.fix = lead.fix;
       if (lead.first_action) merged.first_action = lead.first_action; else delete merged.first_action;
@@ -200,9 +206,9 @@ function settle(merged: Kept): void {
   // The anchor is the identity member's own: the earlier stored or claim copy's, else the lead's own anchor or its own evidence
   // (a scan lead's matched text). A lower finding's evidence never sets it. With no lead (one copy) the rule above stands.
   // An empty own anchor stays empty: a lower finding's quote must never become the lead's key (the store tells empty anchors apart by occurrence).
-  if (earlier?.anchor) merged.anchor = earlier.anchor;
-  else if (lead) merged.anchor = (lead.anchor ?? '') || trimEvidence(lead.evidence);
-  else if (copies[0]?.anchor) merged.anchor = copies[0].anchor; // one copy that already carries an anchor keeps it, as when a duplicate is merged in
+  if (earlier) merged.anchor = earlier.anchor ?? trimEvidence(earlier.evidence);
+  else if (lead) merged.anchor = lead.anchor ?? trimEvidence(lead.evidence);
+  else if (copies[0]?.anchor !== undefined) merged.anchor = copies[0].anchor; // one copy that already carries an anchor keeps it, as when a duplicate is merged in
   delete merged.merged;
 }
 
