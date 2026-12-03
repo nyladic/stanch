@@ -1,17 +1,17 @@
 // Type guards for what Stanch reads back from its own files in .stanch. Each checks the fields the readers use.
 import { isRecord } from './parse.js';
 import { PASS_VALUES } from './types.js';
-import type { Carried, ChecklistFile, EstimateRecord, PassName, PassPlan, RecheckPlan, ScopePlan } from './types.js';
+import type { PathHash, Carried, ChecklistFile, EstimateRecord, PassName, PassPlan, RecheckPlan, ScopePlan } from './types.js';
 
 const isNumberPair = (v: unknown): boolean => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number');
-const isTextMap = (v: unknown): v is Record<string, string> => isRecord(v) && Object.values(v).every((x) => typeof x === 'string');
+export const isPathHashes = (v: unknown): v is PathHash[] => Array.isArray(v) && v.every((x) => isRecord(x) && typeof x['path'] === 'string' && typeof x['hash'] === 'string');
 
 export function isRecheckPlan(v: unknown): v is RecheckPlan {
   if (!isRecord(v)) return false;
   if (v['state'] === 'fallback') return typeof v['reason'] === 'string';
   if (v['state'] === 'needs-full') return typeof v['reason'] === 'string' && typeof v['changed'] === 'number' && typeof v['planned'] === 'number';
   const lists = ['changed', 'added', 'deleted', 'findingFiles', 'importers', 'reviewed'];
-  return v['state'] === 'active' && typeof v['baselineDate'] === 'string' && lists.every((k) => Array.isArray(v[k])) && isTextMap(v['carriedFiles']);
+  return v['state'] === 'active' && typeof v['baselineDate'] === 'string' && lists.every((k) => Array.isArray(v[k])) && isPathHashes(v['carriedFiles']);
 }
 
 export const isEstimateRecord = (v: unknown): v is EstimateRecord =>

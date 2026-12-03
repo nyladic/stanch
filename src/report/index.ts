@@ -18,11 +18,11 @@ import { asText } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import type { AiFinding, Judged, MapClaim } from './ai-rules.js';
-import type { Carried, ChecklistFile, ChecklistItem, ClaimAnswer, Coverage, CoverageRow, EstimateRecord, Finding, FullRunBaseline, JudgedClaim, RecheckPlan, RecheckView, ReportInput, ReportMeta, RunView, Status } from '../types.js';
+import type { PathHash, Carried, ChecklistFile, ChecklistItem, ClaimAnswer, Coverage, CoverageRow, EstimateRecord, Finding, FullRunBaseline, JudgedClaim, RecheckPlan, RecheckView, ReportInput, ReportMeta, RunView, Status } from '../types.js';
 import { hashFiles, readBaseline, windowHash, writeBaseline } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
-import { isCarried, isChecklistFile, isEstimateRecord, isRecheckPlan } from '../shapes.js';
+import { isPathHashes, isCarried, isChecklistFile, isEstimateRecord, isRecheckPlan } from '../shapes.js';
 
 const DEFAULT_CHECKED = 'Deterministic scan';
 
@@ -73,7 +73,7 @@ interface MapInfo {
   mode: string;
   recheck: RecheckPlan | undefined;
   estimate: EstimateRecord | undefined;
-  fileHashes: Record<string, string> | undefined;
+  fileHashes: PathHash[] | undefined;
   planSignature: string | undefined;
 }
 
@@ -108,7 +108,7 @@ function readMap(stanchDir: string): MapInfo {
     mode: isText(plan?.['mode']) ? plan['mode'] : 'full',
     recheck: isRecheckPlan(plan?.['recheck']) ? plan['recheck'] : undefined,
     estimate: isEstimateRecord(data['estimate']) ? data['estimate'] : undefined,
-    fileHashes: isRecord(plan?.['fileHashes']) ? Object.fromEntries(Object.entries(plan['fileHashes']).flatMap(([k, v]) => (isText(v) ? [[k, v]] : []))) : undefined,
+    fileHashes: isPathHashes(plan?.['fileHashes']) ? plan['fileHashes'] : undefined,
     planSignature: isText(plan?.['planSignature']) ? plan['planSignature'] : undefined,
   };
 }
@@ -151,8 +151,8 @@ function readRecheck(dir: string, stanchDir: string, map: MapInfo, currentFinger
   const gaps: Gaps[] = [];
   if (!carried) gaps.push(didNotFinish('re-check', 'carried.json is missing or belongs to another scan, so the earlier review cannot be carried: scan again'));
   else if (carried.notCarried > 0) gaps.push(didNotFinish('re-check', `${carried.notCarried} earlier finding${plural(carried.notCarried)} sit in files that were not planned, so they could not be carried`));
-  const now = hashFiles(dir, Object.keys(plan.carriedFiles));
-  const moved = Object.entries(plan.carriedFiles).filter(([file, hash]) => now[file] !== hash).map(([file]) => file);
+  const now = hashFiles(dir, plan.carriedFiles.map((c) => c.path));
+  const moved = plan.carriedFiles.filter((c) => now[c.path] !== c.hash).map((c) => c.path);
   if (moved.length > 0) gaps.push({ unfinished: ['carried files'], notRun: moved.slice(0, MAX_SHOWN_PROBLEMS * 4).map((file) => `carried file ${file} no longer matches the hash it had at the full check, so its earlier review does not count`) });
   const listRead = readMaskedValue(path.join(stanchDir, FILES.checklist));
   const checklist = isChecklistFile(listRead.data) && listRead.data.fingerprint === currentFingerprint ? listRead.data : null;
@@ -490,7 +490,7 @@ function recheckView(map: MapInfo, carried: Carried | null, gone: readonly strin
   if (rc?.state !== 'active') return undefined;
   const why = (file: string): RecheckView['reviewed'][number]['why'] => (rc.added.includes(file) ? 'new' : rc.changed.includes(file) ? 'changed' : rc.findingFiles.includes(file) ? 'named by an earlier finding' : 'imports a changed file, a heuristic');
   return {
-    date: rc.baselineDate, changedCount: rc.changed.length, deletedCount: rc.deleted.length, unchangedCount: Object.keys(rc.carriedFiles).length,
+    date: rc.baselineDate, changedCount: rc.changed.length, deletedCount: rc.deleted.length, unchangedCount: rc.carriedFiles.length,
     reviewed: rc.reviewed.map((file) => ({ file, why: why(file) })), fixed: [...gone], carriedFindings: carried?.findings.length ?? 0,
   };
 }

@@ -60,10 +60,10 @@ test('recheck: a full run stores a hash for every planned file', () => {
   const dir = repo(app(), { git: true });
   edit(dir, 'lib/m03.ts', (t) => t + '// uncommitted edit\n'); // hashes are of bytes, not git
   const { res, r } = fullRun(dir);
-  const hashes = res.map.scopePlan.fileHashes ?? {};
-  assert.deepEqual(Object.keys(hashes).sort(), union(res));
+  const hashes = res.map.scopePlan.fileHashes ?? [];
+  assert.deepEqual(hashes.map((h) => h.path).sort(), union(res));
   assert.ok(union(res).length >= 13);
-  for (const [file, h] of Object.entries(hashes)) assert.equal(h, sha(fs.readFileSync(path.join(dir, file))), file);
+  for (const { path: file, hash: h } of hashes) assert.equal(h, sha(fs.readFileSync(path.join(dir, file))), file);
   assert.equal(r.verdict, 'go');
   const base = JSON.parse(fs.readFileSync(path.join(dir, '.stanch/baseline.json'), 'utf8'));
   assert.deepEqual(base.fileHashes, hashes);
@@ -166,7 +166,7 @@ test('recheck: a carried file whose hash no longer matches blocks a go', () => {
   assert.equal(buildReport(dir).verdict, 'go');
   const mp = path.join(dir, '.stanch/map.json');
   const m = JSON.parse(fs.readFileSync(mp, 'utf8'));
-  m.scopePlan.recheck.carriedFiles['lib/m09.ts'] = '0'.repeat(64);
+  m.scopePlan.recheck.carriedFiles.find((c: Raw) => c.path === 'lib/m09.ts').hash = '0'.repeat(64);
   fs.writeFileSync(mp, JSON.stringify(m));
   const r = buildReport(dir);
   assert.equal(r.verdict, 'inconclusive');

@@ -157,6 +157,12 @@ export interface CheckModule { id: string; run(ctx: Ctx): Finding[] }
 
 export interface ShardPlan { n: number; files: string[]; claims?: string[] }
 export interface PassPlan { files: string[]; shards: ShardPlan[]; skipped?: boolean }
+/**
+ * A file's hash as a record. Path-keyed data is stored as a list of these, never as an object keyed by path:
+ * the secret masker reads a key such as "lib/auth/jwt.ts" as a credential name and would mask its value.
+ */
+export interface PathHash { path: string; hash: string }
+
 /** What a re-check decided at scan time, kept in the scope plan so the report can state it. */
 export type RecheckPlan =
   | { state: 'fallback'; reason: string }
@@ -169,7 +175,7 @@ export type RecheckPlan =
       importers: string[];
       reviewed: string[];
       /** Every planned file that keeps the full run's review, with the hash it had then. */
-      carriedFiles: Record<string, string>;
+      carriedFiles: PathHash[];
     };
 
 /** The measured-run estimate of one run, stored in map.json so the report can show it beside what the run used. */
@@ -192,7 +198,7 @@ export interface FullRunBaseline {
   commit: string | null;
   fingerprint: string;
   planSignature: string;
-  fileHashes: Record<string, string>;
+  fileHashes: PathHash[];
   claims: { claim_id: string; file: string; text: string }[];
   findings: Finding[];
   judged: Carried['judged'];
@@ -203,7 +209,7 @@ export interface FullRunBaseline {
 export interface ScopePlan {
   mode: 'full' | 'light' | 'recheck';
   /** sha256 of the bytes of every planned file (full and re-check plans). */
-  fileHashes?: Record<string, string>;
+  fileHashes?: PathHash[];
   /** Hash of what defines the plan (passes and entry points); a re-check compares it with the full run's. */
   planSignature?: string;
   recheck?: RecheckPlan;
