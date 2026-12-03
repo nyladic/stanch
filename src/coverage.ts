@@ -3,6 +3,7 @@ import type { Ctx, CoverageRow } from './types.js';
 import { LANGUAGES, DEPENDENCY_LANGUAGES, languageOf } from './langs.js';
 import { frameworksFor } from './entrypoints.js';
 import { collectMobile } from './checks/mobile.js';
+import { isMarkupPage } from './plan.js';
 
 const ADVISORY_CHECK = 'config.dependency_advisory';
 const REASON_MAX = 140;
@@ -27,7 +28,7 @@ function dependencyStatus(ctx: Ctx, rel: string): string {
  * AI-reviewed (any file of a reviewable language), and deep (a framework whose route rules matched here).
  * `deepRules` lists the frameworks Stanch has rules for, so a missing match is visible and no coverage is implied.
  */
-export function buildCoverage(ctx: Ctx): { languages: CoverageRow[] } {
+export function buildCoverage(ctx: Ctx, light = false): { languages: CoverageRow[] } {
   const counts = new Map<string, number>();
   for (const file of ctx.files) {
     const language = languageOf(file.rel);
@@ -35,6 +36,8 @@ export function buildCoverage(ctx: Ctx): { languages: CoverageRow[] } {
   }
   const mobileLanguages = new Set(collectMobile(ctx).platforms.flatMap((platform) => MOBILE_LANGUAGES[platform] ?? []));
   const dependencyFiles = ctx.allPaths.filter((rel) => Object.hasOwn(DEPENDENCY_LANGUAGES, path.posix.basename(rel)));
+  // Markup pages are read by the flows pass only, which a light check skips; with no page holding a link or text, none is read.
+  const markupReview: CoverageRow['aiReviewed'] = light ? 'no' : ctx.files.some(isMarkupPage) ? 'flows only' : 'none qualified';
   const languages = LANGUAGES.filter((language) => counts.has(language.name)).map((language): CoverageRow => {
     const rules = [
       'secrets',
@@ -49,7 +52,7 @@ export function buildCoverage(ctx: Ctx): { languages: CoverageRow[] } {
       language: language.name,
       files: counts.get(language.name) ?? 0,
       ruleChecked: rules,
-      aiReviewed: language.reviewable ? 'yes' : language.exts.includes('html') ? 'flows only' : 'no',
+      aiReviewed: language.reviewable ? 'yes' : language.exts.includes('html') ? markupReview : 'no',
       deep: isJs ? [...stack, ...matched] : matched,
       deepRules: isJs ? ['Next.js + Supabase', 'Vite + Supabase', ...known] : known,
     };

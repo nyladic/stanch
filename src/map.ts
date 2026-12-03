@@ -91,7 +91,7 @@ export function buildMap(ctx: Ctx, { light = false, findings = [], fingerprint =
     clientFiles: [...ctx.browser].sort(),
     entryPoints: ctx.entries.slice(0, MAP_ENTRY_CAP),
     mobile: collectMobile(ctx),
-    coverage: buildCoverage(ctx),
+    coverage: buildCoverage(ctx, light),
     fingerprint,
     scopePlan: { ...planFor(ctx, claims, { light, findings, recheck }, out), fingerprint },
   };

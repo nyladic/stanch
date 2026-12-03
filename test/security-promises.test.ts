@@ -52,3 +52,12 @@ test('security promises: a promise next to a lookalike is still a promise, and a
   assert.equal(claimCategory('password '.repeat(20000)), 'other');
   assert.ok(Date.now() - started < 500, 'linear on a long line');
 });
+
+test('security promises: an install command beside a promise leaves the promise, and a promise past 400 characters is found', () => {
+  assert.equal(claimCategory('Run npm install bcrypt and passwords are hashed with bcrypt'), 'security');
+  assert.equal(claimsOf(['Run npm install bcrypt and passwords are hashed with bcrypt.']).length, 1);
+  assert.equal(claimCategory('Run npm install bcrypt to add the package'), 'other');
+  const later = `${'Many words here keep the first sentence long, '.repeat(12)}so passwords are hashed with argon2.`;
+  assert.ok(later.length > 400);
+  assert.equal(claimsOf([later]).length, 1);
+});

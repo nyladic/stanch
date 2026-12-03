@@ -114,7 +114,7 @@ export interface ScanOptions { audit?: boolean; history?: boolean; light?: boole
 export interface EntryPoint { file: string; line: number; framework: string; language: string; route: string; guard: 'seen' | 'none-seen' }
 
 /** One row of the coverage table: what was read in a language, at three levels. */
-export interface CoverageRow { language: string; files: number; ruleChecked: string[]; aiReviewed: 'yes' | 'no' | 'flows only'; deep: string[]; deepRules: string[] }
+export interface CoverageRow { language: string; files: number; ruleChecked: string[]; aiReviewed: 'yes' | 'no' | 'flows only' | 'none qualified'; deep: string[]; deepRules: string[] }
 
 /** What was read, by language, and the source files no AI pass read (with the reason). Read from map.json. */
 export interface Coverage { languages: CoverageRow[]; notRead: { file: string; why: string }[] }

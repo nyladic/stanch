@@ -50,7 +50,7 @@ function readCoverage(value, notRead) {
         return undefined;
     const languages = rows.map(fieldsOf).filter((row) => isText(row['language'])).map((row) => ({
         language: asText(row['language']), files: typeof row['files'] === 'number' ? row['files'] : 0, ruleChecked: textList(row['ruleChecked']),
-        aiReviewed: row['aiReviewed'] === 'yes' ? 'yes' : row['aiReviewed'] === 'flows only' ? 'flows only' : 'no', deep: textList(row['deep']), deepRules: textList(row['deepRules']),
+        aiReviewed: row['aiReviewed'] === 'yes' ? 'yes' : row['aiReviewed'] === 'flows only' ? 'flows only' : row['aiReviewed'] === 'none qualified' ? 'none qualified' : 'no', deep: textList(row['deep']), deepRules: textList(row['deepRules']),
     }));
     const skipped = (Array.isArray(notRead) ? notRead : []).map(fieldsOf).filter((entry) => isText(entry['file'])).map((entry) => ({ file: asText(entry['file']), why: asText(entry['why']) }));
     return { languages, notRead: skipped };

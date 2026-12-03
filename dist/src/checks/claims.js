@@ -12,15 +12,25 @@ const ALGORITHMS = /^(?:bcrypt|argon2\w*|scrypt|pbkdf2)$/;
 const HASH_WORDS = /^(?:hash\w*|salted|salt|salts|bcrypt|argon2\w*|scrypt|pbkdf2)$/;
 const HASH_NOT_AFTER = new Set(['commit', 'git', 'file', 'files', 'content', 'url', 'to', 'location', 'window']);
 const HASH_NOT_BEFORE = /^(?:router|routing|map|maps|table|tables|tags?|set|sets|files?|strings?|values?|function|functions)$/;
-const INSTALL_LINE = /\b(?:npm|yarn|pnpm|pip|gem|cargo|go) (?:install|add|get)\b/i;
+/** An install command up to the word that ends it (and, then, but, a comma or the sentence end). The promise beside it stays. */
+const INSTALL_COMMAND = /\b(?:npm|yarn|pnpm|pip|gem|cargo|go)\s+(?:install|add|get)\b[^,;]*?(?=\s(?:and|then|but)\s|[,;]|$)/gi;
 const PROMISE_WINDOW = 8;
 function isHashPromise(sentence) {
-    if (INSTALL_LINE.test(sentence.slice(0, 400)))
-        return false;
-    const words = sentence.slice(0, 400).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const words = sentence.replace(INSTALL_COMMAND, ' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     const places = (test) => words.flatMap((w, i) => (test(w, i) ? [i] : []));
     const hash = places((w, i) => HASH_WORDS.test(w) && !(w.startsWith('hash') && (HASH_NOT_AFTER.has(words[i - 1] ?? '') || HASH_NOT_BEFORE.test(words[i + 1] ?? ''))));
-    const near = (a, b) => a.some((i) => b.some((j) => i !== j && Math.abs(i - j) <= PROMISE_WINDOW));
+    // Both lists are in ascending order, so one pass finds a pair within the window.
+    const near = (a, b) => {
+        let k = 0;
+        for (const i of a) {
+            while (k < b.length && (b[k] ?? 0) < i - PROMISE_WINDOW)
+                k++;
+            for (let m = k; m < b.length && (b[m] ?? 0) <= i + PROMISE_WINDOW; m++)
+                if (b[m] !== i)
+                    return true;
+        }
+        return false;
+    };
     const secrets = places((w) => PASSWORD_WORDS.has(w));
     return near(secrets, hash) || near(places((w) => ALGORITHMS.test(w)), hash);
 }

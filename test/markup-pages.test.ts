@@ -65,3 +65,13 @@ test('markup pages: a text-only svelte page and the coverage row say flows only'
   const row = (res.map.coverage as Raw).languages.find((l: Raw) => l.language === 'HTML, Vue and Svelte');
   assert.equal(row.aiReviewed, 'flows only');
 });
+
+test('markup pages: the coverage row says no in a light check, none qualified with no page, flows only with a page', () => {
+  const row = (res: { map: { coverage: Raw } }) => res.map.coverage.languages.find((l: Raw) => l.language === 'HTML, Vue and Svelte')?.aiReviewed;
+  assert.equal(row(scan(repo(files()), { audit: false, history: false, light: true })), 'no');
+  assert.equal(row(scan(repo(files()), { audit: false, history: false })), 'flows only');
+  const bare = files();
+  delete bare['src/main/resources/static/index.html'];
+  delete bare['web/Pricing.vue'];
+  assert.equal(row(scan(repo(bare), { audit: false, history: false })), 'none qualified');
+});
