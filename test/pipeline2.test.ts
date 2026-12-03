@@ -257,6 +257,25 @@ test('a claims copy without claim_id never lends identity; one with claim_id len
     assert.deepEqual([withId.id, withId.file, withId.anchor, withId.class, withId.title], ['CL-1', 'README.md', 'claim-anchor', 'claims', 'Lead']);
   }
 });
+test('the anchor is the identity member\'s own evidence: a lower finding\'s evidence never sets the lead\'s anchor, in both orders', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql' };
+  const lead = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 10, severity: 'critical', title: 'Lead', evidence: 'z lead evidence' });
+  const low = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 11, severity: 'low', title: 'Low', evidence: 'a other evidence' });
+  for (const order of [[lead, low], [low, lead]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.title, e.anchor], ['Lead', 'z lead evidence']);
+  }
+});
+test('the lead is chosen the same way in every input order, also between equal members', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql', severity: 'high' as const };
+  const p = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 10, title: 'Aaaa bbbb', evidence: 'ev p' });
+  const q = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 12, title: 'Cccc dddd', evidence: 'ev q' });
+  const s1 = f({ id: 'S-1', check: 'ai.x.a', resource: 'one', sources: ['scan:x.y'], class: 'database', file: 'm.sql', line: 11, severity: 'low', title: 'Scan one', evidence: 'ev s1' });
+  const s2 = f({ id: 'S-2', check: 'ai.x.a', resource: 'one', sources: ['scan:x.y'], class: 'database', file: 'm.sql', line: 13, severity: 'low', title: 'Scan two', evidence: 'ev s2' });
+  const out = (list: Raw[]) => { const e = mergeFindings(list.map((x) => ({ ...x })))[0]!; return [e.id, e.title, e.anchor, e.line]; };
+  assert.deepEqual(out([p, q]), out([q, p]));
+  assert.deepEqual(out([s1, s2, p]), out([p, s2, s1]));
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };

@@ -117,13 +117,17 @@ function absorb(into: Kept, duplicate: Finding): void {
 }
 
 /** The copy that shares the most significant words with the others (the common phrasing), then the shorter title. */
+/** A total order on copies that never looks at the order they arrived in: evidence, then file, line and id. */
+const stableOrder = (x: Finding, y: Finding): number =>
+  trimEvidence(x.evidence).localeCompare(trimEvidence(y.evidence)) || x.file.localeCompare(y.file) || x.line - y.line || x.id.localeCompare(y.id);
+
 function clearestPhrasing(copies: Finding[]): Finding | undefined {
   const wordSets = copies.map(significantWords);
   const scored = copies.map((copy, index) => {
     const own = significantWords(copy);
     return { copy, score: wordSets.reduce((total, other, otherIndex) => total + (index === otherIndex ? 0 : sharedCount(own, other)), 0) };
   });
-  return scored.sort((x, y) => y.score - x.score || x.copy.title.length - y.copy.title.length).at(0)?.copy;
+  return scored.sort((x, y) => y.score - x.score || x.copy.title.length - y.copy.title.length || stableOrder(x.copy, y.copy)).at(0)?.copy;
 }
 
 /** Evidence without lines that another line already contains, at most three, in sorted order. */
@@ -150,7 +154,7 @@ function settle(merged: Kept): void {
   if (copies.length > 1) {
     const top = Math.max(...copies.map((copy) => SEV[copy.severity]));
     const leaders = copies.filter((copy) => SEV[copy.severity] === top);
-    lead = copies.find(isScan) ?? clearestPhrasing(leaders); // a scan finding's own text stays (existing rule), whatever its severity
+    lead = copies.filter(isScan).sort(stableOrder).at(0) ?? clearestPhrasing(leaders); // a scan finding's own text stays (existing rule), whatever its severity
     if (lead) {
       merged.title = lead.title;
       if (lead.why) merged.why = lead.why; else delete merged.why;
@@ -181,14 +185,17 @@ function settle(merged: Kept): void {
     merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])].filter((g) => !seen.has(place(g)) && !!seen.add(place(g)));
   }
   merged.evidences = distinctEvidence(merged.evidences);
-  // Identity anchor (spec 0.2 R1.3): the scan finding's own matched text when a scan source exists, else the
-  // smallest evidence line in sorted order. Never the order the passes happened to arrive in.
+  // Identity anchor (spec 0.2 R1.3, revised): a fallback for a lone copy, the scan finding's own matched text, else the smallest
+  // evidence line in sorted order. With a lead the anchor is the lead's own (set below), so identity never mixes members.
   const scanEvidence = copies.filter(isScan).map((copy) => copy.evidence).filter(Boolean).map(trimEvidence).sort();
   merged.evidences = [...merged.evidences].sort();
   merged.anchor = scanEvidence[0] ?? merged.evidences[0] ?? '';
   // An identity an earlier run already gave (a finding carried from it, which has an id) is kept, so merging again never moves it.
+  // The anchor is the identity member's own: the earlier stored or claim copy's, else the lead's own anchor or its own evidence
+  // (a scan lead's matched text). A lower finding's evidence never sets it. With no lead (one copy) the rule above stands.
+  const own = lead ? (lead.anchor ?? '') || trimEvidence(lead.evidence) : '';
   if (earlier?.anchor) merged.anchor = earlier.anchor;
-  else if (lead?.anchor) merged.anchor = lead.anchor;
+  else if (own) merged.anchor = own;
   delete merged.merged;
 }
 
