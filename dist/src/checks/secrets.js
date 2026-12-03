@@ -120,13 +120,13 @@ export function isPublicFirebaseKey(file, text, at) {
     return name !== undefined && FIREBASE_KEY_FIELD.test(name);
 }
 const PLIST_PAIR = /<key>\s*([^<]*?)\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/g;
-/** The texts to scan: every line, except that a plist `<key>NAME</key><string>VALUE</string>` pair is read as the assignment NAME = "VALUE", so every secret rule sees it and no other value of its line is copied into evidence. */
-function siteLines(file) {
-    if (!file.text.includes('<key>') || !file.text.includes('<string>'))
-        return file.lines.map((text, index) => ({ text, index }));
-    const lineOf = (offset) => file.text.slice(0, offset).split('\n').length - 1;
+/** The plist `<key>NAME</key><string>VALUE</string>` pairs of a file as the assignments NAME = "VALUE", each at the line its value ends on, with every line the pair touched. */
+function plistPairs(file) {
     const pairs = [];
     const touched = new Set();
+    if (!file.text.includes('<key>') || !file.text.includes('<string>'))
+        return { pairs, touched };
+    const lineOf = (offset) => file.text.slice(0, offset).split('\n').length - 1;
     for (const match of file.text.matchAll(PLIST_PAIR)) {
         const first = lineOf(match.index);
         const last = lineOf(match.index + match[0].length - 1);
@@ -134,6 +134,11 @@ function siteLines(file) {
             touched.add(n);
         pairs.push({ text: `${match[1] ?? ''} = "${match[2] ?? ''}"`, index: last });
     }
+    return { pairs, touched };
+}
+/** The texts the Firebase note reads: every line, except that a line a plist pair touched is read as its pairs, so no other value of that line is copied into the note's evidence. */
+function siteLines(file) {
+    const { pairs, touched } = plistPairs(file);
     return [...file.lines.flatMap((text, index) => (touched.has(index) ? [] : [{ text, index }])), ...pairs].sort((x, y) => x.index - y.index);
 }
 export const isGoogleApiKey = (value) => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
@@ -222,11 +227,11 @@ function scanFile(state, file) {
     const isDocFile = DOC_FILE.test(file.rel);
     registerPrivateKeys(state.ctx, file);
     const out = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
-    siteLines(file).forEach(({ text: line, index: i }) => {
-        if (line.length > MAX_SCANNED_LINE_LENGTH)
-            return;
-        out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile));
-    });
+    // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
+    const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));
+    const found = new Set(raw.map((g) => `${g.check}|${g.resource}|${g.line}`));
+    const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));
+    out.push(...raw, ...viaPairs.filter((g) => !found.has(`${g.check}|${g.resource}|${g.line}`)));
     if (!isTestFile && !isDocFile)
         out.push(...namedWebhookFindings(state.ctx, file));
     return out;

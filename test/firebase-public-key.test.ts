@@ -126,3 +126,23 @@ test('round 7: plist key and string pairs are read as assignments, on one line o
   const other = run(`<plist><dict><key>CLIENT_SECRET</key><string>Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5</string></dict></plist>\n`);
   assert.ok(other.some((x: Raw) => x.resource === 'CLIENT_SECRET' && x.severity === 'high'), JSON.stringify(other));
 });
+
+test('round 8: plist parsing is additive, a pair on a line never hides another value of that line', () => {
+  const live = STRIPE_LIVE_SECRET;
+  const scanText = (text: string): Raw[] => (scan(repo({ 'package.json': PKG, 'ios/Runner/GoogleService-Info.plist': text }), { audit: false, history: false }) as Raw).scan.findings.filter((x: Raw) => !x.check.startsWith('deps.'));
+  const idOf = (x: Raw): string => `${x.check}|${x.resource}|${x.line}`;
+  const compact = `<plist><dict><key>NAME</key><string>value</string><key>KEYS</key><array><string>${live}</string></array></dict></plist>\n`;
+  assert.ok(scanText(compact).some((x: Raw) => x.check === 'secrets.key_pattern'), 'the live key beside a pair is still found');
+  assert.ok(!JSON.stringify(scanText(compact)).includes(live.slice(8)), 'and masked');
+  const texts = [
+    compact,
+    `<plist><dict><key>API_KEY</key><string>${GKEY}</string><key>SERVER_API_KEY</key><string>${GKEY.replace('SyD3', 'SyD4')}</string></dict></plist>\n`,
+    `<dict>\n<key>CLIENT_SECRET</key>\n<string>Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5</string>\n<key>x</key><string>${live}</string>\n</dict>\n`,
+    `<key>a</key><string>b</string> token = "Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5" <key>c</key><string>${live}</string>\n`,
+  ];
+  for (const text of texts) {
+    const without = new Set(scanText(text.replaceAll('<key>', '<kex>').replaceAll('</key>', '</kex>')).map(idOf)); // no pair is recognised
+    const withParsing = new Set(scanText(text).map(idOf));
+    for (const id of without) assert.ok(withParsing.has(id), `${id} lost by plist parsing in ${text}`);
+  }
+});
