@@ -71,3 +71,31 @@ test('cors: a file the older rule reports is not reported twice', () => {
   assert.equal(found.length, 1);
   assert.equal(found[0]!.check, 'config.cors_credentials', 'the existing rule keeps its case');
 });
+
+// A reflected origin held in a variable first: the most common Go form (found on a real run, which the one-line corpus case missed).
+const REFLECTED: Record<string, Record<string, string>> = {
+  'Go net/http variable': { 'internal/middleware/cors.go': 'package middleware\n\nimport "net/http"\n\nfunc CORS(next http.Handler) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tif origin := r.Header.Get("Origin"); origin != "" {\n\t\t\tw.Header().Set("Access-Control-Allow-Origin", origin)\n\t\t\tw.Header().Set("Access-Control-Allow-Credentials", "true")\n\t\t}\n\t\tnext.ServeHTTP(w, r)\n\t})\n}\n' },
+  'gin variable': { 'mw/cors.go': 'package mw\n\nimport "github.com/gin-gonic/gin"\n\nfunc CORS() gin.HandlerFunc {\n\treturn func(c *gin.Context) {\n\t\torigin := c.GetHeader("Origin")\n\t\tc.Header("Access-Control-Allow-Origin", origin)\n\t\tc.Header("Access-Control-Allow-Credentials", "true")\n\t\tc.Next()\n\t}\n}\n' },
+  'echo variable': { 'mw/cors.go': 'package mw\n\nimport "github.com/labstack/echo/v4"\n\nfunc CORS(next echo.HandlerFunc) echo.HandlerFunc {\n\treturn func(c echo.Context) error {\n\t\torigin := c.Request().Header.Get("Origin")\n\t\tc.Response().Header().Set("Access-Control-Allow-Origin", origin)\n\t\tc.Response().Header().Set("Access-Control-Allow-Credentials", "true")\n\t\treturn next(c)\n\t}\n}\n' },
+  'chi variable': { 'mw/cors.go': 'package mw\n\nimport ("net/http"; "github.com/go-chi/chi/v5")\n\nvar _ = chi.NewRouter\n\nfunc CORS(next http.Handler) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\torigin := r.Header.Get("Origin")\n\t\tw.Header().Set("Access-Control-Allow-Origin", origin)\n\t\tw.Header().Set("Access-Control-Allow-Credentials", "true")\n\t\tnext.ServeHTTP(w, r)\n\t})\n}\n' },
+  'Flask variable': { 'app.py': 'from flask import Flask, request\napp = Flask(__name__)\n\n@app.after_request\ndef cors(resp):\n    origin = request.headers.get("Origin")\n    resp.headers["Access-Control-Allow-Origin"] = origin\n    resp.headers["Access-Control-Allow-Credentials"] = "true"\n    return resp\n' },
+};
+for (const [name, files] of Object.entries(REFLECTED)) {
+  test(`cors: a reflected request origin held in a variable, ${name}, with credentials is high and certain`, () => {
+    const g = run(files);
+    assert.equal(g.length, 1, `${name} is reported once`);
+    assert.equal(g[0]!.check, 'config.cors_any_origin');
+    assert.equal(g[0]!.severity, 'high');
+    assert.equal(g[0]!.confidence, 'certain');
+  });
+}
+
+test('cors: a request origin checked against an allow list before it is set is not flagged', () => {
+  const lookalikes: Record<string, Record<string, string>> = {
+    'Go map allow list': { 'cors.go': 'package mw\n\nimport "net/http"\n\nvar allowed = map[string]bool{"https://app.example.com": true}\n\nfunc CORS(w http.ResponseWriter, r *http.Request) {\n\torigin := r.Header.Get("Origin")\n\tif allowed[origin] {\n\t\tw.Header().Set("Access-Control-Allow-Origin", origin)\n\t\tw.Header().Set("Access-Control-Allow-Credentials", "true")\n\t}\n}\n' },
+    'Go slices.Contains': { 'cors.go': 'package mw\n\nimport ("net/http"; "slices")\n\nfunc CORS(w http.ResponseWriter, r *http.Request, trusted []string) {\n\tif origin := r.Header.Get("Origin"); slices.Contains(trusted, origin) {\n\t\tw.Header().Set("Access-Control-Allow-Origin", origin)\n\t\tw.Header().Set("Access-Control-Allow-Credentials", "true")\n\t}\n}\n' },
+    'gin allow list': { 'cors.go': 'package mw\n\nimport "github.com/gin-gonic/gin"\n\nfunc CORS(c *gin.Context, allowedOrigins map[string]bool) {\n\torigin := c.GetHeader("Origin")\n\tif !allowedOrigins[origin] {\n\t\treturn\n\t}\n\tc.Header("Access-Control-Allow-Origin", origin)\n\tc.Header("Access-Control-Allow-Credentials", "true")\n}\n' },
+    'a fixed value': { 'cors.go': 'package mw\n\nimport "net/http"\n\nfunc CORS(w http.ResponseWriter, r *http.Request) {\n\torigin := "https://app.example.com"\n\tw.Header().Set("Access-Control-Allow-Origin", origin)\n\tw.Header().Set("Access-Control-Allow-Credentials", "true")\n}\n' },
+  };
+  for (const [name, files] of Object.entries(lookalikes)) assert.deepEqual(run(files), [], name);
+});

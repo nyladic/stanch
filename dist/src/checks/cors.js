@@ -2,7 +2,7 @@ import { mk, isTestPath, isExampleFile } from '../finding.js';
 import { isCode } from '../context.js';
 import { languageOf } from '../langs.js';
 const HEADER_ANY = /Access-Control-Allow-Origin['"]?\s*[,:=\])]\s*[^\n]*?(?:['"]\*['"]|[Hh]eaders?(?:\.get|\.Get)?\(?\[?\s*['"][Oo]rigin['"])/;
-const HEADER_CREDENTIALS = /Access-Control-Allow-Credentials['"]?\s*[,:=\])]\s*['"]?true/i;
+const HEADER_CREDENTIALS = /Access-Control-Allow-Credentials['"]?\s*[,:=\])]\s*=?\s*['"]?true/i;
 const MATCH_ALL = String.raw `['"](?:\.\*|\^\.\*\$?|\.\+|\^\.\+\$?)['"]`;
 const ROWS = [
     { framework: 'any language, response header', exts: [], any: [HEADER_ANY], credentials: [HEADER_CREDENTIALS] },
@@ -20,6 +20,23 @@ const ROWS = [
     { framework: 'Vapor', exts: ['swift'], marker: /CORSMiddleware/, any: [/allowedOrigin:\s*\.all/], credentials: [/allowCredentials:\s*true/] },
     { framework: 'Express', exts: ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs'], marker: /\bcors\b/, any: [/\borigin\s*:\s*(?:['"]\*['"]|true\b)/, /allowedOrigins\s*:\s*\[\s*['"]\*['"]/, /\borigin\s*:\s*\([^)]*\)\s*=>\s*[^;\n]*\bcb\(\s*null\s*,\s*true\s*\)/], credentials: [/\bcredentials\s*:\s*true\b/] },
 ];
+const ORIGIN_READ = /\b(\w+)\s*(?::=|=)\s*[^\n]*?(?:[Hh]eaders?(?:\.[Gg]et)?\(\s*|\.GetHeader\(\s*|headers?\[\s*)['"][Oo]rigin['"]|\b(\w+)\s*(?::=|=)\s*[^\n]*\.headers\.origin\b/;
+const ALLOW_ORIGIN_SET = /Access-Control-Allow-Origin['"]?\s*(?:[,:=\])]|\]\s*=)\s*(.*)$/;
+// A line that tests the request origin against a list before it is trusted.
+const ORIGIN_CHECK = /allow|white|trust|permit|known|valid|contains|includes|\.has\(|\bin\s|\[\s*\w*origin\s*\]|match/i;
+/** A request Origin read into a variable, which is then set as Allow-Origin with no allow-list test near it. */
+function reflectedOrigin(lines) {
+    const vars = new Set(lines.flatMap((l) => { const m = ORIGIN_READ.exec(l.text); const v = m?.[1] ?? m?.[2]; return v ? [v] : []; }));
+    if (vars.size === 0)
+        return undefined;
+    return lines.find((l, i) => {
+        const value = ALLOW_ORIGIN_SET.exec(l.text)?.[1];
+        if (value === undefined)
+            return false;
+        const used = [...vars].filter((v) => new RegExp(`\\b${v}\\b`).test(value));
+        return used.length > 0 && !lines.slice(Math.max(0, i - 8), i).some((near) => used.some((v) => new RegExp(`\\b${v}\\b`).test(near.text)) && ORIGIN_CHECK.test(near.text.replace(ORIGIN_READ, '')));
+    });
+}
 const COMMENT_LINE = /^\s*(?:\/\/|#|\*|\/\*|--|%|;)/;
 // A development settings file may allow everything on a developer's own machine.
 const DEV_CONFIG = /(?:^|\/)(?:dev|local|development)(?:\.[a-z]+)?$|(?:^|\/)(?:dev|local|development)[_-]?settings|settings[_.-](?:dev|local|development)/i;
@@ -40,7 +57,7 @@ export function corsAnyOrigin(ctx, already) {
             continue;
         const rows = ROWS.filter((row) => (row.exts.length === 0 || row.exts.includes(ext(file.rel))) && (!row.marker || row.marker.test(file.text)));
         const lines = codeLines(file);
-        const hit = lines.find((l) => rows.some((row) => row.any.some((re) => re.test(l.text))));
+        const hit = lines.find((l) => rows.some((row) => row.any.some((re) => re.test(l.text)))) ?? reflectedOrigin(lines);
         if (!hit)
             continue;
         const withCredentials = lines.some((l) => rows.some((row) => row.credentials.some((re) => re.test(l.text))));
