@@ -12,6 +12,8 @@
 8. `stanch scan` prints one `estimate:` line before the AI passes of a full check or a re-check: files, subagents, minutes and a cost range at API list prices, from 26 measured runs of 1 and 3 December 2026 (`--model=` prices Sonnet and Haiku). The report's About section shows it beside what the run used. Why: users should know what a run costs before it starts. It is always a range and never a percentage of a plan, because plan limits are not published.
 9. `stanch progress` prints one line per review batch, such as "Review batch 2 of 3 done, 14 findings so far.", counted from the shard files already written, and the check skill prints it between batches. Why: a full run takes minutes in silence, and a count of files on disk is a fact where a model's own message is not.
 10. A full check now runs the scan first and gives the estimate and the plan warning after it. Why: the estimate needs the plan.
+11. Fix: file hashes are stored as a list of `{path, hash}` records (`scopePlan.fileHashes`, `baseline.json`, `scopePlan.recheck.carriedFiles`), not as an object keyed by path. Why: the secret masker reads a key such as `internal/auth/jwt.go` as a credential name and masked its hash, so a re-check counted unchanged auth and token files as changed (found on a Go app). Records keep the masker exactly as strong, since no rule had to be loosened, and a test now fails if any JSON Stanch writes has an object key containing a slash.
+12. A re-check asks with its own sentence: "A re-check will review N files and is much cheaper than a full run." `/stanch:check recheck yes` skips the question. Why: it showed the full run's sentence about using much more of your plan, which is the opposite of true for a re-check.
 
 ## [Unreleased]
 

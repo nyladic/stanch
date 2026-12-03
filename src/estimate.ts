@@ -72,8 +72,12 @@ const fileCount = (n: number): string => `${n} file${n === 1 ? '' : 's'}`;
 export const estimateSummary = (e: EstimateRecord): string => `${fileCount(e.files)}, ${e.subagents} AI subagents, about ${e.minutes[0]} to ${e.minutes[1]} minutes, ${money(e.costUsd[0])} to ${money(e.costUsd[1])}`;
 
 /** The lines printed before the AI passes. Plan users get the plan wording; no plan percentage is ever given. */
-export function estimateLines(e: EstimateRecord): string[] {
+export function estimateLines(e: EstimateRecord, mode: 'full' | 'recheck' = 'full'): string[] {
   const lines = [`estimate: ${fileCount(e.files)} to review, ${e.subagents} AI subagents, about ${e.minutes[0]} to ${e.minutes[1]} minutes, ${money(e.costUsd[0])} to ${money(e.costUsd[1])} at ${e.model} API list prices (${e.basis})`];
+  if (mode === 'recheck') {
+    lines.push(`plan: a re-check will review ${fileCount(e.files)} and is much cheaper than a full run.`);
+    return lines;
+  }
   lines.push('plan: a full run uses much more of your plan than the light check.' + (e.files >= BIG_APP_FILES ? " A large app can take a big share of a Pro plan's limit." : ''));
   return lines;
 }
