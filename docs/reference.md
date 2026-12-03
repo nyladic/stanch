@@ -10,6 +10,7 @@ Four commands run inside Claude Code. The rest are terminal commands that those 
 | --- | --- |
 | `/stanch:check` | Runs a light check by default. It tells you what leaves your computer, runs the full free scan, launches at most 3 AI subagents as foreground subagents, checks that every shard finished, writes the report and shows the verdict. See [Light and full modes](#light-and-full-modes). |
 | `/stanch:check full` | Runs the whole audit, every AI pass over every planned file. It warns you first that it uses much more of your plan. |
+| `/stanch:check full yes` | The same full audit, started at once. The word `yes` says you already agree to the plan use, so it does not wait for an answer. Use it in `claude -p`, scripts and CI, where nobody is there to answer the warning. |
 | `/stanch:status` | Runs `node dist/bin/stanch.js status .` and shows the counts and the next open problem. |
 | `/stanch:report` | Rebuilds the report from the stored state and shows the verdict and the report path. |
 | `/stanch:fix S-001` | Fixes one finding on its own branch in a separate worktree, re-checks it, and tells you how to review and merge it. Only you can run it, Claude never starts it alone. |

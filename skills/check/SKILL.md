@@ -14,7 +14,7 @@ Then, before any other tool call, tell the user exactly this, then continue:
 Then pick the mode from the argument the user typed, which is `$ARGUMENTS`. Without the word `full` the run is a light check. With the word `full` the run is a full audit.
 
 - Light check (the default). It runs the whole free scan plus at most 3 AI subagents, one for access, one for money and data and one general, each over at most 25 of the riskiest files. It skips the flows, claims and logic passes and the files below the cut. It uses a small part of a Pro plan and takes a few minutes. Its verdict can be not yet or inconclusive and is never a go.
-- Full audit (`/stanch:check full`). It runs every pass over every planned file. BEFORE you start a full run, tell the user exactly this, then wait: "A full run uses much more of your plan than the light check. Large apps can take a big share of a Pro plan's limit. Say stop now if you would rather run the light check." Continue only if the user does not object.
+- Full audit (`/stanch:check full`). It runs every pass over every planned file. BEFORE you start a full run, tell the user exactly this, then wait: "A full run uses much more of your plan than the light check. Large apps can take a big share of a Pro plan's limit. Say stop now if you would rather run the light check." Continue only if the user does not object. With the words `full` and `yes` (`/stanch:check full yes`), the user has already agreed to the plan use, so say the same sentence once as a note and do not wait. Start the run at once. This is the form for headless runs, scripts and CI, where nobody is there to answer.
 
 Then run the audit:
 

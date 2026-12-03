@@ -84,6 +84,8 @@ Vendored, generated and build output folders are left out and listed as not chec
 | Cost | A few minutes and a small part of a Pro plan | Much more time and plan use, and Stanch tells you before it starts |
 | Verdict | Never a go, and the report lists what it skipped | Can give a go |
 
+In a script, CI or `claude -p`, run `/stanch:check full yes`. The word `yes` says you already agree to the plan use, so the full run starts without waiting for an answer.
+
 ## How fixes work
 
 1. `/stanch:fix S-005` makes a separate git worktree on its own branch, `stanch/fix-S-005`. Your working folder is not touched. Lowercase and short ids such as `s-005`, `s005` or just `5` work too.
