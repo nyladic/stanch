@@ -25,6 +25,8 @@ Rules:
 
 Judge each claim as `kept`, `broken` or `cannot_tell`. Record every claim in `claims` (see the claims entry below). A broken claim also becomes a finding in class `claims` (high if it promises security, privacy or payment safety, else medium). If you raise a likely critical and then cannot settle the claim, give the finding `"claim_id"` and mark the claim cannot_tell.
 
+Promises and findings. You see only the scan findings in your list, not what the other passes find, so check every promise against the code you read and against those findings: a promise that a finding contradicts (for example "passwords are hashed with bcrypt" next to a weak password hash) is `broken`, not `kept`, and the note names the finding. Stanch also links promises to the findings of the other passes after the merge, for a short list of subjects (password hashing, rate limiting, encryption in transit, row-level security, admin-only access, secrets kept out of code, webhook verification). That link is a heuristic on words, so it is a backstop and does not replace your own check.
+
 Every promise about access control in the README or landing page, such as "RLS on every table" or "only admins can", is a claim for you. Check it against all migrations and the code that enforces it, not a sample.
 Claims that cannot be checked from code, such as uptime, SLAs and certifications, are always `cannot_tell` with a one-line reason in `note`. They are never `kept` or `broken`.
 

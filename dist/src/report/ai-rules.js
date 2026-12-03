@@ -108,3 +108,40 @@ export function synthesizeClaims(mapClaims, judged, aiFindings) {
     }
     return [...moved, ...extra];
 }
+const textOf = (g) => `${g.check} ${g.resource} ${g.title}`.toLowerCase().replace(/[-_.]/g, ' ');
+const PROMISE_SUBJECTS = [
+    { id: 'password hashing', promise: /\bpasswords?\b[^.]{0,60}\b(?:hash\w*|bcrypt|argon2?\w*|scrypt|salt\w*)|\b(?:hash\w*|bcrypt|argon2?\w*|scrypt)\b[^.]{0,60}\bpasswords?\b/i,
+        finding: (_g, t) => /\bpasswords?\b/.test(t) && /\b(?:hash\w*|md5|sha ?1|sha ?256|unsalted|plain ?text|bcrypt|argon2?\w*|scrypt)\b/.test(t) },
+    { id: 'rate limiting', promise: /rate[- ]?limit|throttl|brute[- ]?force/i, finding: (_g, t) => /rate ?limit|throttl|brute ?force/.test(t) },
+    { id: 'encryption in transit', promise: /\b(?:https|tls|ssl)\b|encrypted in transit|encrypt\w* (?:all )?(?:traffic|connections)/i,
+        finding: (g, t) => /^config\.(?:android_cleartext|ios_ats_exception|tls_bypass)$/.test(g.check) || /\b(?:cleartext|plain ?http|insecure transport|certificate (?:check|validation|verification)|hsts)\b/.test(t) },
+    { id: 'row-level security', promise: /\brls\b|row[- ]level/i, finding: (g) => g.check.startsWith('db.') },
+    { id: 'admin-only access', promise: /only (?:admins?|administrators?)\b|admin[- ]only/i, finding: (g, t) => g.class === 'auth' && /\badmin/.test(t) },
+    { id: 'secrets kept out of code', promise: /(?:never|not|don'?t|no)\b[^.]{0,40}(?:hard-?cod\w*|commit\w*|expos\w*|leak\w*)[^.]{0,30}(?:secrets?|keys?|credentials?|passwords?)|(?:secrets?|keys?|credentials?)\b[^.]{0,30}(?:never|not)\b[^.]{0,20}(?:committed|in (?:the )?(?:code|repo|git))/i,
+        finding: (g) => /^secrets\.(?:key_pattern|hardcoded_credential|key_in_history|env_committed|service_role_browser)$/.test(g.check) },
+    { id: 'webhook verification', promise: /webhooks?\b[^.]{0,60}(?:verif\w*|signature|signed)|(?:verif\w*|signature)\b[^.]{0,60}webhooks?/i, finding: (_g, t) => t.includes('webhook') && /signature|verif|unsigned|unauthenticated/.test(t) },
+];
+const SERIOUS_ENOUGH = new Set(['medium', 'high', 'critical']);
+/** The finding that contradicts each promise judged kept or cannot_tell, by claim id. */
+export function contradictions(mapClaims, judged, findings) {
+    const chosen = chooseJudgments(new Map(mapClaims.map((claim) => [claim.claim_id, claim])), judged);
+    const candidates = findings.filter((g) => g.class !== 'claims' && SERIOUS_ENOUGH.has(g.severity));
+    const links = new Map();
+    for (const claim of mapClaims) {
+        const outcome = chosen.get(claim.claim_id)?.o.outcome;
+        if (outcome !== 'kept' && outcome !== 'cannot_tell')
+            continue;
+        const text = asText(claim.text);
+        const hit = candidates.find((g) => PROMISE_SUBJECTS.some((subject) => subject.promise.test(text) && subject.finding(g, textOf(g))));
+        if (hit)
+            links.set(claim.claim_id, hit);
+    }
+    return links;
+}
+/** The judgments with every contradicted promise changed to broken, citing the finding's title, check and place. */
+export function judgeBroken(judged, links) {
+    return judged.map((entry) => {
+        const g = links.get(entry.o.claim_id);
+        return g ? { pass: entry.pass, o: { ...entry.o, outcome: 'broken', evidence: [{ file: g.file, line: g.line }], note: `Contradicted by a finding: "${g.title}" (${g.check})` } } : entry;
+    });
+}
