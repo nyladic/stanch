@@ -106,6 +106,19 @@ console.log(JSON.stringify({ results: [{ source: { path: lf }, packages: [{ pack
   assert.deepEqual(advisory(r), []);
 });
 
+test('advisory: osv findings of a nested package-lock.json are kept when the root npm audit ran; the root file is not double-reported', { skip: process.platform === 'win32' && 'the fake scanner is a shebang script, which Windows cannot run' }, () => {
+  const dir = proj({ 'package.json': PKG, 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }), 'web/package.json': PKG, 'web/package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }) });
+  const snapPath = path.join(os.tmpdir(), `snap-nested-${process.pid}.json`); fs.writeFileSync(snapPath, JSON.stringify({ vulnerabilities: {} }));
+  const bin = path.join(os.tmpdir(), `fake-osv-nested-${process.pid}.js`);
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
+const i = process.argv.findIndex((a) => a === '-L' || a === '--lockfile'); const lf = process.argv[i + 1];
+console.log(JSON.stringify({ results: [{ source: { path: lf }, packages: [{ package: { name: 'pkg-' + lf.replace(/\\W/g, ''), version: '1.0.0', ecosystem: 'npm' }, vulnerabilities: [{ id: 'GHSA-aaaa-bbbb-cccc', database_specific: { severity: 'HIGH' } }] }] }] }));
+`); fs.chmodSync(bin, 0o755);
+  const d = of(scan(dir, { audit: true, history: false, auditSnapshot: snapPath, osvBin: bin }), 'config.dependency_advisory');
+  assert.deepEqual(d.map((f: Raw) => f.file), ['web/package-lock.json']);
+});
+
 // ---- 2. advisory noise
 const lock = (pk: Raw) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...pk } });
 const snap = (o: Raw) => { const p = path.join(os.tmpdir(), `snap-${process.pid}-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify({ vulnerabilities: o })); return p; };

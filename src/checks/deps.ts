@@ -180,7 +180,7 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
       notRun(rel, 'osv-scanner returned no JSON');
       continue;
     }
-    if (npmRan && base(rel) === NPM_LOCKFILE) continue;
+    if (npmRan && rel === NPM_LOCKFILE) continue; // npm audit covers only the root lockfile; nested ones keep their osv findings
     for (const pkg of packages) {
       const finding = osvFinding(ctx, pkg, rel);
       if (finding) out.push(finding);
