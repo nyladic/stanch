@@ -107,3 +107,22 @@ test('round 5: only a FIREBASE_API_KEY env name is a public Firebase key', () =>
   const r: Raw = scan(repo({ 'package.json': PKG, '.env': `FIREBASE_GEMINI_API_KEY=${GKEY}\n` }, { git: true }), { audit: false, history: false });
   assert.equal(r.scan.findings.filter((x: Raw) => x.check === 'secrets.env_committed').length, 1);
 });
+
+test('round 7: plist key and string pairs are read as assignments, on one line or several, and the evidence never shows another value', () => {
+  const second = GKEY.replace('SyD3', 'SyD4');
+  const run = (text: string): Raw[] => (scan(repo({ 'package.json': PKG, 'ios/Runner/GoogleService-Info.plist': text }), { audit: false, history: false }) as Raw).scan.findings;
+  for (const text of [
+    `<plist><dict><key>API_KEY</key><string>${GKEY}</string><key>SERVER_API_KEY</key><string>${second}</string></dict></plist>\n`,
+    `<plist><dict>\n<key>API_KEY</key>\n  <string>${GKEY}</string>\n<key>SERVER_API_KEY</key>\n\t<string>${second}</string>\n</dict></plist>\n`,
+  ]) {
+    const findings = run(text);
+    assert.equal(findings.filter((x: Raw) => x.check === 'config.firebase_public_key').length, 1, text);
+    const loud = findings.filter((x: Raw) => x.check === 'secrets.hardcoded_credential' && !x.noted);
+    assert.equal(loud.length, 1, JSON.stringify(findings));
+    assert.equal(loud[0].resource, 'SERVER_API_KEY');
+    assert.ok(!JSON.stringify(findings).includes(second.slice(6)), 'the server key is masked everywhere');
+    assert.ok(!JSON.stringify(findings).includes(GKEY.slice(6)), 'the public key is masked everywhere');
+  }
+  const other = run(`<plist><dict><key>CLIENT_SECRET</key><string>Hq7Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5</string></dict></plist>\n`);
+  assert.ok(other.some((x: Raw) => x.resource === 'CLIENT_SECRET' && x.severity === 'high'), JSON.stringify(other));
+});
