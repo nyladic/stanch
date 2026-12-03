@@ -201,7 +201,8 @@ function excerpt(sentence: string): string {
   return clean.slice(start, start + MAX_CLAIM_LENGTH);
 }
 
-interface RawClaim { text: string; file: string; line: number }
+/** `category` and `full` come from the whole sentence; `text` is the stored excerpt, which may be cut. */
+interface RawClaim { text: string; file: string; line: number; category: string; full: string }
 
 function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] {
   const out: RawClaim[] = [];
@@ -215,7 +216,7 @@ function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] 
     } else texts = landingLineTexts(raw, file);
     for (const text of texts) {
       for (const sentence of splitSentences(text.replace(/&amp;/g, '&').replace(HTML_ENTITY, ' '))) {
-        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) out.push({ text: ctx.masker.text(excerpt(sentence)), file: file.rel, line: i + 1 });
+        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) out.push({ text: ctx.masker.text(excerpt(sentence)), file: file.rel, line: i + 1, category: claimCategory(sentence), full: sentence });
       }
     }
   });
@@ -231,9 +232,9 @@ export function extractClaims(ctx: Ctx): Claim[] {
     found.push(...claimsFromFile(ctx, file, isReadme));
   }
   found.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.text.localeCompare(b.text));
-  return found.map((claim, i) => {
-    const category = claimCategory(claim.text);
-    const signal = signalFor(ctx, claim, category);
-    return { claim_id: `C-${String(i + 1).padStart(CLAIM_ID_DIGITS, '0')}`, ...claim, category, ...(signal ? { signal } : {}) };
+  return found.map(({ full, ...claim }, i) => {
+    // The category is decided once, here, from the whole sentence. Every later reader uses it; none re-derives it from the cut excerpt.
+    const signal = signalFor(ctx, { text: full, file: claim.file }, claim.category);
+    return { claim_id: `C-${String(i + 1).padStart(CLAIM_ID_DIGITS, '0')}`, ...claim, ...(signal ? { signal } : {}) };
   });
 }

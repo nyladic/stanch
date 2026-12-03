@@ -64,6 +64,7 @@ function chooseJudgments(byId, judged) {
     return chosen;
 }
 function findingForJudgment(claim, { pass, o }) {
+    // A map written before categories were stored has none: it is derived from the claim text as before, which may be a cut excerpt.
     const category = claim.category ?? claimCategory(claim.text);
     const quote = asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
     const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims', confidence: 'likely', file: claim.file, line: claim.line, claim_id: claim.claim_id, anchor: quote, sources: [`ai:${pass}`] };

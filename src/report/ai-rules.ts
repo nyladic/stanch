@@ -72,6 +72,7 @@ function chooseJudgments(byId: ReadonlyMap<string, MapClaim>, judged: Judged[]):
 }
 
 function findingForJudgment(claim: MapClaim, { pass, o }: Judged): AiFinding | null {
+  // A map written before categories were stored has none: it is derived from the claim text as before, which may be a cut excerpt.
   const category = claim.category ?? claimCategory(claim.text);
   const quote = asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
   const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims' as const, confidence: 'likely' as const, file: claim.file, line: claim.line, claim_id: claim.claim_id, anchor: quote, sources: [`ai:${pass}`] };

@@ -83,3 +83,23 @@ test('security promises: a long install command between the password word and th
   assert.match(text ?? '', /hashed with bcrypt/);
   assert.equal(claimCategory(text ?? ''), 'security');
 });
+
+const categoryOf = (line: string): string | undefined => {
+  const dir = repo({ 'README.md': `# App\n\n- ${line}\n`, 'package.json': '{"name":"x"}' });
+  return scan(dir, { audit: false, history: false }).map.claims[0]?.category;
+};
+
+test('security promises: the category is decided from the whole sentence and stored, whatever the excerpt keeps', () => {
+  assert.equal(categoryOf(`Passwords ${'x'.repeat(350)} are hashed.`), 'security');
+  assert.equal(categoryOf(`Passwords after npm install ${'some-package-name '.repeat(30)}, are hashed with bcrypt.`), 'security');
+  assert.equal(categoryOf(`Our reset flow runs by email and a password form, ${'Many words here keep the first sentence long, '.repeat(14)}so passwords are hashed with argon2.`), 'security');
+});
+
+test('security promises: a stored claim with no category still reads, from its text', async () => {
+  const { buildReport } = await import('../src/report/index.js');
+  const { f, scanEnv, aiEnv, allAi, tmpProject } = await import('./helpers.js');
+  const claim = { claim_id: 'C-001', text: 'Passwords are hashed with bcrypt.', file: 'README.md', line: 3 };
+  const dir = tmpProject({ 'scan.json': scanEnv([]), 'map.json': { stanch: '0.1', claims: [claim] }, ...allAi({ claims: aiEnv('claims', [f({ id: 'A-9', class: 'claims', check: 'ai.claims.x', resource: 'README.md', sources: ['ai:claims'], file: 'README.md', line: 3, claim_id: 'C-001' })], { claims: [{ claim_id: 'C-001', outcome: 'broken', evidence: [] }] }) }) });
+  const r = buildReport(dir);
+  assert.match(r.markdown, /Passwords are hashed with bcrypt/);
+});
