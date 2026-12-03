@@ -96,6 +96,10 @@ test('rounds 3 to 5: a Google key is public only as the Firebase key field of it
   const same = scanHits({ 'lib/firebase_options.dart': `const o = FirebaseOptions(apiKey: "${GKEY}", serverApiKey: "${second}");\n` });
   assert.equal(same.filter((x: Raw) => x.check === 'config.firebase_public_key').length, 1, 'only the apiKey field is public');
   assert.ok(same.some((x: Raw) => !x.noted && x.severity === 'high'), JSON.stringify(same));
+  const compact = scanHits({ 'ios/Runner/GoogleService-Info.plist': `<plist><dict><key>API_KEY</key><string>${GKEY}</string><key>SERVER_API_KEY</key><string>${second}</string></dict></plist>\n` });
+  assert.equal(compact.filter((x: Raw) => x.check === 'config.firebase_public_key').length, 1, JSON.stringify(compact));
+  const repeated = scanHits({ 'lib/firebase_options.dart': `const o = FirebaseOptions(apiKey: "${GKEY}", serverApiKey: "${GKEY}");\n` });
+  assert.ok(repeated.some((x: Raw) => !x.noted && x.severity === 'high'), JSON.stringify(repeated));
   assert.ok(!scanHits({ 'android/app/google-services.json': `{"client":[{"serverApiKey":"${GKEY}"}]}\n` }).some((x: Raw) => x.check === 'config.firebase_public_key'));
 });
 

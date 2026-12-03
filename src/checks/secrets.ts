@@ -136,14 +136,12 @@ const FIREBASE_KEY_FIELD = /^(?:api_?key|current_key)$/i;
  * Whether this Google key is a public Firebase client key: only in a named client file (firebase_options.dart, google-services.json, GoogleService-Info.plist), and only as its
  * own Firebase key field (apiKey, API_KEY, current_key). Any other name, or any other file, stays a finding: no heuristic outside the named files.
  */
-export function isPublicFirebaseKey(file: SrcFile, lineIndex: number, key: string): boolean {
+export function isPublicFirebaseKey(file: SrcFile, lineIndex: number, at: number): boolean {
   if (!isFirebaseNamedFile(file)) return false;
-  const line = file.lines[lineIndex] ?? '';
-  const at = line.indexOf(key);
-  if (at < 0) return false;
-  const name = /([A-Za-z_][\w-]*)["']?\s*[:=]\s*["']?$/.exec(line.slice(0, at))?.[1];
+  const before = (file.lines[lineIndex] ?? '').slice(0, at); // the text before this one key, so each key is judged by its own field
+  const name = /([A-Za-z_][\w-]*)["']?\s*[:=]\s*["']?$/.exec(before)?.[1];
   if (name !== undefined) return FIREBASE_KEY_FIELD.test(name);
-  return `${file.lines[lineIndex - 1] ?? ''}\n${line.slice(0, at)}`.includes('<key>API_KEY</key>'); // a plist value sits after its key
+  return /<key>API_KEY<\/key>\s*<string>\s*$/.test(`${file.lines[lineIndex - 1] ?? ''}\n${before}`); // a plist value follows its key directly
 }
 export const isGoogleApiKey = (value: string): boolean => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
 
@@ -153,7 +151,7 @@ function firebaseKeyFindings(ctx: Ctx, file: SrcFile): Finding[] {
   file.lines.forEach((line, i) => {
     if (line.length > MAX_SCANNED_LINE_LENGTH) return;
     for (const match of line.matchAll(GOOGLE_API_KEY)) {
-      if (seen.has(match[0]) || !isPublicFirebaseKey(file, i, match[0])) continue;
+      if (seen.has(match[0]) || !isPublicFirebaseKey(file, i, match.index)) continue;
       seen.add(match[0]);
       ctx.masker.register(match[0], 'google api key');
       out.push({ ...mk(ctx, { check: 'config.firebase_public_key', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: file.rel, line: i + 1,
@@ -175,7 +173,7 @@ function credentialFindings(ctx: Ctx, site: LineSite): Finding[] {
     // and the value must be a literal, never a read from the environment.
     if (inString(site.line, match.index) || ENV_READ.test(site.line.slice(match.index))) continue;
     if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value)) continue;
-    if (NOT_A_CREDENTIAL_NAME.test(name) || (isGoogleApiKey(value) && isPublicFirebaseKey(site.file, site.lineNumber - 1, value))) continue;
+    if (NOT_A_CREDENTIAL_NAME.test(name) || (isGoogleApiKey(value) && isPublicFirebaseKey(site.file, site.lineNumber - 1, match.index + match[0].indexOf(value, name.length)))) continue;
     ctx.masker.register(value, 'credential');
     out.push(mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
       title: `Hardcoded value assigned to ${name}`, evidence: site.line, fix: 'Read it from an environment variable or secret store instead of source.' }));
