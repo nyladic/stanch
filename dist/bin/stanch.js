@@ -56,9 +56,9 @@ function printPlanNotes(map) {
     if (rc?.state === 'needs-full')
         console.log(`recheck: a full check is needed. ${rc.reason} No AI pass was planned. Run /stanch:check full.`);
     if (rc?.state === 'active')
-        console.log(`recheck: ${rc.changed.length + rc.deleted.length} files changed since the full check on ${rc.baselineDate.slice(0, 10)}; ${rc.reviewed.length} files will be reviewed again, ${Object.keys(rc.carriedFiles).length} keep that check's review.`);
+        console.log(`recheck: ${rc.changed.length + rc.deleted.length} files changed since the full check on ${rc.baselineDate.slice(0, 10)}; ${rc.reviewed.length} files will be reviewed again, ${rc.carriedFiles.length} keep that check's review.`);
     if (map.estimate && rc?.state !== 'needs-full')
-        for (const line of estimateLines(map.estimate))
+        for (const line of estimateLines(map.estimate, rc?.state === 'active' ? 'recheck' : 'full'))
             console.log(line);
 }
 function runScan(args) {

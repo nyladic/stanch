@@ -19,7 +19,7 @@ import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaim
 import { hashFiles, readBaseline, windowHash, writeBaseline } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
-import { isCarried, isChecklistFile, isEstimateRecord, isRecheckPlan } from '../shapes.js';
+import { isPathHashes, isCarried, isChecklistFile, isEstimateRecord, isRecheckPlan } from '../shapes.js';
 const DEFAULT_CHECKED = 'Deterministic scan';
 const ANSWERS_PASS = 'money-data';
 const STACK_STEP = 'stack';
@@ -70,7 +70,7 @@ function readMap(stanchDir) {
         mode: isText(plan?.['mode']) ? plan['mode'] : 'full',
         recheck: isRecheckPlan(plan?.['recheck']) ? plan['recheck'] : undefined,
         estimate: isEstimateRecord(data['estimate']) ? data['estimate'] : undefined,
-        fileHashes: isRecord(plan?.['fileHashes']) ? Object.fromEntries(Object.entries(plan['fileHashes']).flatMap(([k, v]) => (isText(v) ? [[k, v]] : []))) : undefined,
+        fileHashes: isPathHashes(plan?.['fileHashes']) ? plan['fileHashes'] : undefined,
         planSignature: isText(plan?.['planSignature']) ? plan['planSignature'] : undefined,
     };
 }
@@ -114,8 +114,8 @@ function readRecheck(dir, stanchDir, map, currentFingerprint) {
         gaps.push(didNotFinish('re-check', 'carried.json is missing or belongs to another scan, so the earlier review cannot be carried: scan again'));
     else if (carried.notCarried > 0)
         gaps.push(didNotFinish('re-check', `${carried.notCarried} earlier finding${plural(carried.notCarried)} sit in files that were not planned, so they could not be carried`));
-    const now = hashFiles(dir, Object.keys(plan.carriedFiles));
-    const moved = Object.entries(plan.carriedFiles).filter(([file, hash]) => now[file] !== hash).map(([file]) => file);
+    const now = hashFiles(dir, plan.carriedFiles.map((c) => c.path));
+    const moved = plan.carriedFiles.filter((c) => now[c.path] !== c.hash).map((c) => c.path);
     if (moved.length > 0)
         gaps.push({ unfinished: ['carried files'], notRun: moved.slice(0, MAX_SHOWN_PROBLEMS * 4).map((file) => `carried file ${file} no longer matches the hash it had at the full check, so its earlier review does not count`) });
     const listRead = readMaskedValue(path.join(stanchDir, FILES.checklist));
@@ -392,7 +392,7 @@ function recheckView(map, carried, gone) {
         return undefined;
     const why = (file) => (rc.added.includes(file) ? 'new' : rc.changed.includes(file) ? 'changed' : rc.findingFiles.includes(file) ? 'named by an earlier finding' : 'imports a changed file, a heuristic');
     return {
-        date: rc.baselineDate, changedCount: rc.changed.length, deletedCount: rc.deleted.length, unchangedCount: Object.keys(rc.carriedFiles).length,
+        date: rc.baselineDate, changedCount: rc.changed.length, deletedCount: rc.deleted.length, unchangedCount: rc.carriedFiles.length,
         reviewed: rc.reviewed.map((file) => ({ file, why: why(file) })), fixed: [...gone], carriedFindings: carried?.findings.length ?? 0,
     };
 }

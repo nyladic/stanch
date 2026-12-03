@@ -9,9 +9,11 @@ import { privateFile } from './fsutil.js';
 import { normalizePath } from './paths.js';
 import { shard } from './plan.js';
 import { isRecord } from './parse.js';
-import { mapPasses } from './shapes.js';
+import { isPathHashes, mapPasses } from './shapes.js';
 export { RECHECK_MAX_SHARE, WINDOW_LINES };
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+export const toRecords = (hashes) => Object.entries(hashes).map(([path, hash]) => ({ path, hash }));
+export const toMap = (records) => Object.fromEntries(records.map((r) => [r.path, r.hash]));
 /** sha256 of the bytes of each file that can be read, by path. */
 export function hashFiles(root, rels) {
     const out = {};
@@ -37,7 +39,7 @@ export function windowHash(root, file, line) {
 export function planSignature(ctx) {
     return sha256(JSON.stringify({ passes: AI_PASSES, entries: [...new Set(ctx.entries.map((e) => e.file))].sort() }));
 }
-const isBaseline = (d) => isRecord(d) && d['version'] === 1 && typeof d['date'] === 'string' && isRecord(d['fileHashes']) && typeof d['planSignature'] === 'string' && Array.isArray(d['findings']) && Array.isArray(d['judged']) && Array.isArray(d['claims']) && isRecord(d['windows']);
+const isBaseline = (d) => isRecord(d) && d['version'] === 1 && typeof d['date'] === 'string' && isPathHashes(d['fileHashes']) && typeof d['planSignature'] === 'string' && Array.isArray(d['findings']) && Array.isArray(d['judged']) && Array.isArray(d['claims']) && isRecord(d['windows']);
 export function readBaseline(dir) {
     const read = readMaskedValue(path.join(dir, '.stanch', FILES.baseline));
     const d = read.data;
@@ -82,11 +84,11 @@ const plannedFiles = (plan) => [...new Set(Object.values(plan.passes).flatMap((p
 const skippedPass = () => ({ files: [], shards: [], skipped: true });
 /** The full plan with its file hashes, which is what a full run stores for the next re-check. */
 export function withHashes(ctx, full) {
-    return { ...full, fileHashes: hashFiles(ctx.root, plannedFiles(full)), planSignature: planSignature(ctx) };
+    return { ...full, fileHashes: toRecords(hashFiles(ctx.root, plannedFiles(full))), planSignature: planSignature(ctx) };
 }
 export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
     const hashed = withHashes(ctx, full);
-    const hashes = hashed.fileHashes ?? {};
+    const hashes = toMap(hashed.fileHashes ?? []);
     const planned = Object.keys(hashes).sort();
     if (!baseline)
         return { plan: { ...hashed, recheck: { state: 'fallback', reason: 'There is no earlier complete full check to compare with, so this is a full check.' } } };
@@ -94,7 +96,7 @@ export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
     const needsFull = (reason, changed) => ({ plan: { ...hashed, mode: 'recheck', passes: allSkipped, recheck: { state: 'needs-full', reason, changed, planned: planned.length } } });
     if (baseline.planSignature !== planSignature(ctx))
         return needsFull('The scan plan changed since the full check (new passes or entry points).', 0);
-    const old = baseline.fileHashes;
+    const old = toMap(baseline.fileHashes);
     const changed = planned.filter((rel) => old[rel] !== hashes[rel]);
     const deleted = Object.keys(old).filter((rel) => !(rel in hashes)).sort();
     if (changed.length + deleted.length > RECHECK_MAX_SHARE * Math.max(planned.length, Object.keys(old).length)) {
@@ -111,7 +113,8 @@ export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
         if (!keptClaims.has(claim.claim_id) && plannedSet.has(claim.file))
             reviewed.add(claim.file);
     const eligible = new Set(claims.filter((c) => keptClaims.has(c.claim_id) && !reviewed.has(c.file)).map((c) => c.claim_id));
-    const carriedFiles = Object.fromEntries(planned.filter((rel) => !reviewed.has(rel)).map((rel) => [rel, hashes[rel] ?? '']));
+    const carriedFiles = planned.filter((rel) => !reviewed.has(rel)).map((rel) => ({ path: rel, hash: hashes[rel] ?? '' }));
+    const carriedSet = new Set(carriedFiles.map((c) => c.path));
     const narrow = (pass) => { const files = pass.files.filter((rel) => reviewed.has(rel)); return files.length === 0 ? skippedPass() : { files, shards: shard(files) }; };
     const passes = mapPasses((name) => narrow(full.passes[name]));
     const claimFiles = passes.claims.files;
@@ -119,8 +122,8 @@ export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
         passes.claims = { files: claimFiles, shards: shard(claimFiles).map((s) => ({ ...s, claims: claims.filter((c) => s.files.includes(c.file)).map((c) => c.claim_id) })) };
     const date = baseline.date.slice(0, DATE_LENGTH);
     const deletedSet = new Set(deleted);
-    const carriedFindings = baseline.findings.filter((g) => g.file in carriedFiles).map((g) => ({ ...g, carried: date }));
-    const notCarried = baseline.findings.filter((g) => !(g.file in carriedFiles) && !reviewed.has(g.file) && !deletedSet.has(g.file)).length;
+    const carriedFindings = baseline.findings.filter((g) => carriedSet.has(g.file)).map((g) => ({ ...g, carried: date }));
+    const notCarried = baseline.findings.filter((g) => !carriedSet.has(g.file) && !reviewed.has(g.file) && !deletedSet.has(g.file)).length;
     const claimIds = new Set(claims.map((c) => c.claim_id));
     const judged = baseline.judged.filter((j) => !claimIds.has(j.o.claim_id) || eligible.has(j.o.claim_id));
     const plan = {
@@ -148,10 +151,11 @@ export function buildChecklist(root, baseline, plan, records, fingerprint) {
         title: r.title ?? '', cause: r.evidence ?? '', fix: bySid.get(r.id)?.fix ?? '',
     }));
     const currentHash = hashFiles(root, [...reviewed]);
+    const oldHashes = toMap(baseline.fileHashes);
     const doNotRaise = inScope.filter((r) => r.status === 'wont_fix').map((r) => {
         const file = r.file ?? '';
         const before = baseline.windows[r.id];
-        const changed = before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : currentHash[file] !== baseline.fileHashes[file];
+        const changed = before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : currentHash[file] !== oldHashes[file];
         return { id: r.id, file, line: r.line ?? 1, check: r.check ?? '', resource: r.resource ?? '', title: r.title ?? '', changed };
     });
     return { fingerprint, items, doNotRaise };

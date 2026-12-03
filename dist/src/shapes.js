@@ -2,7 +2,7 @@
 import { isRecord } from './parse.js';
 import { PASS_VALUES } from './types.js';
 const isNumberPair = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number');
-const isTextMap = (v) => isRecord(v) && Object.values(v).every((x) => typeof x === 'string');
+export const isPathHashes = (v) => Array.isArray(v) && v.every((x) => isRecord(x) && typeof x['path'] === 'string' && typeof x['hash'] === 'string');
 export function isRecheckPlan(v) {
     if (!isRecord(v))
         return false;
@@ -11,7 +11,7 @@ export function isRecheckPlan(v) {
     if (v['state'] === 'needs-full')
         return typeof v['reason'] === 'string' && typeof v['changed'] === 'number' && typeof v['planned'] === 'number';
     const lists = ['changed', 'added', 'deleted', 'findingFiles', 'importers', 'reviewed'];
-    return v['state'] === 'active' && typeof v['baselineDate'] === 'string' && lists.every((k) => Array.isArray(v[k])) && isTextMap(v['carriedFiles']);
+    return v['state'] === 'active' && typeof v['baselineDate'] === 'string' && lists.every((k) => Array.isArray(v[k])) && isPathHashes(v['carriedFiles']);
 }
 export const isEstimateRecord = (v) => isRecord(v) && typeof v['files'] === 'number' && typeof v['subagents'] === 'number' && isNumberPair(v['minutes']) && isNumberPair(v['costUsd']) && typeof v['model'] === 'string' && typeof v['basis'] === 'string' && typeof v['startedAt'] === 'string';
 export const isCarried = (v) => isRecord(v) && typeof v['date'] === 'string' && Array.isArray(v['findings']) && Array.isArray(v['judged']) && typeof v['notCarried'] === 'number';
