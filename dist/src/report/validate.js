@@ -121,14 +121,27 @@ function withSource(pass, finding) {
     const hasNoSources = sources === undefined || (Array.isArray(sources) && sources.length === 0);
     return hasNoSources ? { ...finding, sources: [`ai:${pass}`] } : finding;
 }
+// A pass name used as a class. The model sometimes writes the name of the access pass where the class auth belongs.
+// It is the one name that can only mean one class, so it is read as that class and the report says so.
+const CLASS_FROM_PASS_NAME = { access: 'auth' };
+function withClassName(candidate, index, notes) {
+    if (!isRecord(candidate))
+        return candidate;
+    const named = typeof candidate['class'] === 'string' ? CLASS_FROM_PASS_NAME[candidate['class']] : undefined;
+    if (!named)
+        return candidate;
+    notes.push(`findings[${index}].class ${String(candidate['class'])} read as ${named}`);
+    return { ...candidate, class: named };
+}
 // For an AI envelope: structural problems make the whole envelope unfinished, but
 // a bad single finding or claim is dropped on its own and reported in `dropped`.
 export function salvageShape(shape, pass) {
     const findings = [];
     const claims = [];
     const dropped = [];
+    const notes = [];
     shape.findings.forEach((raw, index) => {
-        const candidate = withSource(pass, raw);
+        const candidate = withClassName(withSource(pass, raw), index, notes);
         if (isFinding(candidate))
             findings.push(candidate);
         else
@@ -141,11 +154,11 @@ export function salvageShape(shape, pass) {
         else
             dropped.push(droppedNote(validateClaim(candidate, index)));
     });
-    return { findings, claims, dropped };
+    return { findings, claims, dropped, notes };
 }
 export function salvageEnvelope(env, spec) {
     const read = readEnvelope(env, spec, 'shape');
     if (!read.ok)
-        return { errors: read.problems, findings: [], claims: [], dropped: [] };
+        return { errors: read.problems, findings: [], claims: [], dropped: [], notes: [] };
     return { errors: [], ...salvageShape(read.shape, spec.pass) };
 }

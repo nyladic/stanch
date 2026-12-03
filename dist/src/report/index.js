@@ -173,7 +173,7 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint) {
         return unfinishedShard(notFinished('stale: input fingerprint differs from the scan'));
     if (shape.status === 'failed')
         return unfinishedShard(notFinished(`status failed${errorSuffix(shape.errors)}`));
-    const { findings, claims, dropped } = salvageShape(shape, pass);
+    const { findings, claims, dropped, notes: classNotes } = salvageShape(shape, pass);
     // A partial shard stopped early: what it found is still real, so keep it, but the pass is unfinished.
     const partialGaps = shape.status === 'partial' ? notFinished(`status partial${errorSuffix(shape.errors)}`) : NO_GAPS;
     const excluded = shape.excluded.map(fieldsOf);
@@ -183,6 +183,7 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint) {
             ...excluded.map((entry) => `${step} excluded ${asText(entry['path'])}: ${asText(entry['why'])}`),
             ...shape.errors.map((error) => `${step}: ${asText(error)}`),
             ...dropped.map((note) => `${step} ${note}`),
+            ...classNotes.map((note) => `${step} ${note}`),
         ],
     };
     // notRun order is by kind in the report, so the partial note comes first and the other notes follow.
