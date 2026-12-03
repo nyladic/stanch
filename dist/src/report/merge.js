@@ -117,8 +117,9 @@ function absorb(into, duplicate) {
         into.who_acts = duplicate.who_acts;
 }
 /** The copy that shares the most significant words with the others (the common phrasing), then the shorter title. */
-/** A total order on copies that never looks at the order they arrived in: evidence, then file, line and id. */
-const stableOrder = (x, y) => trimEvidence(x.evidence).localeCompare(trimEvidence(y.evidence)) || x.file.localeCompare(y.file) || x.line - y.line || x.id.localeCompare(y.id);
+/** A total order on copies that never looks at the order they arrived in: evidence, file, line, id, then every identity field. */
+const stableOrder = (x, y) => trimEvidence(x.evidence).localeCompare(trimEvidence(y.evidence)) || x.file.localeCompare(y.file) || x.line - y.line || x.id.localeCompare(y.id) ||
+    (x.anchor ?? '').localeCompare(y.anchor ?? '') || x.check.localeCompare(y.check) || x.resource.localeCompare(y.resource) || x.class.localeCompare(y.class) || (x.check_version ?? '').localeCompare(y.check_version ?? '');
 function clearestPhrasing(copies) {
     const wordSets = copies.map(significantWords);
     const scored = copies.map((copy, index) => {
@@ -213,6 +214,8 @@ function settle(merged) {
         merged.anchor = earlier.anchor;
     else if (lead)
         merged.anchor = (lead.anchor ?? '') || trimEvidence(lead.evidence);
+    else if (copies[0]?.anchor)
+        merged.anchor = copies[0].anchor; // one copy that already carries an anchor keeps it, as when a duplicate is merged in
     delete merged.merged;
 }
 const linked = (a, b) => (a.merged ?? []).some((x) => (b.merged ?? []).some((y) => same(x, y)));

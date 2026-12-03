@@ -292,6 +292,14 @@ test('identity picks between tied stored copies and tied claim copies the same w
     assert.deepEqual(out([x, y]), out([y, x]));
   }
 });
+test('otherwise identical tied copies differing only in anchor pick the same identity in both orders, and a lone copy keeps its supplied anchor', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'claims', claim_id: 'cl1', file: 'm.sql', line: 3, severity: 'low' as const, evidence: 'same', id: 'CL-1', sources: ['ai:claims'] };
+  const x = a({ ...base, anchor: 'one' });
+  const y = a({ ...base, anchor: 'two' });
+  assert.equal(mergeFindings([x, y].map((g) => ({ ...g })))[0]!.anchor, mergeFindings([y, x].map((g) => ({ ...g })))[0]!.anchor);
+  const lone = a({ id: 'A-1', sources: ['ai:access'], check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, anchor: 'stable', evidence: 'changed' });
+  assert.equal(mergeFindings([lone])[0]!.anchor, 'stable');
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };
