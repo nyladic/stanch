@@ -118,6 +118,10 @@ A finding is marked `gone` only when the run was complete and read the finding's
 6. A fresh subagent, with no view of the fixer's reasoning, answers one question and writes `.stanch/verify-<id>.json`. `fix-verify` marks the finding `verified` only when the post-fix check was complete (`checkComplete` in `result.json`) and that file names this commit and this check and says `absent`. A missing, stale or partial file means unverified.
 7. You review the branch with `git diff main...stanch/fix-<id>` and merge it yourself, or remove it with `git worktree remove` and `git branch -D`. Stanch never merges and never pushes.
 
+## Versions and updates
+
+`package.json` holds the one version. `.claude-plugin/plugin.json`, `package-lock.json` and the README badge are written from it by `scripts/sync-version.mjs`, and a test fails when one disagrees. Claude Code updates the plugin when `plugin.json`'s version changes. To update, turn on auto-update for the `stanch` marketplace in `/plugin` (Marketplaces tab) or run `claude plugin update stanch@stanch`. The report's About this run section starts with "Stanch version X.Y.Z ran this check", read from `package.json` when the report is built. The release steps are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 ## Files Stanch writes
 
 | File | Written by | Contents |

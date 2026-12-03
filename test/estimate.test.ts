@@ -73,8 +73,8 @@ test('docs: README, reference, FAQ and CHANGELOG describe recheck, the estimate 
   for (const d of ['README.md', 'docs/reference.md', 'docs/faq.md']) { const t = read(d); assert.match(t, /\/stanch:check recheck/, d); assert.match(t, /estimate/i, d); }
   for (const d of ['README.md', 'docs/reference.md']) assert.match(read(d), /stanch progress/, d);
   const log = read('CHANGELOG.md');
-  assert.match(log, /^## \[0\.4\.0\] - Unreleased$/m);
-  const section = log.split(/^## \[0\.4\.0\] - Unreleased$/m)[1]!.split(/^## \[/m)[0]!;
+  // The entries wait under [Unreleased] until the release step dates them, so read everything above the 0.2.1 heading.
+  const section = log.split(/^## 0\.2\.1 /m)[0]!;
   for (const word of [/re-check/i, /estimate/i, /progress/i, /Why:/]) assert.match(section, word);
   assert.match(read('skills/check/SKILL.md'), /`\/stanch:check recheck`/);
 });

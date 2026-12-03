@@ -12,7 +12,17 @@ npm test
 
 Stanch is written in TypeScript. The source is in `src/` and `bin/`, and `tsc` compiles it to `dist/`. `dist/` is committed, so people who install the plugin need Node 20 or newer and never build. After you change any `.ts` file, run `npm run build` and commit the changed `dist/` files with it. CI fails when `dist/` is stale. `npm test` builds, compiles the tests to `dist-test/` (not committed) and runs them. `npm run check` type-checks the source and the tests without writing files. There are no runtime dependencies. The dev dependencies are `typescript`, `eslint`, `typescript-eslint` and the `@types/node` type definitions. CI runs the tests on Node 20, 22 and 24 on Linux, macOS and Windows. A few tests need Unix file modes or symlinks and are skipped on Windows with a reason shown in the test.
 
-Before a release, run `scripts/release-check.sh`.
+## Releasing
+
+Releases are automatic after a push to main. The version is never chosen or edited by hand.
+
+1. Write what changed and why under `## [Unreleased]` in `CHANGELOG.md` as part of each change.
+2. A push to main runs `.github/workflows/release.yml`. It computes the next version from the commit titles since the last `v*` tag with `scripts/release.mjs`. While the version is 0.x, a `feat` or a breaking change (`!` or a `BREAKING CHANGE:` footer) bumps the minor, and `fix`, `perf` and `refactor` bump the patch. After 1.0 a breaking change bumps the major. `docs`, `test`, `ci`, `chore`, `style` and `build` alone make no release. A `Release-As: X.Y.Z` footer in a commit body raises the version to X.Y.Z when it is higher than the computed one.
+3. If a release is due, the workflow opens or updates one pull request, `chore(release): X.Y.Z`, from the branch `release/next`. It moves `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, opens a new empty Unreleased, writes the version into `.claude-plugin/plugin.json`, `package-lock.json` and the README badge with `scripts/sync-version.mjs`, and rebuilds `dist/`. A release with an empty Unreleased section fails the workflow.
+4. Merge that pull request. That is the only human step. The workflow then tags `vX.Y.Z`, creates the GitHub release with that CHANGELOG section as the notes, and runs the full tests on the tag. If they fail, the release is marked as a failed pre-release with a link to the run.
+5. One-time setup: allow GitHub Actions to create pull requests (Settings, Actions, General), and add a repository secret `RELEASE_TOKEN` (a token that can write contents and pull requests). Without it the release pull request opens, but GitHub does not run the test and lint checks on a pull request that the default token opened.
+
+`package.json` is the source of truth for the version. `npm test` fails when `plugin.json`, the lock file or the README badge disagrees, or when CHANGELOG has no dated heading for it. `node scripts/sync-version.mjs` fixes the first three. To see what the next release would contain, run `node scripts/release.mjs plan`. Run `scripts/release-check.sh` before the first release and after any change to the release scripts.
 
 ## Style
 

@@ -26,7 +26,16 @@ Stanch is a free, open-source plugin for Claude Code. Run it inside your project
 
 Then run `/stanch:check` inside your project. Light mode is the default. You need Node 20 or later and Claude Code. Claude Code's native installer may not include Node, so run `node --version` to check, and install Node from nodejs.org if it is missing or older than 20.
 
-To get a newer Stanch, run `/plugin marketplace update stanch`, or turn on auto-update for the stanch marketplace under Marketplaces in `/plugin`. Claude Code leaves auto-update off for marketplaces like this one.
+
+## Updating
+
+Every release changes the plugin version, so Claude Code sees it as an update.
+
+1. Turn on auto-update once: run `/plugin`, open the Marketplaces tab, choose the `stanch` marketplace and turn auto-update on. Claude Code leaves it off for marketplaces like this one.
+2. Or update by hand: `claude plugin update stanch@stanch` (the plugin is `stanch`, from the marketplace `stanch`), then restart Claude Code. Inside Claude Code you can run `/plugin marketplace update stanch` first to refresh the list.
+3. The report says which version ran. Look for "Stanch version X.Y.Z ran this check" under About this run.
+
+The changes in each release are in [CHANGELOG.md](CHANGELOG.md).
 
 ## A finding
 
