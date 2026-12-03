@@ -19,7 +19,7 @@ How it was measured.
 
 1. We built each app and planted known problems in it, such as a leaked key, an open table or a broken flow.
 2. We also planted decoys. A decoy is code that looks risky and is not, so it tests for false alarms.
-3. Each app has an answer sheet. The sheets were hidden from every agent that changes Stanch, so Stanch could not be tuned to them.
+3. Each app has an answer sheet. The sheets were hidden from every agent that changes Stanch. Those agents saw run output and never the sheets.
 4. A separate agent scored each result against the sheet. A planted problem counts as caught when the finding names the cause and a fix. This is full credit.
 5. Stanch alone is a full check. Codex alone is a plain Codex review with one prompt. Together is the two sets of findings combined.
 6. Recall is the share of planted problems caught. A false alarm is a finding on a decoy.

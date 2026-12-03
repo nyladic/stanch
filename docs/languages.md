@@ -2,7 +2,7 @@
 
 Stanch reads 14 languages and has tested 8 of them on sealed benchmark apps. SQL files are also AI-reviewed and are not counted as a language. Back to the [README](../README.md).
 
-Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows a coverage table for your project, without the Full support column, and lists the source files nobody read.
+Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows a coverage table for your project, without the Full support column, and lists the first 40 source files nobody read, then a count of the rest. The full list is `scopePlan.notRead` in `.stanch/map.json`.
 
 ## Full support
 
