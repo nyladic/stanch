@@ -136,24 +136,24 @@ const OPEN_STATUSES = new Set(['open', 'in_progress', 'failed', 'unverified', 'f
  * For the files a re-check reviews: the last run's open AI findings as a checklist, and the findings the user left as
  * wont_fix. Stanch has no "not a problem" status; wont_fix ("You decided to leave it") is the nearest one and is used as it is.
  */
-export function buildChecklist(root, baseline, plan, records, fingerprint) {
-    const rc = plan.recheck;
-    if (rc?.state !== 'active')
-        return { fingerprint, items: [], doNotRaise: [] };
-    const reviewed = new Set(rc.reviewed);
-    const bySid = new Map(baseline.findings.flatMap((g) => (g.sid === undefined ? [] : [[g.sid, g]])));
-    const isAi = (r) => r.class !== 'claims' && (bySid.has(r.id) || (r.check ?? '').startsWith('ai.'));
+/** Whether the findings memory holds this record from an AI pass: its check says so, or the last full run's baseline lists it. */
+export const isAiRecord = (r, baselineIds) => r.class !== 'claims' && (baselineIds.has(r.id) || (r.check ?? '').startsWith('ai.'));
+export const isOpenRecord = (r) => OPEN_STATUSES.has(r.status);
+/** `reviewed` is every file the passes will read: the changed files of a re-check, or every planned file of a full run. */
+export function buildChecklist(root, baseline, reviewed, records, fingerprint) {
+    const bySid = new Map((baseline?.findings ?? []).flatMap((g) => (g.sid === undefined ? [] : [[g.sid, g]])));
+    const isAi = (r) => isAiRecord(r, new Set(bySid.keys()));
     const inScope = records.filter((r) => r.file !== undefined && reviewed.has(r.file) && isAi(r));
     const items = inScope.filter((r) => OPEN_STATUSES.has(r.status)).map((r) => ({
         id: r.id, file: r.file ?? '', line: r.line ?? 1, check: r.check ?? '', resource: r.resource ?? '', class: r.class ?? 'config', severity: r.severity ?? 'medium', confidence: r.confidence ?? 'likely',
         title: r.title ?? '', cause: r.evidence ?? '', fix: bySid.get(r.id)?.fix ?? '',
     }));
     const currentHash = hashFiles(root, [...reviewed]);
-    const oldHashes = toMap(baseline.fileHashes);
+    const oldHashes = toMap(baseline?.fileHashes ?? []);
     const doNotRaise = inScope.filter((r) => r.status === 'wont_fix').map((r) => {
         const file = r.file ?? '';
-        const before = baseline.windows[r.id];
-        const changed = before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : currentHash[file] !== oldHashes[file];
+        const before = baseline?.windows[r.id];
+        const changed = baseline === null ? true : before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : currentHash[file] !== oldHashes[file];
         return { id: r.id, file, line: r.line ?? 1, check: r.check ?? '', resource: r.resource ?? '', title: r.title ?? '', changed };
     });
     return { fingerprint, items, doNotRaise };

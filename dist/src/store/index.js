@@ -326,7 +326,7 @@ function retireUnseen(context, conclusive) {
     for (const record of context.records) {
         if (context.matched.has(record.id) || record.status === 'gone')
             continue;
-        if (conclusive && context.covered.has(record.file ?? '')) {
+        if (conclusive && context.covered.has(record.file ?? '') && !context.runInfo.keepOpen?.has(record.id)) {
             context.journal.move(record, 'gone', 'absent from a complete run');
             context.result.gone.push(record.id);
         }
