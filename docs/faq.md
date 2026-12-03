@@ -10,7 +10,7 @@ Before the AI passes of a full check or a re-check start, Stanch prints an estim
 
 ## What is a re-check, and when do I need a full check?
 
-`/stanch:check recheck` reviews only what changed since your last complete full check, plus the files an earlier finding names and the files that import a changed file (a heuristic, said in the report). Unchanged files keep the full check's review, with its date. If more than a third of the files changed, or you have no complete full check yet, it asks for `/stanch:check full`. A third is a judgement, not a measurement.
+`/stanch:check recheck` reviews only what changed since your last complete full check, plus the files that import a changed file (a heuristic, said in the report). Unchanged files keep the full check's review, with its date. If more than a third of the files changed, or you have no complete full check yet, it asks for `/stanch:check full`. A third is a judgement, not a measurement.
 
 ## What leaves my computer?
 

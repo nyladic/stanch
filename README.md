@@ -88,7 +88,7 @@ In a script, CI or `claude -p`, run `/stanch:check full yes`. The word `yes` say
 
 ## Re-check what changed
 
-`/stanch:check recheck` reviews only the files that changed since your last complete full check, the files an earlier open finding names, and the files that import a changed file (found by name, a heuristic the report says so). Unchanged files keep the full check's review and the report names its date. It needs an earlier complete full check, and when more than a third of the planned files changed it asks for `/stanch:check full` instead. Before a full check or a re-check starts its AI passes, Stanch prints an estimate of files, subagents, minutes and cost as a range from measured runs, never a percentage of your plan. While the passes run it prints one progress line per batch (`stanch progress`), counted from the files already written. Details are in `docs/reference.md`.
+`/stanch:check recheck` reviews only the files that changed since your last complete full check, and the files that import a changed file (found by name, a heuristic the report says so). Unchanged files keep the full check's review and the report names its date. It needs an earlier complete full check, and when more than a third of the planned files changed it asks for `/stanch:check full` instead. Before a full check or a re-check starts its AI passes, Stanch prints an estimate of files, subagents, minutes and cost as a range from measured runs, never a percentage of your plan. While the passes run it prints one progress line per batch (`stanch progress`), counted from the files already written. Details are in `docs/reference.md`.
 
 ## How fixes work
 

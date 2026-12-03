@@ -2,7 +2,7 @@
 
 ## [0.4.0] - Unreleased
 
-1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, the files an earlier open finding names, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
+1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
 2. A complete full run leaves `.stanch/baseline.json` and stores a sha256 of every planned file in `map.json` (`scopePlan.fileHashes`). Why: the hashes are of the file bytes, not of git, so an edit you have not committed still counts as a change.
 3. Unchanged files keep the full run's findings with their original ids, marked `carried` with the full run's date, and the report's first lines say how many files changed, how many kept their review, and which files were reviewed again and why. Why: a re-check must never claim more than it read.
 4. Files that import a changed file are found by its name or path in import lines. It is a heuristic, labelled in code and report. Why: a changed function can break a caller that did not change, and no parser covers every language.
@@ -14,6 +14,8 @@
 10. A full check now runs the scan first and gives the estimate and the plan warning after it. Why: the estimate needs the plan.
 11. Fix: file hashes are stored as a list of `{path, hash}` records (`scopePlan.fileHashes`, `baseline.json`, `scopePlan.recheck.carriedFiles`), not as an object keyed by path. Why: the secret masker reads a key such as `internal/auth/jwt.go` as a credential name and masked its hash, so a re-check counted unchanged auth and token files as changed (found on a Go app). Records keep the masker exactly as strong, since no rule had to be loosened, and a test now fails if any JSON Stanch writes has an object key containing a slash.
 12. A re-check asks with its own sentence: "A re-check will review N files and is much cheaper than a full run." `/stanch:check recheck yes` skips the question. Why: it showed the full run's sentence about using much more of your plan, which is the opposite of true for a re-check.
+13. Fix: a re-check no longer reads a file only because an earlier finding names it, and every finding in an unchanged file stays open under its original id with no AI read. A finding is marked fixed only when its file changed and the checklist answer is `fixed` with a code line, or, for a scan finding, when the scan of the changed file no longer reports it. Why: on a real Go app, a re-check after one new file re-read 12 unchanged files, cost $2.97 against $2.42 for the full run, and marked 19 AI findings fixed. The checklist had answered `still_open` for them. The pass re-raised each one in other words, the new text hashed to a new key, the old id was left unmatched and was marked gone while a new id was added. The 15 scan findings were never affected; their ids held.
+14. Fix: when the checklist confirms a finding and the pass raises it again in other words, the full run's record wins, so the id stays. Why: the same re-raise would otherwise still change ids for files that did change.
 
 ## [Unreleased]
 
