@@ -1,9 +1,14 @@
 name: release
-# A push to main opens or updates one release pull request. Merging it tags the release.
+# A push to main opens or updates one release pull request. Merging that pull request, and nothing else, tags the release:
+# the tag job runs only when the closed pull request was merged, came from release/next in this repository and targets main.
+# A commit whose title starts with chore(release) never tags anything.
 # Rules and why: CONTRIBUTING.md "Releasing". Our own scripts, because the usual tools cannot keep
 # a hand-written CHANGELOG, rebuild the committed dist/ and sync plugin.json in one pull request.
 on:
   push:
+    branches: [main]
+  pull_request:
+    types: [closed]
     branches: [main]
 permissions:
   contents: read
@@ -12,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release-pr:
-    if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    if: "${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,7 +65,7 @@ jobs:
           else gh pr create --head release/next --base main --title "$title" --body-file body.md; fi
 
   tag:
-    if: "${{ startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    if: "${{ github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'release/next' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}"
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,6 +73,8 @@ jobs:
       tag: ${{ steps.make.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -75,15 +82,16 @@ jobs:
         id: make
         env:
           GH_TOKEN: ${{ github.token }}
-          SUBJECT: ${{ github.event.head_commit.message }}
+          SUBJECT: ${{ github.event.pull_request.title }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          case "$SUBJECT" in "chore(release): ${version}"*) ;; *) echo "The commit says '${SUBJECT%%$'\n'*}' but package.json says ${version}"; exit 1;; esac
+          case "$SUBJECT" in "chore(release): ${version}"*) ;; *) echo "The pull request says '${SUBJECT%%$'\n'*}' but package.json says ${version}"; exit 1;; esac
           node scripts/sync-version.mjs --check
           node scripts/release.mjs notes "$version" > notes.md
           test -s notes.md
-          gh release create "v${version}" --target "$GITHUB_SHA" --title "v${version}" --notes-file notes.md
+          gh release create "v${version}" --target "$MERGE_SHA" --title "v${version}" --notes-file notes.md
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
 
   tests:
