@@ -276,6 +276,22 @@ test('the lead is chosen the same way in every input order, also between equal m
   assert.deepEqual(out([p, q]), out([q, p]));
   assert.deepEqual(out([s1, s2, p]), out([p, s2, s1]));
 });
+test('a lead with empty evidence keeps its empty anchor; a lower finding never lends one', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql' };
+  const lead = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 10, severity: 'high', title: 'Lead', evidence: '' });
+  const low = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 11, severity: 'low', title: 'Low', evidence: 'other' });
+  for (const order of [[lead, low], [low, lead]]) assert.deepEqual([mergeFindings(order.map((x) => ({ ...x })))[0]!.title, mergeFindings(order.map((x) => ({ ...x })))[0]!.anchor], ['Lead', '']);
+});
+test('identity picks between tied stored copies and tied claim copies the same way in both orders', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql', severity: 'low' as const };
+  const s1 = a({ ...base, id: 'A-1', sid: 'S-001', anchor: 'one', evidence: 'e1', line: 10, sources: ['ai:access'] });
+  const s2 = a({ ...base, id: 'A-2', sid: 'S-001', anchor: 'two', evidence: 'e2', line: 11, sources: ['ai:logic'] });
+  const c = (id: string, anchor: string, line: number) => a({ ...base, id, class: 'claims', claim_id: 'cl1', anchor, evidence: anchor, line, sources: ['ai:claims'] });
+  for (const [x, y] of [[s1, s2], [c('CL-a', 'one', 3), c('CL-b', 'two', 4)]] as const) {
+    const out = (list: Raw[]) => { const e = mergeFindings(list.map((g) => ({ ...g })))[0]!; return [e.id, e.anchor]; };
+    assert.deepEqual(out([x, y]), out([y, x]));
+  }
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };

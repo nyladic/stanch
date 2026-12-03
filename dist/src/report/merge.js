@@ -144,8 +144,8 @@ function settle(merged) {
     // among copies that carry an anchor; (b) else a claims copy with a claim_id and an anchor, whose anchor is the only stable key of a promise finding
     // before it is stored; (c) else the lead.
     const sidNumber = (copy) => Number(/\d+/.exec(copy.sid ?? '')?.[0] ?? Infinity);
-    const stored = copies.filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => sidNumber(x) - sidNumber(y) || (x.sid ?? '').localeCompare(y.sid ?? '')).at(0);
-    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor).sort((x, y) => (x.claim_id ?? '').localeCompare(y.claim_id ?? '')).at(0);
+    const stored = copies.filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => sidNumber(x) - sidNumber(y) || (x.sid ?? '').localeCompare(y.sid ?? '') || stableOrder(x, y)).at(0);
+    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor).sort((x, y) => (x.claim_id ?? '').localeCompare(y.claim_id ?? '') || stableOrder(x, y)).at(0);
     const earlier = stored ?? claimCopy;
     let lead;
     if (copies.length > 1) {
@@ -208,11 +208,11 @@ function settle(merged) {
     // An identity an earlier run already gave (a finding carried from it, which has an id) is kept, so merging again never moves it.
     // The anchor is the identity member's own: the earlier stored or claim copy's, else the lead's own anchor or its own evidence
     // (a scan lead's matched text). A lower finding's evidence never sets it. With no lead (one copy) the rule above stands.
-    const own = lead ? (lead.anchor ?? '') || trimEvidence(lead.evidence) : '';
+    // An empty own anchor stays empty: a lower finding's quote must never become the lead's key (the store tells empty anchors apart by occurrence).
     if (earlier?.anchor)
         merged.anchor = earlier.anchor;
-    else if (own)
-        merged.anchor = own;
+    else if (lead)
+        merged.anchor = (lead.anchor ?? '') || trimEvidence(lead.evidence);
     delete merged.merged;
 }
 const linked = (a, b) => (a.merged ?? []).some((x) => (b.merged ?? []).some((y) => same(x, y)));

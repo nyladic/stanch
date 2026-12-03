@@ -60,7 +60,7 @@ const isAlive = (pid: number): boolean => {
 };
 
 // Canonical key v1: check id | check version | resource | hash of the content anchor | occurrence.
-// The anchor (set by mergeFindings) is the scan finding's own matched text, else the smallest sorted evidence line; masked and whitespace-collapsed. The path is NOT in the key.
+// The anchor (set by mergeFindings) is the identity member's own: a stored or claim copy's anchor, else the lead's own matched text or evidence (one finding alone: the scan matched text, else its smallest evidence line); masked and whitespace-collapsed. The path is NOT in the key.
 // AI-only findings have no stable matched text: their anchor is the evidence line the model quoted, so a
 // model that quotes different lines on a rerun produces a new id (documented weakness). Titles never count.
 /** The part of a finding the store keys on. Reads findings from the scan and from AI envelopes, so every field is optional. */
