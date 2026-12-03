@@ -120,3 +120,11 @@ test('whole-branch round 1: an inverted or commented production test is not a gu
   const outside = run({ 'scripts/seed.ts': "if (process.env.NODE_ENV !== 'development') { process.exit(1); }\nconst password = 'demo1234';\n" });
   assert.equal(noted(outside).length, 1);
 });
+
+test('whole-branch round 2: a return elsewhere in the file is not a production refusal, a refusal in the guard block is', () => {
+  const r = run({ 'scripts/seed.ts': "if (process.env.NODE_ENV === 'production') console.log('production');\nfunction helper() { return 1; }\nconst password = 'demo1234';\n" });
+  assert.equal(noted(r).length, 0);
+  assert.equal(counted(r).length, 1);
+  const block = run({ 'scripts/seed.py': "if os.environ.get('ENV') == 'production':\n    sys.exit(1)\npassword = 'demo1234'\n" });
+  assert.equal(noted(block).length, 1);
+});

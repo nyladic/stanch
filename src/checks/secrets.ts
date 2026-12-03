@@ -55,9 +55,23 @@ const COMMENT_LINE = /^\s*(?:\/\/|#|\*|\/\*|--)/;
 /** The environment is production (== 'production'), or is not a development one (!= 'development'): the two conditions under which a guard refuses. A negated production test is the opposite and does not count. */
 const REFUSES_ON_PRODUCTION = /(?<!!)={2,3}\s*['"](?:production|prod)['"]|['"](?:production|prod)['"]\s*={2,3}|!={1,2}\s*['"](?:development|dev|test|local)['"]/i;
 
-/** A code line that tests the environment so it is true in production, followed within four lines by a refusal: the script stops in production. */
+const BLOCK_START = /[{:]\s*$/;
+const NEW_SCOPE = /\b(?:function|def|class)\b|=>/;
+/**
+ * A code line that tests the environment so it is true in production, with the refusal in the same statement (after the test on that line) or, when the line opens a block,
+ * in the next two lines before another function begins: the script stops in production. A return elsewhere in the file is not a refusal.
+ */
 function hasProductionGuard(lines: readonly string[]): boolean {
-  return lines.some((line, i) => !COMMENT_LINE.test(line) && ENV_WORD.test(line) && ENV_VALUE.test(line) && REFUSES_ON_PRODUCTION.test(line) && REFUSAL.test(lines.slice(i, i + 5).filter((l) => !COMMENT_LINE.test(l)).join('\n')));
+  return lines.some((line, i) => {
+    if (COMMENT_LINE.test(line) || !ENV_WORD.test(line) || !ENV_VALUE.test(line)) return false;
+    const test = REFUSES_ON_PRODUCTION.exec(line);
+    if (!test) return false;
+    if (REFUSAL.test(line.slice(test.index + test[0].length))) return true;
+    if (!BLOCK_START.test(line)) return false;
+    const body: string[] = [];
+    for (const next of lines.slice(i + 1, i + 3)) { if (COMMENT_LINE.test(next)) continue; if (NEW_SCOPE.test(next)) break; body.push(next); }
+    return REFUSAL.test(body.join('\n'));
+  });
 }
 
 export const id = 'secrets';
@@ -144,24 +158,59 @@ function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | nu
  * A Google API key (AIza...) in a Firebase client config ships in every app and website by design: Google's
  * guidance is to restrict it and rely on Firebase rules, not to hide it. HEURISTIC: a file counts as a Firebase
  * client config by its name (firebase_options.dart, google-services.json, GoogleService-Info.plist) or when it
- * carries a Firebase config marker. The same key shape elsewhere (a server file, a Gemini key) is still a secret.
+ * has a Firebase config marker in the same bracket group (a marker elsewhere in the file proves nothing). The same key shape elsewhere (a server file, a Gemini key) is still a secret.
  */
 const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g;
 const FIREBASE_CLIENT_FILE = /(?:^|\/)(?:firebase_options\.dart|google-services\.json|GoogleService-Info\.plist)$/;
 const FIREBASE_CONFIG_MARKER = /\b(?:authDomain|messagingSenderId|firebaseConfig|FirebaseOptions)\b/;
-export const isFirebaseClientFile = (file: SrcFile): boolean => FIREBASE_CLIENT_FILE.test(file.rel) || FIREBASE_CONFIG_MARKER.test(file.text);
+/** A Firebase client file by its name alone. */
+const isFirebaseNamedFile = (file: SrcFile): boolean => FIREBASE_CLIENT_FILE.test(file.rel);
 /** A line that names a non-Firebase use of the key (a Gemini, Maps or server key): such a key is a secret even in a file that has a Firebase config. */
 const NOT_FIREBASE_KEY_LINE = /gemini|generativ|palm|openai|vertex|maps|vision|translate|server|secret|private|admin|token/i;
-export const isPublicFirebaseKeyLine = (line: string): boolean => !NOT_FIREBASE_KEY_LINE.test(line);
+const OPENERS = '({[';
+const CLOSERS = ')}]';
+/** The text of the innermost bracket group around a position, from the start of the line that opens it, or null at the top level. */
+function enclosingGroup(text: string, pos: number): string | null {
+  let depth = 0;
+  let open = -1;
+  for (let i = pos - 1; i >= 0; i--) {
+    const ch = text.charAt(i);
+    if (CLOSERS.includes(ch)) depth++;
+    else if (OPENERS.includes(ch)) { if (depth === 0) { open = i; break; } depth--; }
+  }
+  if (open < 0) return null;
+  let end = text.length;
+  depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (OPENERS.includes(ch)) depth++;
+    else if (CLOSERS.includes(ch) && --depth === 0) { end = i + 1; break; }
+  }
+  return text.slice(text.lastIndexOf('\n', open) + 1, end);
+}
+/**
+ * Whether the Google key on this line is a public Firebase client key: the file is named like one, or the key sits inside the same bracket group
+ * as a Firebase config marker (authDomain, messagingSenderId, FirebaseOptions) and its line names no other use. A marker elsewhere in the file proves nothing.
+ */
+export function isPublicFirebaseKey(file: SrcFile, lineIndex: number): boolean {
+  if (isFirebaseNamedFile(file)) return true;
+  if (!FIREBASE_CONFIG_MARKER.test(file.text)) return false;
+  const line = file.lines[lineIndex] ?? '';
+  const at = line.search(/AIza/);
+  if (at < 0 || NOT_FIREBASE_KEY_LINE.test(line)) return false;
+  const start = file.lines.slice(0, lineIndex).reduce((n, l) => n + l.length + 1, 0);
+  const group = enclosingGroup(file.lines.join('\n'), start + at);
+  return group !== null && FIREBASE_CONFIG_MARKER.test(group);
+}
 export const isGoogleApiKey = (value: string): boolean => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
 
 function firebaseKeyFindings(ctx: Ctx, file: SrcFile): Finding[] {
   const out: Finding[] = [];
   const seen = new Set<string>();
   file.lines.forEach((line, i) => {
-    if (line.length > MAX_SCANNED_LINE_LENGTH || !isPublicFirebaseKeyLine(line)) return;
+    if (line.length > MAX_SCANNED_LINE_LENGTH) return;
     for (const match of line.matchAll(GOOGLE_API_KEY)) {
-      if (seen.has(match[0])) continue;
+      if (seen.has(match[0]) || !isPublicFirebaseKey(file, i)) continue;
       seen.add(match[0]);
       ctx.masker.register(match[0], 'google api key');
       out.push({ ...mk(ctx, { check: 'config.firebase_public_key', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: file.rel, line: i + 1,
@@ -173,7 +222,7 @@ function firebaseKeyFindings(ctx: Ctx, file: SrcFile): Finding[] {
 }
 
 /** A credential name assigned a literal on a line where no known key format matched. */
-function credentialFindings(ctx: Ctx, site: LineSite, isFirebaseFile: boolean): Finding[] {
+function credentialFindings(ctx: Ctx, site: LineSite): Finding[] {
   const out: Finding[] = [];
   CREDENTIAL_ASSIGN.lastIndex = 0;
   for (const match of site.line.matchAll(CREDENTIAL_ASSIGN)) {
@@ -183,7 +232,7 @@ function credentialFindings(ctx: Ctx, site: LineSite, isFirebaseFile: boolean): 
     // and the value must be a literal, never a read from the environment.
     if (inString(site.line, match.index) || ENV_READ.test(site.line.slice(match.index))) continue;
     if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value)) continue;
-    if (NOT_A_CREDENTIAL_NAME.test(name) || (isFirebaseFile && isGoogleApiKey(value) && isPublicFirebaseKeyLine(site.line))) continue;
+    if (NOT_A_CREDENTIAL_NAME.test(name) || (isGoogleApiKey(value) && isPublicFirebaseKey(site.file, site.lineNumber - 1))) continue;
     ctx.masker.register(value, 'credential');
     // A known password in a seed or demo script is a development convenience: noted when the script refuses to run in production, low otherwise.
     const isSeedPassword = SEED_FILE.test(site.file.rel) && PASSWORD_NAME.test(name);
@@ -194,7 +243,7 @@ function credentialFindings(ctx: Ctx, site: LineSite, isFirebaseFile: boolean): 
   return out;
 }
 
-function lineFindings(state: ScanState, site: LineSite, isDocFile: boolean, isFirebaseFile: boolean): Finding[] {
+function lineFindings(state: ScanState, site: LineSite, isDocFile: boolean): Finding[] {
   const { ctx } = state;
   const hits = matchLine(site.line);
   for (const hit of hits) { ctx.masker.register(hit.value, hit.type); state.treeValues.add(hit.value); }
@@ -203,7 +252,7 @@ function lineFindings(state: ScanState, site: LineSite, isDocFile: boolean, isFi
   const envName = SERVICE_ROLE_ENV_NAME.exec(site.line)?.[1];
   if (envName !== undefined && !site.file.rel.endsWith(SECRETS_PYTHON_EXTENSION)) return serviceRoleEnvFinding(state, site, envName);
   const out = hits.flatMap((hit) => hitFinding(state, site, hit) ?? []);
-  if (!hits.length && !isDocFile && !site.isTestFile && envName === undefined) out.push(...credentialFindings(ctx, site, isFirebaseFile));
+  if (!hits.length && !isDocFile && !site.isTestFile && envName === undefined) out.push(...credentialFindings(ctx, site));
   return out;
 }
 
@@ -234,11 +283,10 @@ function scanFile(state: ScanState, file: SrcFile): Finding[] {
   const isTestFile = inTestPath || isExampleFile(file.rel);
   const isDocFile = DOC_FILE.test(file.rel);
   registerPrivateKeys(state.ctx, file);
-  const isFirebaseFile = isFirebaseClientFile(file);
-  const out: Finding[] = isFirebaseFile ? firebaseKeyFindings(state.ctx, file) : [];
+  const out: Finding[] = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
   file.lines.forEach((line, i) => {
     if (line.length > MAX_SCANNED_LINE_LENGTH) return;
-    out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile, isFirebaseFile));
+    out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile));
   });
   if (!isTestFile && !isDocFile) out.push(...namedWebhookFindings(state.ctx, file));
   return out;
