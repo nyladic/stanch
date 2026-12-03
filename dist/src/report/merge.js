@@ -138,7 +138,7 @@ function settle(merged) {
     const copies = merged.merged ?? [];
     // The entry's title, why, fix and first action all come from one member: the highest severity one (a scan finding, then the
     // clearest phrasing, among equals). A field that member leaves empty stays empty: text from another member would describe another problem.
-    const earlier = copies.find((copy) => copy.sid !== undefined && !!copy.anchor) ?? copies.find((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor);
+    const earlier = [...copies].filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => (x.sid ?? '').localeCompare(y.sid ?? '')).at(0) ?? copies.find((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor);
     let lead;
     if (copies.length > 1) {
         const top = Math.max(...copies.map((copy) => SEV[copy.severity]));
@@ -159,26 +159,36 @@ function settle(merged) {
                 merged.who_acts = lead.who_acts;
             else
                 delete merged.who_acts;
-            // The entry is the lead (id, class, check, resource, place and text agree); the first copy is then listed with the others.
-            merged.id = lead.id;
-            // Class, check and resource form the stored identity: a copy carried from an earlier run keeps them so its id never moves.
+            // Two kinds of field. Presentation (title, why, fix, first action, who acts) is the lead's. Identity is everything the store
+            // keys or matches on (id, check, resource, class, check version, file, place, sid): the earliest stored copy's when one exists, else the lead's,
+            // so merging in another order or with a stronger copy in another file never gives a carried finding a new id.
             const identity = earlier ?? lead;
+            merged.id = identity.id;
             merged.class = identity.class;
             merged.check = identity.check;
             merged.resource = identity.resource;
-            merged.file = lead.file;
-            merged.line = lead.line;
-            if (lead.end_line === undefined)
+            merged.file = identity.file;
+            merged.line = identity.line;
+            if (identity.end_line === undefined)
                 delete merged.end_line;
             else
-                merged.end_line = lead.end_line;
+                merged.end_line = identity.end_line;
+            if (identity.check_version === undefined)
+                delete merged.check_version;
+            else
+                merged.check_version = identity.check_version;
+            if (identity.sid === undefined)
+                delete merged.sid;
+            else
+                merged.sid = identity.sid;
         }
     }
-    const stands = lead ?? copies[0];
+    const stands = lead ? (earlier ?? lead) : copies[0]; // the copy the entry's identity is, listed apart from the others
     const folded = copies.filter((copy) => copy !== stands);
     if (stands && folded.length > 0) {
         const seen = new Set();
         const place = (g) => `${g.id}|${g.check}|${g.file}|${g.line}`;
+        seen.add(place(stands));
         merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])].filter((g) => !seen.has(place(g)) && !!seen.add(place(g)));
     }
     merged.evidences = distinctEvidence(merged.evidences);

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { scan } from '../src/scan.js';
 import { mergeFindings } from '../src/report/index.js';
 import { f } from './helpers.js';
+import { canonicalBase } from '../src/store/index.js';
 
 function proj(files: Raw) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-p2-'));
@@ -218,7 +219,23 @@ test('a carried finding keeps its check and resource when a stronger lead takes 
   const lead = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.y.b', resource: 'two', class: 'logic', file: 'm.sql', line: 11, severity: 'critical', title: 'Stronger', same_as: 'S-001', merged_from: [{ ...carried }] });
   const e = mergeFindings([{ ...carried }, { ...lead }])[0]!;
   assert.deepEqual([e.title, e.check, e.resource, e.class], ['Stronger', 'ai.x.a', 'one', 'database']);
-  assert.deepEqual((e.merged_from ?? []).map((x) => x.id), ['S-001']);
+  assert.deepEqual([e.id, ...(e.merged_from ?? []).map((x) => x.id)], ['S-001', 'A-2']);
+});
+test('the store key of a merged entry is the same in both orders and across files, and a carried finding keeps its id and sid', () => {
+  const carried = a({ id: 'S-001', sid: 'S-001', anchor: 'anchor-text', sources: ['ai:access'], check: 'ai.x.a', check_version: '2', resource: 'one', class: 'database', file: 'old.ts', line: 10, severity: 'low', title: 'Carried' });
+  const strong = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.x.a', resource: 'one', class: 'logic', file: 'new.ts', line: 11, severity: 'critical', title: 'Stronger', evidence: 'strong evidence' });
+  const plain = a({ id: 'A-3', sources: ['ai:flows'], check: 'ai.x.a', resource: 'one', class: 'database', file: 'old.ts', line: 12, severity: 'low', title: 'Unversioned copy', evidence: 'plain evidence' });
+  const key = (e: Raw): string => `${canonicalBase(e, e.check_version)}|${e.file}`;
+  const keys = new Set<string>();
+  for (const order of [[carried, strong, plain], [plain, strong, carried], [strong, plain, carried]]) {
+    const out = mergeFindings(order.map((x) => ({ ...x })));
+    assert.equal(out.length, 1);
+    const e = out[0]!;
+    assert.deepEqual([e.id, e.sid, e.title, e.severity], ['S-001', 'S-001', 'Stronger', 'critical']);
+    keys.add(key(e));
+  }
+  assert.equal(keys.size, 1, [...keys].join(' ; '));
+  assert.equal([...keys][0], `${canonicalBase({ check: 'ai.x.a', resource: 'one', anchor: 'anchor-text' }, '2')}|old.ts`);
 });
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
