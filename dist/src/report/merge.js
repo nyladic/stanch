@@ -158,8 +158,11 @@ function settle(merged) {
                 merged.who_acts = lead.who_acts;
             else
                 delete merged.who_acts;
-            // The entry is the lead (id, place and text agree); the first copy is then listed with the others.
+            // The entry is the lead (id, class, check, resource, place and text agree); the first copy is then listed with the others.
             merged.id = lead.id;
+            merged.class = lead.class;
+            merged.check = lead.check;
+            merged.resource = lead.resource;
             merged.file = lead.file;
             merged.line = lead.line;
             if (lead.end_line === undefined)
@@ -171,7 +174,7 @@ function settle(merged) {
     const stands = lead ?? copies[0];
     const folded = copies.filter((copy) => copy !== stands);
     if (stands && folded.length > 0)
-        merged.merged_from = folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]);
+        merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])];
     merged.evidences = distinctEvidence(merged.evidences);
     // Identity anchor (spec 0.2 R1.3): the scan finding's own matched text when a scan source exists, else the
     // smallest evidence line in sorted order. Never the order the passes happened to arrive in.

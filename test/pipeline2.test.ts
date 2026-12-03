@@ -195,6 +195,24 @@ test('the lead may be the later copy: the entry stands at its place and the othe
     assert.deepEqual((e.merged_from ?? []).map((x) => [x.title, x.line]), [['Orders lack paging', 10]]);
   }
 });
+test('when the lead is the later copy the entry is the lead whole: class, check and resource come with its id, place and text', () => {
+  const lo = a({ id: 'A-1', sources: ['ai:access'], class: 'logic', check: 'ai.x.paging', resource: 'public.orders', file: 'm.sql', line: 10, severity: 'low', title: 'Orders lack paging' });
+  const hi = a({ id: 'A-2', sources: ['ai:logic'], class: 'logic', check: 'ai.x.sql', resource: 'public.orders', file: 'm.sql', line: 11, severity: 'critical', title: 'Orders built from raw SQL' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.id, e.check, e.title], ['A-2', 'ai.x.sql', 'Orders built from raw SQL']);
+  }
+});
+test('a lead that already carries merged_from keeps those copies when it is merged again', () => {
+  const old = a({ id: 'OLD-1', sources: ['ai:flows'], check: 'ai.x.a', resource: 'public.orders', file: 'm.sql', line: 12, severity: 'low', title: 'Older copy' });
+  const hi = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.x.a', resource: 'public.orders', file: 'm.sql', line: 10, severity: 'critical', title: 'Orders built from raw SQL', merged_from: [old] });
+  const lo = a({ id: 'A-1', sources: ['ai:access'], check: 'ai.x.a', resource: 'public.orders', file: 'm.sql', line: 11, severity: 'low', title: 'Orders lack paging' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.equal(e.id, 'A-2');
+    assert.deepEqual((e.merged_from ?? []).map((x) => x.id).sort(), ['A-1', 'OLD-1']);
+  }
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };
