@@ -1,0 +1,116 @@
+name: release
+# A push to main opens or updates one release pull request. Merging it tags the release.
+# Rules and why: CONTRIBUTING.md "Releasing". Our own scripts, because the usual tools cannot keep
+# a hand-written CHANGELOG, rebuild the committed dist/ and sync plugin.json in one pull request.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release-pr:
+    if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the bump reads every commit since the last tag
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Plan the release
+        id: plan
+        run: |
+          set -euo pipefail
+          node scripts/release.mjs plan | tee plan.txt
+          if grep -q '^No release' plan.txt; then echo "release=no" >> "$GITHUB_OUTPUT"; else echo "release=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Write the release
+        if: steps.plan.outputs.release == 'yes'
+        id: apply
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B release/next
+          node scripts/release.mjs apply
+          npm ci
+          npm run build
+          node scripts/sync-version.mjs --check
+          git add package.json package-lock.json CHANGELOG.md README.md .claude-plugin dist
+          git commit -m "chore(release): $(node -p "require('./package.json').version")"
+          git push --force origin release/next
+      - name: Open or update the release pull request
+        if: steps.plan.outputs.release == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          title="chore(release): ${version}"
+          { echo "Merging this pull request tags v${version}, creates the GitHub release and runs the full tests on the tag."; echo; echo '```'; cat plan.txt; echo '```'; } > body.md
+          n="$(gh pr list --head release/next --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$n" ]; then gh pr edit "$n" --title "$title" --body-file body.md
+          else gh pr create --head release/next --base main --title "$title" --body-file body.md; fi
+
+  tag:
+    if: "${{ startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.make.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Tag and publish the release
+        id: make
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          case "$SUBJECT" in "chore(release): ${version}"*) ;; *) echo "The commit says '${SUBJECT%%$'\n'*}' but package.json says ${version}"; exit 1;; esac
+          node scripts/sync-version.mjs --check
+          node scripts/release.mjs notes "$version" > notes.md
+          test -s notes.md
+          gh release create "v${version}" --target "$GITHUB_SHA" --title "v${version}" --notes-file notes.md
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: tag
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.tag.outputs.tag }}
+    permissions:
+      contents: read
+
+  mark-failed:
+    needs: [tag, tests]
+    if: "${{ always() && needs.tag.result == 'success' && needs.tests.result != 'success' }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Mark the release as failed and say why
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json body --jq .body > notes.md
+          { echo "FAILED: the full tests did not pass on this tag. Do not use this release. Details: ${RUN_URL}"; echo; cat notes.md; } > failed.md
+          gh release edit "$TAG" --prerelease --title "$TAG (tests failed)" --notes-file failed.md
+          echo "Tests failed on ${TAG}: ${RUN_URL}"
+          exit 1

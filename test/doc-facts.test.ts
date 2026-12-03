@@ -49,7 +49,7 @@ test('the title limit is 72 in CONTRIBUTING, the lint workflow and the PR rule',
 test('the workflows pin every action by full commit sha', () => {
   const dir = path.join(root, '.github/workflows');
   for (const f of fs.readdirSync(dir)) {
-    for (const m of read(`.github/workflows/${f}`).matchAll(/uses:\s*(\S+)/g)) assert.match(m[1]!, /@[0-9a-f]{40}$/, `${f}: ${m[1]} is not pinned`);
+    for (const m of read(`.github/workflows/${f}`).matchAll(/uses:\s*(?!\.\/)(\S+)/g)) assert.match(m[1]!, /@[0-9a-f]{40}$/, `${f}: ${m[1]} is not pinned`);
   }
 });
 
