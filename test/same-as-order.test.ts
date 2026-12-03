@@ -32,3 +32,20 @@ test('two unrelated findings with no link stay two', () => {
   const b = f({ id: 'G-001', check: 'ai.general.b', resource: 'r2', class: 'config', file: 'x.php', line: 90, sources: ['ai:general'], title: 'Beta other issue' });
   assert.equal(mergeFindings([a, b]).length, 2);
 });
+
+test('a joined entry unions sources, evidence and the highest severity, and a scan entry keeps its title', () => {
+  const scanned = f({ id: 'S-001', check: 'config.debug', resource: 'POST /pay', class: 'flows', severity: 'low', file: FILE, line: 14, title: 'Duplicate charges on the pay route', evidence: 'scan text', sources: ['scan:config.debug'] });
+  const repeat = f({ id: 'L-001', check: 'ai.logic.other', resource: 'other', class: 'logic', severity: 'critical', file: FILE, line: 80, title: 'Far away repeat', evidence: 'logic text', sources: ['ai:logic'], same_as: 'M-009' });
+  const named = f({ id: 'M-009', check: 'ai.money-data.named', resource: 'POST /named', class: 'flows', severity: 'medium', file: FILE, line: 14, title: 'Duplicate charges can happen on retry', evidence: 'money text', sources: ['ai:money-data'] });
+  const out = mergeFindings([repeat, scanned, named].map((g) => ({ ...g, sources: [...g.sources] })));
+  assert.equal(out.length, 1, JSON.stringify(idsOf(out)));
+  const [one] = out;
+  assert.equal(one?.title, 'Duplicate charges on the pay route');
+  assert.equal(one?.severity, 'critical');
+  assert.deepEqual([...(one?.sources ?? [])].sort(), ['ai:logic', 'ai:money-data', 'scan:config.debug']);
+});
+
+test('the same input order gives the same entry and the same ids every time', () => {
+  const run = () => idsOf(mergeFindings([logic, general, money].map((g) => ({ ...g, sources: [...g.sources] }))));
+  assert.deepEqual(run(), run());
+});
