@@ -73,7 +73,7 @@ function wrapperGradle(ctx: Ctx): (rel: string) => boolean {
   };
 }
 
-const BY_HAND_NOTE = (rel: string): string => `${rel}: check by hand: this Android wrapper has no gradle.lockfile, so its Gradle dependencies were not checked (the app's own dependencies are in its pubspec.lock or JS lockfile, which were). Run "cd android && ./gradlew dependencies --write-locks" and scan again`;
+const BY_HAND_NOTE = (rel: string): string => `${rel}: this Android wrapper has no gradle.lockfile, so its Gradle dependencies were not checked (the app's own dependencies are in its pubspec.lock or JS lockfile, which were). To check them, run "cd android && ./gradlew dependencies --write-locks", then scan again.`;
 
 /** Manifests whose lockfile is missing from their folder and every parent folder, with the note for each. A wrapper Gradle file goes to byHand. */
 function unlockedManifests(paths: readonly string[], isWrapper: (rel: string) => boolean = () => false): { rel: string; why: string; byHand?: true }[] {

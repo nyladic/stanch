@@ -91,6 +91,8 @@ function overviewData(w) {
         s.push({ h: 'Needs a human look', p: ['Likely critical, but Stanch could not confirm them.'], ul: w.doubtful.map((g) => `${g.file}:${g.line} ${g.title}`).map(m) });
     s.push({ h: 'What passed', p: [w.passed.length ? `No problems found in: ${w.passed.join(', ')}.` : 'Nothing was cleared with certainty.', w.caveat].map(m) });
     s.push({ h: 'Not checked', ul: (w.notChecked.length ? w.notChecked : ['Nothing was skipped.']).map(m) });
+    if (w.byHand.length)
+        s.push({ h: 'Check by hand', p: ['Stanch could not check these itself. Each is a short job for you, and none of them changes the verdict.'].map(m), ul: w.byHand.map(m) });
     if (w.coverage) {
         const cov = w.coverage;
         s.push({ h: 'What was read, by language', p: ['Rule-checked means plain code rules ran. AI-reviewed means an AI pass may read the file, with no parser behind it, so quality varies. Deep means route and sign-in rules for a named framework matched here.'], table: { head: COVERAGE_HEAD, rows: cov.languages.map(coverageCells) } });

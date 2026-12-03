@@ -300,6 +300,8 @@ export interface ReportInput {
   findings: Finding[];
   checked?: string[];
   notRun?: string[];
+  /** Notes to check by hand: shown in their own section, never counted in the verdict. */
+  byHand?: string[];
   claims?: JudgedClaim[];
   answers?: JudgedClaim[];
   unread?: { pass: string; files: string[] }[];

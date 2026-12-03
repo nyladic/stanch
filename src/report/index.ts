@@ -28,6 +28,9 @@ const ANSWERS_PASS = 'money-data';
 
 const STACK_STEP = 'stack';
 
+/** The scan's note id for a file the user checks by hand (set in checks/deps.ts). */
+const BY_HAND_CHECK = 'dependency_advisory_by_hand';
+
 const INDEX_CLAIMS_PASS = 'claims';
 
 export { mergeFindings, verdictFor, renderReport, renderHtml, groupFindings, validateEnvelope, salvageEnvelope };
@@ -128,6 +131,8 @@ interface ScanRead {
   /** Advisories for development tools only never become problems; they are listed in a folded note. */
   devTools: Finding[];
   checked: string[];
+  /** Scan notes the user checks by hand; they never touch the verdict. */
+  byHand: string[];
   scope: string[];
   /** Set only when the scan is done and current, which is what makes a run complete. */
   fingerprint: string | null;
@@ -153,7 +158,9 @@ function readFinishedScan(shape: EnvelopeShape): Omit<ScanRead, 'footer'> {
   const coverageGaps: Gaps = { unfinished: notRun.some((entry) => entry.check !== STACK_STEP) ? ['scan coverage'] : [], notRun: [] };
   const excluded = shape.excluded.map((entry) => `Excluded ${asText(fieldsOf(entry)['path'])}: ${asText(fieldsOf(entry)['why'])}`);
   const notes: Gaps = { unfinished: [], notRun: [...excluded] };
+  const byHand = (Array.isArray(fields['notApplicable']) ? fields['notApplicable'] : []).map(fieldsOf).filter((entry) => entry['check'] === BY_HAND_CHECK).map((entry) => asText(entry['why']));
   return {
+    byHand,
     gaps: joinGaps(notes, stackGaps, coverageGaps, { unfinished: [], notRun: [...notRun.map((entry) => entry.line), ...shape.errors.map((error) => `scan: ${asText(error)}`)] }),
     findings: findings.filter((finding) => !finding.devOnly),
     devTools: findings.filter((finding) => finding.devOnly),
@@ -166,7 +173,7 @@ function readFinishedScan(shape: EnvelopeShape): Omit<ScanRead, 'footer'> {
 function readScan(stanchDir: string, currentFingerprint: string): ScanRead {
   const read = readMaskedValue(path.join(stanchDir, FILES.scan));
   const footer = fieldsOf(read.data)['footer'];
-  const unread = (gaps: Gaps): ScanRead => ({ gaps, findings: [], devTools: [], checked: [], scope: [], fingerprint: null, footer: isText(footer) ? footer : '' });
+  const unread = (gaps: Gaps): ScanRead => ({ gaps, findings: [], devTools: [], checked: [], byHand: [], scope: [], fingerprint: null, footer: isText(footer) ? footer : '' });
 
   const envelope = read.error ? { ok: false as const, problems: [read.error] } : readEnvelope(read.data, { kind: 'scan', pass: 'scan' });
   if (!envelope.ok) return unread(didNotFinish('scan', `invalid: ${envelope.problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')}`));
@@ -396,7 +403,7 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
 
   const view: ReportInput = structuredClone({
     meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
-    checked: [...scan.checked, ...passes.checked], notRun: [...gaps.notRun], claims: passes.claims, answers: passes.answers, unread: passes.unread,
+    checked: [...scan.checked, ...passes.checked], byHand: scan.byHand, notRun: [...gaps.notRun], claims: passes.claims, answers: passes.answers, unread: passes.unread,
     ...(map.coverage ? { coverage: map.coverage } : {}),
     verdictInfo, footer: scan.footer, scanDone: scan.fingerprint !== null,
   });

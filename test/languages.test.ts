@@ -266,7 +266,7 @@ test('31 deps: a Flutter app android wrapper without gradle.lockfile is a by-han
     const osv = recordingOsv();
     const res = scan(repo({ 'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'pubspec.lock': 'x\n', [gradle]: 'x\n', 'lib/main.dart': 'void main() {}\n' }), { ...NO_NPM, osvBin: osv.bin });
     assert.deepEqual(advisoryNotes(res, 'notRun'), [], gradle);
-    const byHand = advisoryNotes(res, 'notApplicable').filter((why: string) => why.startsWith(`${gradle}: check by hand`));
+    const byHand = advisoryNotes(res, 'notApplicable').filter((why: string) => why.startsWith(`${gradle}: this Android wrapper`));
     assert.equal(byHand.length, 1, gradle);
     assert.ok(byHand[0]?.includes(GRADLE_CMD), gradle);
     assert.ok(res.scan.checked.includes('config.dependency_advisory'), 'the advisory check still counts as run');
@@ -278,7 +278,7 @@ test('31 deps: an Expo or React Native app android wrapper without gradle.lockfi
     const osv = recordingOsv();
     const res = scan(repo({ 'package.json': JSON.stringify({ name: 'a', dependencies: { [dep]: '1.0.0' } }), 'package-lock.json': '{}\n', 'android/app/build.gradle': 'x\n', 'App.tsx': 'export {};\n' }), { audit: true, history: false, npmBin: '/nonexistent/npm', osvBin: osv.bin });
     assert.deepEqual(advisoryNotes(res, 'notRun').filter((why: string) => why.includes('build.gradle')), [], dep);
-    const byHand = advisoryNotes(res, 'notApplicable').filter((why: string) => why.startsWith('android/app/build.gradle: check by hand'));
+    const byHand = advisoryNotes(res, 'notApplicable').filter((why: string) => why.startsWith('android/app/build.gradle: this Android wrapper'));
     assert.equal(byHand.length, 1, dep);
     assert.ok(byHand[0]?.includes(GRADLE_CMD), dep);
   }
@@ -287,7 +287,7 @@ test('31 deps: an Expo or React Native app android wrapper without gradle.lockfi
 test('31 deps: the strict rule stays for a plain Gradle app, a Gradle file outside android/, and a Flutter app with no pubspec.lock', { skip: win }, () => {
   const spring = scan(repo({ 'build.gradle': 'x\n', 'src/main/java/A.java': 'class A {}\n' }), { ...NO_NPM, osvBin: recordingOsv().bin });
   assert.match(advisoryNotes(spring, 'notRun').join('\n'), /build\.gradle: not checked: no lockfile \(gradle\.lockfile\)/);
-  assert.deepEqual(advisoryNotes(spring, 'notApplicable').filter((why: string) => why.includes('check by hand')), []);
+  assert.deepEqual(advisoryNotes(spring, 'notApplicable').filter((why: string) => why.includes('this Android wrapper')), []);
   const flutter = { 'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'pubspec.lock': 'x\n', 'lib/main.dart': 'void main() {}\n' };
   const outside = scan(repo({ ...flutter, 'tools/build.gradle': 'x\n', 'android-notes/build.gradle': 'x\n' }), { ...NO_NPM, osvBin: recordingOsv().bin });
   const outsideWhy = advisoryNotes(outside, 'notRun').join('\n');
