@@ -36,6 +36,8 @@ Claims entry. Every item in `claims` has exactly this shape, for example:
 - `claim_id` is the id from map.json claims. Never leave it out, and never use `claim` or `verdict` keys.
 - Write `"claims": []` unless you judge a map claim.
 
+Safe by design: code that checks the environment and refuses or does nothing in production is not a production risk. A seed or demo script that exits when the environment is production is the usual case. Report it at most low, and only when the guard itself is wrong (it tests the wrong variable, can be skipped, or defaults to running). Code that can run in production with no guard is still a finding.
+
 Shard. You may get a shard id `n` and a shard file list from the scope plan in map.json. Then your only write is `.stanch/ai-flows-<n>.json` and the envelope carries `"shard": n`. With no shard id (a one-shard plan), write `.stanch/ai-flows.json` and leave `shard` out.
 Read every file in your shard before you deep-dive: first open each listed file once (a skim for what it does and what it touches), then go deep on the risky ones. Budget turns so no file is skipped. If you cannot read a file, or run out of turns, list it in `excluded` with a reason and set `status` to `partial`. A listed file that is neither in `scope` nor in `excluded` makes the report call this pass partial.
 
