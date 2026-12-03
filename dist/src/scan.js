@@ -5,6 +5,10 @@ import { computeFingerprint } from './fingerprint.js';
 import { redactInPlace } from './redact.js';
 import { sweepStanch } from './envelope.js';
 import { privateDir, harden, writeJsonFile } from './fsutil.js';
+import fs from 'node:fs';
+import { open as openStore } from './store/index.js';
+import { buildChecklist, readBaseline } from './recheck.js';
+import { estimateFor, planTotals } from './estimate.js';
 import { buildMap } from './map.js';
 import * as secrets from './checks/secrets.js';
 import * as database from './checks/database.js';
@@ -87,19 +91,47 @@ export function scan(rootArg, opts = {}) {
         ctx.errors.push('files changed during the scan');
         ctx.notRun.push({ check: 'scan', why: 'files changed during the scan' });
     }
-    const map = buildMap(ctx, { light: opts.light === true, findings, fingerprint });
+    const light = opts.light === true;
+    const baseline = opts.recheck === true && !light ? readBaseline(root) : null;
+    const records = opts.recheck === true && !light ? storedRecords(root) : [];
+    const OPEN = new Set(['open', 'in_progress', 'failed', 'unverified', 'fixed']);
+    const openFiles = records.filter((r) => OPEN.has(r.status)).flatMap((r) => (r.file === undefined ? [] : [r.file]));
+    const out = {};
+    const map = buildMap(ctx, { light, findings, fingerprint, ...(opts.recheck === true && !light ? { recheck: { baseline, openFiles } } : {}), out });
+    const totals = planTotals(map.scopePlan);
+    if (!light && totals.subagents > 0)
+        map.estimate = estimateFor(totals, opts.model);
+    const carried = out.carried ? { ...out.carried, fingerprint } : undefined;
+    const checklist = baseline ? buildChecklist(root, baseline, map.scopePlan, records, fingerprint) : undefined;
     const envelope = buildEnvelope(ctx, findings, fingerprint);
     // final sweep: every string passes the trusted masker, so no raw secret or URL password survives anywhere we write
     const mask = (text) => ctx.masker.text(text);
     redactInPlace(envelope, mask);
     redactInPlace(map, mask);
-    return { scan: envelope, map, ctx: { fileCount: ctx.files.length } };
+    return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}) };
+}
+/** The findings memory's records, for a re-check. An absent memory is no records. */
+function storedRecords(root) {
+    const store = openStore(root, { readonly: true });
+    try {
+        return store.list();
+    }
+    finally {
+        store.close();
+    }
 }
 export function writeOutputs(rootArg, res) {
     const dir = path.join(path.resolve(rootArg), STANCH_DIR);
     privateDir(dir);
     writeJsonFile(path.join(dir, FILES.scan), res.scan);
     writeJsonFile(path.join(dir, FILES.map), res.map);
+    // Re-check material belongs to this scan only: a later scan must never read an older one's.
+    for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]]) {
+        if (value)
+            writeJsonFile(path.join(dir, name), value);
+        else
+            fs.rmSync(path.join(dir, name), { force: true });
+    }
     harden(dir);
     return dir;
 }

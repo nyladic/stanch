@@ -2,6 +2,7 @@ import { replay } from './checks/database.js';
 import { extractClaims } from './checks/claims.js';
 import { isCode } from './context.js';
 import { buildScopePlan } from './plan.js';
+import { applyRecheck, withHashes } from './recheck.js';
 import { buildCoverage } from './coverage.js';
 import { collectMobile } from './checks/mobile.js';
 import { captured } from './text.js';
@@ -56,7 +57,19 @@ function collectEnv(ctx) {
     }
     return [...env.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
-export function buildMap(ctx, { light = false, findings = [], fingerprint = null } = {}) {
+/** The plan for this run: light as asked; otherwise full, narrowed to what changed when a re-check was asked for. */
+function planFor(ctx, claims, opts, out) {
+    const full = buildScopePlan(ctx, claims, { light: opts.light, findings: opts.findings });
+    if (opts.light)
+        return full;
+    if (opts.recheck === undefined)
+        return withHashes(ctx, full);
+    const result = applyRecheck({ ctx, full, claims, baseline: opts.recheck.baseline, openFiles: opts.recheck.openFiles });
+    if (result.carried)
+        out.carried = result.carried;
+    return result.plan;
+}
+export function buildMap(ctx, { light = false, findings = [], fingerprint = null, recheck, out = {} } = {}) {
     const state = replay(ctx);
     const tables = [...state.tables.values()].filter((t) => t.declared).sort((a, b) => a.name.localeCompare(b.name))
         .map((t) => ({ name: t.name, file: t.file, line: t.line, columns: t.columns, rls: t.rls, policies: [...t.policies.keys()].sort() }));
@@ -75,6 +88,6 @@ export function buildMap(ctx, { light = false, findings = [], fingerprint = null
         mobile: collectMobile(ctx),
         coverage: buildCoverage(ctx),
         fingerprint,
-        scopePlan: { ...buildScopePlan(ctx, claims, { light, findings }), fingerprint },
+        scopePlan: { ...planFor(ctx, claims, { light, findings, recheck }, out), fingerprint },
     };
 }

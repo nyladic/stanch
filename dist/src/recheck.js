@@ -1,0 +1,158 @@
+// Re-check: what changed since the last complete full run, and what that run's review still covers.
+// Hashes are of file bytes, not of git, so an uncommitted edit counts as a change.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { FILES, AI_PASSES, RECHECK_MAX_SHARE, WINDOW_LINES } from './config.js';
+import { readMaskedValue } from './envelope.js';
+import { privateFile } from './fsutil.js';
+import { normalizePath } from './paths.js';
+import { shard } from './plan.js';
+import { isRecord } from './parse.js';
+import { mapPasses } from './shapes.js';
+export { RECHECK_MAX_SHARE, WINDOW_LINES };
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+/** sha256 of the bytes of each file that can be read, by path. */
+export function hashFiles(root, rels) {
+    const out = {};
+    for (const rel of rels) {
+        try {
+            out[rel] = sha256(fs.readFileSync(path.join(root, rel)));
+        }
+        catch { /* a missing file has no hash */ }
+    }
+    return out;
+}
+/** sha256 of the lines around `line`, or null when the file cannot be read. */
+export function windowHash(root, file, line) {
+    try {
+        const lines = fs.readFileSync(path.join(root, file), 'utf8').split('\n');
+        return sha256(lines.slice(Math.max(0, line - 1 - WINDOW_LINES), line + WINDOW_LINES).join('\n'));
+    }
+    catch {
+        return null;
+    }
+}
+/** What defines the scan's plan: the passes and the entry-point files. A change here means the plan itself changed. */
+export function planSignature(ctx) {
+    return sha256(JSON.stringify({ passes: AI_PASSES, entries: [...new Set(ctx.entries.map((e) => e.file))].sort() }));
+}
+const isBaseline = (d) => isRecord(d) && d['version'] === 1 && typeof d['date'] === 'string' && isRecord(d['fileHashes']) && typeof d['planSignature'] === 'string' && Array.isArray(d['findings']) && Array.isArray(d['judged']) && Array.isArray(d['claims']) && isRecord(d['windows']);
+export function readBaseline(dir) {
+    const read = readMaskedValue(path.join(dir, '.stanch', FILES.baseline));
+    const d = read.data;
+    return isBaseline(d) ? d : null;
+}
+export function writeBaseline(dir, baseline) {
+    privateFile(path.join(dir, '.stanch', FILES.baseline), JSON.stringify(baseline) + '\n');
+}
+// ---- importers (HEURISTIC)
+const IMPORT_LINE = /^\s*(?:import\b|from\b|use\b|using\b|require\b|require_relative\b|include\b|#\s*include\b|extern\s+crate\b|mod\b|@import\b|export\b[^\n]*\bfrom\b)|\brequire\s*\(|\bimport\s*\(|\bfrom\s+['"]|\bload\s*\(?\s*['"]/;
+const GENERIC_STEMS = new Set(['index', 'main', 'mod', '__init__', 'init', 'lib', 'app', 'default']);
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Words an import of this file would use: its path without extension, the same with dots, and its name (its folder for index-like names). */
+function moduleNames(rel) {
+    const noExt = rel.replace(/\.[^./]+$/, '');
+    const parts = noExt.split('/');
+    const stem = parts[parts.length - 1] ?? noExt;
+    const name = GENERIC_STEMS.has(stem) && parts.length > 1 ? (parts[parts.length - 2] ?? stem) : stem;
+    return [...new Set([noExt, noExt.replace(/\//g, '.'), name])];
+}
+/**
+ * HEURISTIC, not parsing: a planned file imports a changed file when an import line of it names the changed file's
+ * path or module name as a whole word. It can miss an import written another way and can name a file that only
+ * shares a word. The report says so. Returns the importing files, never a changed file itself.
+ */
+export function importersOf(ctx, changed, planned) {
+    const patterns = changed.flatMap((rel) => moduleNames(rel).map((name) => ({ rel, re: new RegExp(`(?<![\\w])${escapeRe(name)}(?![\\w])`) })));
+    const changedSet = new Set(changed);
+    const hits = [];
+    for (const file of ctx.files) {
+        if (!planned.has(file.rel) || changedSet.has(file.rel))
+            continue;
+        const importLines = file.lines.filter((line) => IMPORT_LINE.test(line));
+        if (patterns.some((p) => p.rel !== file.rel && importLines.some((line) => p.re.test(line))))
+            hits.push(file.rel);
+    }
+    return hits.sort();
+}
+// ---- the re-check plan
+const DATE_LENGTH = 10;
+const plannedFiles = (plan) => [...new Set(Object.values(plan.passes).flatMap((pass) => pass.files))].sort();
+const skippedPass = () => ({ files: [], shards: [], skipped: true });
+/** The full plan with its file hashes, which is what a full run stores for the next re-check. */
+export function withHashes(ctx, full) {
+    return { ...full, fileHashes: hashFiles(ctx.root, plannedFiles(full)), planSignature: planSignature(ctx) };
+}
+export function applyRecheck({ ctx, full, claims, baseline, openFiles }) {
+    const hashed = withHashes(ctx, full);
+    const hashes = hashed.fileHashes ?? {};
+    const planned = Object.keys(hashes).sort();
+    if (!baseline)
+        return { plan: { ...hashed, recheck: { state: 'fallback', reason: 'There is no earlier complete full check to compare with, so this is a full check.' } } };
+    const allSkipped = mapPasses(skippedPass);
+    const needsFull = (reason, changed) => ({ plan: { ...hashed, mode: 'recheck', passes: allSkipped, recheck: { state: 'needs-full', reason, changed, planned: planned.length } } });
+    if (baseline.planSignature !== planSignature(ctx))
+        return needsFull('The scan plan changed since the full check (new passes or entry points).', 0);
+    const old = baseline.fileHashes;
+    const changed = planned.filter((rel) => old[rel] !== hashes[rel]);
+    const deleted = Object.keys(old).filter((rel) => !(rel in hashes)).sort();
+    if (changed.length + deleted.length > RECHECK_MAX_SHARE * Math.max(planned.length, Object.keys(old).length)) {
+        return needsFull(`More than a third of the planned files changed (${changed.length + deleted.length} of ${Math.max(planned.length, Object.keys(old).length)}).`, changed.length + deleted.length);
+    }
+    const plannedSet = new Set(planned);
+    const findingFiles = [...new Set(openFiles.map(normalizePath))].filter((rel) => plannedSet.has(rel)).sort();
+    const importers = importersOf(ctx, [...changed, ...deleted], plannedSet).filter((rel) => !changed.includes(rel));
+    const reviewed = new Set([...changed, ...findingFiles, ...importers]);
+    // A claim that is new, moved or reworded cannot keep its old outcome: its file is read again.
+    const oldClaims = new Map(baseline.claims.map((c) => [c.claim_id, c]));
+    const keptClaims = new Set(claims.filter((c) => { const o = oldClaims.get(c.claim_id); return o?.file === c.file && o.text === c.text; }).map((c) => c.claim_id));
+    for (const claim of claims)
+        if (!keptClaims.has(claim.claim_id) && plannedSet.has(claim.file))
+            reviewed.add(claim.file);
+    const eligible = new Set(claims.filter((c) => keptClaims.has(c.claim_id) && !reviewed.has(c.file)).map((c) => c.claim_id));
+    const carriedFiles = Object.fromEntries(planned.filter((rel) => !reviewed.has(rel)).map((rel) => [rel, hashes[rel] ?? '']));
+    const narrow = (pass) => { const files = pass.files.filter((rel) => reviewed.has(rel)); return files.length === 0 ? skippedPass() : { files, shards: shard(files) }; };
+    const passes = mapPasses((name) => narrow(full.passes[name]));
+    const claimFiles = passes.claims.files;
+    if (!passes.claims.skipped)
+        passes.claims = { files: claimFiles, shards: shard(claimFiles).map((s) => ({ ...s, claims: claims.filter((c) => s.files.includes(c.file)).map((c) => c.claim_id) })) };
+    const date = baseline.date.slice(0, DATE_LENGTH);
+    const deletedSet = new Set(deleted);
+    const carriedFindings = baseline.findings.filter((g) => g.file in carriedFiles).map((g) => ({ ...g, carried: date }));
+    const notCarried = baseline.findings.filter((g) => !(g.file in carriedFiles) && !reviewed.has(g.file) && !deletedSet.has(g.file)).length;
+    const claimIds = new Set(claims.map((c) => c.claim_id));
+    const judged = baseline.judged.filter((j) => !claimIds.has(j.o.claim_id) || eligible.has(j.o.claim_id));
+    const plan = {
+        ...hashed, mode: 'recheck', passes,
+        recheck: { state: 'active', baselineDate: baseline.date, baselineCommit: baseline.commit, changed, added: changed.filter((rel) => !(rel in old)), deleted, findingFiles, importers, reviewed: [...reviewed].sort(), carriedFiles },
+    };
+    return { plan, carried: { fingerprint: null, date, findings: carriedFindings, judged, notCarried } };
+}
+// ---- the checklist: the last run's open findings, handed to the passes
+const OPEN_STATUSES = new Set(['open', 'in_progress', 'failed', 'unverified', 'fixed']);
+/**
+ * For the files a re-check reviews: the last run's open AI findings as a checklist, and the findings the user left as
+ * wont_fix. Stanch has no "not a problem" status; wont_fix ("You decided to leave it") is the nearest one and is used as it is.
+ */
+export function buildChecklist(root, baseline, plan, records, fingerprint) {
+    const rc = plan.recheck;
+    if (rc?.state !== 'active')
+        return { fingerprint, items: [], doNotRaise: [] };
+    const reviewed = new Set(rc.reviewed);
+    const bySid = new Map(baseline.findings.flatMap((g) => (g.sid === undefined ? [] : [[g.sid, g]])));
+    const isAi = (r) => r.class !== 'claims' && (bySid.has(r.id) || (r.check ?? '').startsWith('ai.'));
+    const inScope = records.filter((r) => r.file !== undefined && reviewed.has(r.file) && isAi(r));
+    const items = inScope.filter((r) => OPEN_STATUSES.has(r.status)).map((r) => ({
+        id: r.id, file: r.file ?? '', line: r.line ?? 1, check: r.check ?? '', resource: r.resource ?? '', class: r.class ?? 'config', severity: r.severity ?? 'medium', confidence: r.confidence ?? 'likely',
+        title: r.title ?? '', cause: r.evidence ?? '', fix: bySid.get(r.id)?.fix ?? '',
+    }));
+    const currentHash = hashFiles(root, [...reviewed]);
+    const doNotRaise = inScope.filter((r) => r.status === 'wont_fix').map((r) => {
+        const file = r.file ?? '';
+        const before = baseline.windows[r.id];
+        const changed = before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : currentHash[file] !== baseline.fileHashes[file];
+        return { id: r.id, file, line: r.line ?? 1, check: r.check ?? '', resource: r.resource ?? '', title: r.title ?? '', changed };
+    });
+    return { fingerprint, items, doNotRaise };
+}

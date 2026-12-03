@@ -8,6 +8,9 @@ export const FILES = {
     lock: 'state.lock',
     scan: 'scan.json',
     map: 'map.json',
+    baseline: 'baseline.json',
+    carried: 'carried.json',
+    checklist: 'checklist.json',
     gitignore: '.gitignore',
 };
 /** Everything Stanch writes is private to the user. */
@@ -204,3 +207,11 @@ export const KEY_PATTERNS = [
     { type: 'jwt', label: 'JWT', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, kind: 'jwt' },
     { type: 'private_key', label: 'Private key block', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g, kind: 'pem' },
 ];
+/** A re-check asks for a full check when more than this share of the planned files changed. A judgement, not a measurement. */
+export const RECHECK_MAX_SHARE = 1 / 3;
+/** A finding's code counts as changed when any of the lines this far above or below it changed. */
+export const WINDOW_LINES = 3;
+/** From this many files to review, the estimate adds the large-app plan wording. */
+export const BIG_APP_FILES = 150;
+/** A review batch is one message of at most this many foreground subagents. */
+export const BATCH_MAX = 6;

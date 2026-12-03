@@ -6,6 +6,7 @@ import { PASS_VALUES } from '../types.js';
 import { isAiFinding, labelFor } from './plain.js';
 import { HELP, WHO } from '../config.js';
 import { classOf } from '../finding.js';
+import { estimateSummary } from '../estimate.js';
 export const AI_AREA = { access: 'who can get in', 'money-data': 'payments and customer data', flows: 'customer journeys', claims: 'promises on your site', logic: 'business logic and data rules', general: 'everything else' };
 // The nine questions the money-data pass answers.
 const QUESTIONS = {
@@ -105,7 +106,33 @@ function judgeClaims(claims, answers) {
     return { judged: all.filter((j) => j.outcome !== 'kept' && j.text), keptN: all.filter((j) => j.outcome === 'kept').length };
 }
 // Everything both renderers show, computed once. Pure data, no markup.
-export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false }) {
+const longDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const files = (n) => `${n} file${n === 1 ? '' : 's'}`;
+/** The re-check paragraph: what changed since the full check, what was reviewed again and what kept its review. */
+function recheckLines(r) {
+    if (!r)
+        return [];
+    const heuristic = r.reviewed.some((x) => x.why.startsWith('imports'));
+    return [
+        `Re-check. ${files(r.changedCount)} ${r.changedCount === 1 ? 'has' : 'have'} changed`.replace(/ (has|have) changed$/, ' changed') + ` since the full check on ${longDate(r.date)}, and ${r.changedCount === 1 ? 'this was' : 'these were'} reviewed again. ${r.unchangedCount} unchanged file${r.unchangedCount === 1 ? '' : 's'} kept that check's review.`,
+        ...(r.deletedCount > 0 ? [`${files(r.deletedCount)} deleted since then, so nothing was reviewed there.`] : []),
+        `Reviewed now: ${r.reviewed.map((x) => `${x.file} (${x.why})`).join('; ') || 'none'}.`,
+        ...(heuristic ? ['Files that import a changed file are found by its name in import lines. That is a heuristic: it can miss an import written another way.'] : []),
+        ...(r.carriedFindings > 0 ? [`${r.carriedFindings} earlier finding${r.carriedFindings === 1 ? '' : 's'} in unchanged files kept ${r.carriedFindings === 1 ? 'its' : 'their'} original id and ${r.carriedFindings === 1 ? 'is' : 'are'} marked as carried.`] : []),
+        ...r.fixed.map((id) => `${id} was not found again in the files reviewed now, so it is marked gone (fixed).`),
+    ];
+}
+/** The estimate made before the run next to what the run used. Stanch cannot see the cost it caused. */
+function runLines(r) {
+    if (!r?.estimate)
+        return [];
+    const u = r.used;
+    return [
+        `Estimated before the run: ${estimateSummary(r.estimate)} at ${r.estimate.model} API list prices (${r.estimate.basis}).`,
+        `Used: ${u.files} files, ${u.subagents} AI subagents, ${u.minutes} minutes since the scan. Stanch cannot see the cost; your Claude usage page shows it.`,
+    ];
+}
+export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
     const v = verdictInfo ?? verdictFor(findings, { unfinished: notRun });
     const { verdict, blockers, doubtful, unfinished } = v;
     const { problems, counts, total, openNow, headline } = buildProblems(findings, verdict, unfinished);
@@ -139,7 +166,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
     const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
     const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
-    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length };
+    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: runLines(run) };
 }
 const detailsOf = (p) => {
     const g = p.top;
@@ -235,7 +262,7 @@ function coverageMd(w) {
 }
 export function renderReport(input) {
     const w = buildView(input);
-    const out = [`# Stanch: ${w.verdict.toUpperCase()}`, '', ...(w.light ? [`**${w.banner}**`, ''] : []), `**${w.label}.** ${w.why}`, ''];
+    const out = [`# Stanch: ${w.verdict.toUpperCase()}`, '', ...(w.light ? [`**${w.banner}**`, ''] : []), `**${w.label}.** ${w.why}`, '', ...w.recheckLines.flatMap((l) => [l, ''])];
     if (w.exposure && w.verdict !== 'inconclusive')
         out.push(`**${w.exposure}**`, '');
     if (w.verdict === 'inconclusive')
@@ -262,14 +289,14 @@ export function renderReport(input) {
     out.push(...claimsMd(w), ...unreadMd(w));
     out.push('## What passed', '', ...(w.passed.length ? [`No problems found in: ${w.passed.join(', ')}.`] : ['Nothing was cleared with certainty.']), '', w.caveat, '');
     out.push('## Not checked', '', ...(w.notChecked.length ? w.notChecked.map((c) => `- ${c}`) : ['- Nothing was skipped.']), '');
-    if (w.byHand.length)
-        out.push('## Check by hand', '', 'Stanch could not check these itself. Each is a short job for you, and none of them changes the verdict.', '', ...w.byHand.map((c) => `- ${c}`), '');
     out.push(...coverageMd(w));
     if (w.devTools.length)
         out.push('## Development tools with updates', '', 'These tools only run while you build or test. They never reach your live app, so they are not counted as problems.', '', ...w.devTools.map((x) => `- ${x}`), '');
     out.push('## What was checked', '', ...(w.checkedPlain.length ? w.checkedPlain.map((c) => `- ${c}`) : ['- Nothing recorded.']));
     out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : ['- Everything ran.']));
     out.push('', ...helpMd(w.help));
+    if (w.runLines.length)
+        out.push('', '## About this run', '', ...w.runLines.flatMap((l) => [l, '']));
     if (w.footer)
         out.push('', '---', w.footer);
     return maskSecrets(out.join('\n') + '\n'); // final sweep, spec R6.3

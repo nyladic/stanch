@@ -85,6 +85,8 @@ function overviewData(w) {
     const s = [];
     if (w.light)
         s.push({ h: 'Light check', p: [m(w.banner)] });
+    if (w.recheckLines.length)
+        s.push({ h: 'Re-check', p: w.recheckLines.map(m) });
     if (w.verdict === 'inconclusive')
         s.push({ h: 'This check is not complete', p: ['Stanch could not look at everything, so it cannot say your app is safe. What was missed:'], ul: (w.gaps.length ? w.gaps.slice(0, 12) : ['A likely critical finding could not be confirmed.']).map(m) });
     if (w.doubtful.length)
@@ -109,8 +111,8 @@ function overviewData(w) {
     if (w.devTools.length)
         s.push({ h: 'Development tools with updates', fold: true, dev: true, p: ['These tools only run while you build or test. They never reach your live app, so they are not counted as problems.'], ul: w.devTools.map(m) });
     s.push({ h: 'Technical details', fold: true, p: ['Check ids that ran:'], code: (w.checked.length ? w.checked : ['None.']).map(m), p2: ['What was checked, in plain words and internal notes:'], ul: [...(w.checkedPlain.length ? w.checkedPlain : ['Nothing recorded.']), ...(w.notRun.length ? w.notRun : ['Everything ran.'])].map(m) });
-    if (w.footer)
-        s.push({ h: 'About this run', p: [m(w.footer)] });
+    if (w.footer || w.runLines.length)
+        s.push({ h: 'About this run', p: [...w.runLines, ...(w.footer ? [w.footer] : [])].map(m) });
     return s;
 }
 const list = (items) => (items.length ? `<ul>${items.map((x) => `<li>${t(x)}</li>`).join('')}</ul>` : '');
