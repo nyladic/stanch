@@ -143,6 +143,10 @@ function settle(merged) {
     const scanEvidence = copies.filter(isScan).map((copy) => copy.evidence).filter(Boolean).map(trimEvidence).sort();
     merged.evidences = [...merged.evidences].sort();
     merged.anchor = scanEvidence[0] ?? merged.evidences[0] ?? '';
+    // An identity an earlier run already gave (a finding carried from it, which has an id) is kept, so merging again never moves it.
+    const earlier = copies.find((copy) => copy.sid !== undefined && !!copy.anchor) ?? copies.find((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor);
+    if (earlier?.anchor)
+        merged.anchor = earlier.anchor;
     delete merged.merged;
 }
 export function mergeFindings(findings) {

@@ -17,7 +17,7 @@ import { asText } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import fs from 'node:fs';
-import { isAiRecord, isOpenRecord, hashFiles, readBaseline, windowHash, writeBaseline } from '../recheck.js';
+import { isAiRecord, isOpenRecord, hashFiles, readEarlier, windowHash, writeBaseline } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 import { isPathHashes, isCarried, isChecklistFile, isEstimateRecord, isRecheckPlan } from '../shapes.js';
@@ -406,6 +406,36 @@ function confirmedFindings(items, baseline, already, carriedOn) {
     return out;
 }
 const MS_PER_MINUTE = 60_000;
+/**
+ * A finding that names a checklist id in `same_as` is the same problem as that earlier finding. It binds when the file
+ * is the same, and is rejected when the id belongs to a finding in another file. An id that is also a scan finding's id
+ * and sits in another file stays a plain scan same_as. Nothing is matched by similarity.
+ */
+function bindSameAs(found, items, scanFindings) {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const scanIds = new Set(scanFindings.map((g) => g.id));
+    const bound = [];
+    const rest = [];
+    const problems = [];
+    for (const g of found) {
+        const item = g.same_as === undefined ? undefined : byId.get(g.same_as);
+        if (!item || g.same_as === undefined) {
+            rest.push(g);
+            continue;
+        }
+        if (normalizePath(item.file) === normalizePath(g.file)) {
+            if (!bound.includes(item))
+                bound.push(item);
+            continue;
+        }
+        if (scanIds.has(g.same_as)) {
+            rest.push(g);
+            continue;
+        }
+        problems.push(`same_as ${g.same_as} on ${g.file}:${g.line} names a finding in another file (${item.file}), so it is rejected`);
+    }
+    return { bound, rest, gaps: problems.length > 0 ? didNotFinish('AI passes', problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')) : NO_GAPS };
+}
 /** What the re-check shows at the top of the report. */
 function recheckView(map, carried, gone) {
     const rc = map.recheck;
@@ -421,7 +451,7 @@ function recheckView(map, carried, gone) {
 function leaveBaseline(dir, map, scan, passes, findings) {
     if (map.fileHashes === undefined || map.planSignature === undefined || scan.fingerprint === null)
         return;
-    const ai = findings.filter((g) => g.class !== 'claims' && g.sources.length > 0 && g.sources.every((source) => source.startsWith('ai:')));
+    const ai = findings.filter((g) => !g.id.startsWith('CL-') && g.sources.length > 0 && g.sources.every((source) => source.startsWith('ai:')));
     const windows = Object.fromEntries(ai.flatMap((g) => { const w = g.sid === undefined ? null : windowHash(dir, g.file, g.line); return g.sid !== undefined && w !== null ? [[g.sid, w]] : []; }));
     writeBaseline(dir, {
         version: 1, date: new Date().toISOString(), commit: currentHead(dir), fingerprint: scan.fingerprint, planSignature: map.planSignature, fileHashes: map.fileHashes,
@@ -436,13 +466,15 @@ export function buildReport(dir = '.', options = {}) {
     const scan = readScan(stanchDir, currentFingerprint);
     const recheck = readRecheck(path.resolve(dir), stanchDir, map, currentFingerprint);
     const passes = readAiPasses({ stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [] });
-    const gaps = joinGaps(scan.gaps, checkPlan(map, currentFingerprint), checkClaimsCoverage(map), recheck.gaps, passes.gaps);
+    const baseline = readEarlier(path.resolve(dir), currentFingerprint);
+    const binding = bindSameAs(passes.findings, recheck.checklist?.items ?? [], scan.findings);
+    passes.confirmed.push(...binding.bound.filter((item) => !passes.confirmed.some((c) => c.id === item.id)));
+    const gaps = joinGaps(scan.gaps, checkPlan(map, currentFingerprint), checkClaimsCoverage(map), recheck.gaps, passes.gaps, binding.gaps);
     // A finding the user left as wont_fix is not raised again unless the code changed there.
     const keep = (recheck.checklist?.doNotRaise ?? []).filter((x) => !x.changed);
     const isHidden = (g) => g.sources.some((source) => source.startsWith('ai:')) && keep.some((x) => sameThing(x, g));
-    const hidden = passes.findings.filter(isHidden);
-    const visible = passes.findings.filter((g) => !isHidden(g));
-    const baseline = readBaseline(path.resolve(dir));
+    const hidden = binding.rest.filter(isHidden);
+    const visible = binding.rest.filter((g) => !isHidden(g));
     const carriedOn = recheck.carried?.date ?? '';
     const carriedFindings = recheck.carried?.findings ?? [];
     const confirmed = confirmedFindings(passes.confirmed, baseline, carriedFindings, carriedOn);
@@ -485,8 +517,11 @@ export function buildReport(dir = '.', options = {}) {
     if (isComplete && map.mode === 'full')
         leaveBaseline(path.resolve(dir), map, scan, passes, findings);
     const rv = recheckView(map, recheck.carried, gone);
-    const run = map.estimate && !map.light
-        ? { estimate: map.estimate, used: { files: new Set(passes.scope).size, subagents: passes.shardsRead, minutes: Math.max(0, Math.round((Date.now() - Date.parse(map.estimate.startedAt)) / MS_PER_MINUTE)) } }
+    const checklistItems = recheck.checklist?.items ?? [];
+    const withoutSameAs = visible.filter((g) => checklistItems.some((item) => sameThing(item, g))).length;
+    const stats = checklistItems.length > 0 && !map.light ? { checklist: { items: checklistItems.length, withSameAs: binding.bound.length, withoutSameAs } } : {};
+    const run = (map.estimate || checklistItems.length > 0) && !map.light
+        ? { ...stats, estimate: map.estimate ?? null, used: map.estimate ? { files: new Set(passes.scope).size, subagents: passes.shardsRead, minutes: Math.max(0, Math.round((Date.now() - Date.parse(map.estimate.startedAt)) / MS_PER_MINUTE)) } : null }
         : undefined;
     const view = structuredClone({
         meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,

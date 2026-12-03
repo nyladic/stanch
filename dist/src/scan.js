@@ -110,7 +110,7 @@ export function scan(rootArg, opts = {}) {
     const mask = (text) => ctx.masker.text(text);
     redactInPlace(envelope, mask);
     redactInPlace(map, mask);
-    return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}) };
+    return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}), ...(baseline ? { earlier: baseline } : {}) };
 }
 /** The findings memory's records, for a re-check. An absent memory is no records. */
 function storedRecords(root) {
@@ -127,6 +127,14 @@ export function writeOutputs(rootArg, res) {
     privateDir(dir);
     writeJsonFile(path.join(dir, FILES.scan), res.scan);
     writeJsonFile(path.join(dir, FILES.map), res.map);
+    // Shard files of an earlier run belong to another plan: they are removed, so none can be read as this run's.
+    for (const name of fs.readdirSync(dir))
+        if (/^ai-.*\.json$/.test(name))
+            fs.rmSync(path.join(dir, name), { force: true });
+    if (res.earlier)
+        writeJsonFile(path.join(dir, FILES.earlier), { fingerprint: res.scan.fingerprint, baseline: res.earlier });
+    else
+        fs.rmSync(path.join(dir, FILES.earlier), { force: true });
     // Re-check material belongs to this scan only: a later scan must never read an older one's.
     for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]]) {
         if (value)

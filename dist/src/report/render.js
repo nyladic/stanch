@@ -124,12 +124,16 @@ function recheckLines(r) {
 }
 /** The estimate made before the run next to what the run used. Stanch cannot see the cost it caused. */
 function runLines(r) {
-    if (!r?.estimate)
+    if (!r)
         return [];
     const u = r.used;
+    const c = r.checklist;
     return [
-        `Estimated before the run: ${estimateSummary(r.estimate)} at ${r.estimate.model} API list prices (${r.estimate.basis}).`,
-        `Used: ${u.files} files, ${u.subagents} AI subagents, ${u.minutes} minutes since the scan. Stanch cannot see the cost; your Claude usage page shows it.`,
+        ...(r.estimate && u ? [
+            `Estimated before the run: ${estimateSummary(r.estimate)} at ${r.estimate.model} API list prices (${r.estimate.basis}).`,
+            `Used: ${u.files} files, ${u.subagents} AI subagents, ${u.minutes} minutes since the scan. Stanch cannot see the cost; your Claude usage page shows it.`,
+        ] : []),
+        ...(c ? [`Checklist: ${c.items} earlier finding${c.items === 1 ? ' was' : 's were'} given to the passes, re-raised with same_as: ${c.withSameAs}, re-raised without same_as: ${c.withoutSameAs}.`] : []),
     ];
 }
 export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {

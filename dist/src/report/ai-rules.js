@@ -66,7 +66,7 @@ function chooseJudgments(byId, judged) {
 function findingForJudgment(claim, { pass, o }) {
     const category = claim.category ?? claimCategory(claim.text);
     const quote = asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
-    const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims', confidence: 'likely', file: claim.file, line: claim.line, claim_id: claim.claim_id, sources: [`ai:${pass}`] };
+    const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims', confidence: 'likely', file: claim.file, line: claim.line, claim_id: claim.claim_id, anchor: quote, sources: [`ai:${pass}`] };
     if (o.outcome === 'broken') {
         const code = (o.evidence ?? []).map(codeRef).join(', ');
         return {
@@ -85,6 +85,8 @@ function findingForJudgment(claim, { pass, o }) {
     return null;
 }
 /** judged holds an entry per outcome from every finished pass. */
+/** What names a claim across runs: its own words, whatever a pass wrote about it. */
+const quote = (claim) => asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
 export function synthesizeClaims(mapClaims, judged, aiFindings) {
     const byId = new Map(mapClaims.map((claim) => [claim.claim_id, claim]));
     const claimsWithFinding = new Set();
@@ -94,8 +96,8 @@ export function synthesizeClaims(mapClaims, judged, aiFindings) {
             return g;
         claimsWithFinding.add(claim.claim_id);
         if (g.file === claim.file && g.line === claim.line)
-            return g;
-        return { ...g, file: claim.file, line: claim.line, evidence: `${g.evidence} (code: ${g.file}:${g.line})`.trim() };
+            return { ...g, anchor: g.anchor ?? quote(claim) };
+        return { ...g, anchor: g.anchor ?? quote(claim), file: claim.file, line: claim.line, evidence: `${g.evidence} (code: ${g.file}:${g.line})`.trim() };
     });
     const extra = [];
     for (const [id, judgment] of chooseJudgments(byId, judged)) {

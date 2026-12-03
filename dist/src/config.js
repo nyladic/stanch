@@ -9,6 +9,7 @@ export const FILES = {
     scan: 'scan.json',
     map: 'map.json',
     baseline: 'baseline.json',
+    earlier: 'earlier.json',
     carried: 'carried.json',
     checklist: 'checklist.json',
     gitignore: '.gitignore',

@@ -44,6 +44,15 @@ export function readBaseline(dir) {
     const d = read.data;
     return isBaseline(d) ? d : null;
 }
+/**
+ * The baseline that was in force when this scan ran. The scan copies it to earlier.json, so building the report again
+ * after a report wrote a new baseline.json still compares with the same earlier run.
+ */
+export function readEarlier(dir, fingerprint) {
+    const read = readMaskedValue(path.join(dir, '.stanch', FILES.earlier));
+    const d = read.data;
+    return isRecord(d) && d['fingerprint'] === fingerprint && isBaseline(d['baseline']) ? d['baseline'] : null;
+}
 export function writeBaseline(dir, baseline) {
     privateFile(path.join(dir, '.stanch', FILES.baseline), JSON.stringify(baseline) + '\n');
 }
@@ -137,7 +146,7 @@ const OPEN_STATUSES = new Set(['open', 'in_progress', 'failed', 'unverified', 'f
  * wont_fix. Stanch has no "not a problem" status; wont_fix ("You decided to leave it") is the nearest one and is used as it is.
  */
 /** Whether the findings memory holds this record from an AI pass: its check says so, or the last full run's baseline lists it. */
-export const isAiRecord = (r, baselineIds) => r.class !== 'claims' && (baselineIds.has(r.id) || (r.check ?? '').startsWith('ai.'));
+export const isAiRecord = (r, baselineIds) => baselineIds.has(r.id) || (r.check ?? '').startsWith('ai.');
 export const isOpenRecord = (r) => OPEN_STATUSES.has(r.status);
 /** `reviewed` is every file the passes will read: the changed files of a re-check, or every planned file of a full run. */
 export function buildChecklist(root, baseline, reviewed, records, fingerprint) {
