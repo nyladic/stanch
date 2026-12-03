@@ -43,7 +43,7 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get N
    /stanch:fix S-005
    ```
 
-Run `/stanch:check full` to read every planned file. It prints an estimate first and a `stanch progress` line per batch. `/stanch:check full yes` skips the plan question for CI. Run `/stanch:check recheck` to review changed files and the files that import them. It needs an earlier full check, or it runs one. If over a third of planned files changed, or the scan plan changed, it runs no AI passes and asks for a full check. Modes are in the [reference](docs/reference.md).
+Other modes are `/stanch:check full`, `/stanch:check full yes` and `/stanch:check recheck`. A full run prints an estimate and `stanch progress` lines. A recheck needs an earlier full check. It asks for a full check when over a third of planned files changed. It does the same when the scan plan changed. Modes are in the [reference](docs/reference.md).
 
 ## Works with our other tools
 
@@ -59,7 +59,7 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 
 1. Stanch reads your project files and git history, on your machine.
 2. It writes `.stanch/` in your project. Delete it to reset. `/stanch:fix` also makes a git branch and a worktree folder.
-3. Claude sends the code it reads to Anthropic, under your own Claude terms. `npm audit` sends package names and versions to your npm registry. With osv-scanner installed they also go to api.osv.dev. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
+3. Claude sends the code it reads to Anthropic, under your own Claude terms. `npm audit` sends package names and versions to your npm registry. With osv-scanner installed, other lockfiles go to api.osv.dev, and so does package-lock.json if `npm audit` fails. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
 4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 
 ## Status and limits
