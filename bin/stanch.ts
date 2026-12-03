@@ -34,7 +34,7 @@ function parseScanArgs(args: string[]): { dir: string; opts: ScanOptions } {
 
 function severityCounts(scanned: ScanEnvelope): string {
   const counts = new Map<Severity, number>();
-  for (const f of scanned.findings) if (f.devOnly !== true) counts.set(f.severity, (counts.get(f.severity) ?? 0) + 1);
+  for (const f of scanned.findings) if (f.devOnly !== true && f.noted !== true) counts.set(f.severity, (counts.get(f.severity) ?? 0) + 1);
   const parts = SEVERITY_VALUES.flatMap((severity) => { const n = counts.get(severity); return n ? [`${n} ${severity}`] : []; });
   return parts.join(', ') || 'none';
 }

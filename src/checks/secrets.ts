@@ -41,6 +41,21 @@ const FIX_MOVE_TO_ENV = 'Move the secret to an environment variable and rotate i
 
 const SECRETS_PYTHON_EXTENSION = '.py';
 
+const SEED_FILE = /(?:^|\/)(?:seeds?|seeders?|demos?|fixtures?)\/|(?:^|\/)(?:seed|demo)[\w.-]*\.[a-z]+$|[_.-]seed(?:s|ers?)?\.[a-z]+$/i;
+
+const PASSWORD_NAME = /passw(?:or)?d|pwd/i;
+
+const ENV_WORD = /\b(?:NODE_ENV|APP_ENV|RAILS_ENV|RACK_ENV|FLASK_ENV|DJANGO_ENV|GO_ENV|ENVIRONMENT|ENV)\b/i;
+
+const ENV_VALUE = /['"](?:production|prod|development|dev|test|local)['"]/i;
+
+const REFUSAL = /\b(?:return|exit|throw|raise|abort|panic|die)\b|process\.exit|sys\.exit|os\.Exit/;
+
+/** A line that names the environment and a value, followed within four lines by a refusal: the script stops in production. */
+function hasProductionGuard(lines: readonly string[]): boolean {
+  return lines.some((line, i) => ENV_WORD.test(line) && ENV_VALUE.test(line) && REFUSAL.test(lines.slice(i, i + 5).join('\n')));
+}
+
 export const id = 'secrets';
 
 /** True when idx sits inside an open '...', "..." or `...` string on this line. */
@@ -73,7 +88,8 @@ export function matchLine(line: string): KeyHit[] {
 
 /** What the scan has seen so far, shared across files. */
 interface ScanState { ctx: Ctx; treeValues: Set<string>; browserSeen: Set<string> }
-interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean }
+/** `isTestFile` is a test path or an example file; `inTestPath` is a test path only. */
+interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean }
 
 const severityOf = (type: string): Severity => KEY_SEVERITY[type] ?? DEFAULT_KEY_SEVERITY;
 
@@ -106,7 +122,13 @@ function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | nu
     return mk(ctx, { check: 'secrets.service_role_browser', resource: SERVICE_ROLE_JWT_TYPE, severity: 'critical', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
       title: 'Supabase service-role key in a file that reaches the browser', evidence: site.line, fix: FIX_ROTATE });
   }
-  const isTestKey = hit.kind === 'test' || site.isTestFile;
+  // A downgrade needs the key's kind and its place to agree (spec section 10, D4): a test-mode key in a test path is only noted,
+  // a test key elsewhere and any key in an example file stay low, and a live key in a test path keeps its full severity.
+  if (hit.kind === 'test' && site.inTestPath) {
+    return { ...mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: 'low', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+      title: `${hit.label} in a test file (test-mode key, not counted)`, evidence: site.line, fix: 'Nothing to do unless this is a live key.' }), noted: true };
+  }
+  const isTestKey = hit.kind === 'test' || (site.isTestFile && !site.inTestPath);
   const publicVariable = isTestKey ? null : PUBLIC_ENV_LINE.exec(site.line)?.[1];
   if (publicVariable !== undefined && publicVariable !== null && hit.kind !== 'webhook') return publicPrefixFinding(ctx, site, hit, publicVariable);
   if (hit.kind === 'webhook') return webhookFinding(ctx, site, hit, isTestKey);
@@ -135,9 +157,9 @@ function firebaseKeyFindings(ctx: Ctx, file: SrcFile): Finding[] {
       if (seen.has(match[0])) continue;
       seen.add(match[0]);
       ctx.masker.register(match[0], 'google api key');
-      out.push(mk(ctx, { check: 'config.firebase_public_key', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: file.rel, line: i + 1,
-        title: 'Firebase or Google API key in a client config (public by design)', evidence: line,
-        fix: 'No rotation needed. Restrict the key in the Google Cloud console (to your app ids or domains and the APIs you use) and rely on Firebase security rules for access.' }));
+      out.push({ ...mk(ctx, { check: 'config.firebase_public_key', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: file.rel, line: i + 1,
+        title: 'Firebase or Google API key in a client config (public by design, not counted)', evidence: line,
+        fix: 'No rotation needed. Restrict the key in the Google Cloud console (to your app ids or domains and the APIs you use) and rely on Firebase security rules for access.' }), noted: true });
     }
   });
   return out;
@@ -156,8 +178,11 @@ function credentialFindings(ctx: Ctx, site: LineSite, isFirebaseFile: boolean): 
     if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value)) continue;
     if (NOT_A_CREDENTIAL_NAME.test(name) || (isFirebaseFile && isGoogleApiKey(value))) continue;
     ctx.masker.register(value, 'credential');
-    out.push(mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
-      title: `Hardcoded value assigned to ${name}`, evidence: site.line, fix: 'Read it from an environment variable or secret store instead of source.' }));
+    // A known password in a seed or demo script is a development convenience: noted when the script refuses to run in production, low otherwise.
+    const isSeedPassword = SEED_FILE.test(site.file.rel) && PASSWORD_NAME.test(name);
+    const guarded = isSeedPassword && hasProductionGuard(site.file.lines);
+    out.push({ ...mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: isSeedPassword ? 'low' : 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
+      title: `Hardcoded value assigned to ${name}${guarded ? ' in a seed script that refuses to run in production (not counted)' : isSeedPassword ? ' in a seed or demo script' : ''}`, evidence: site.line, fix: 'Read it from an environment variable or secret store instead of source.' }), ...(guarded ? { noted: true } : {}) });
   }
   return out;
 }
@@ -198,14 +223,15 @@ function namedWebhookFindings(ctx: Ctx, file: SrcFile): Finding[] {
 }
 
 function scanFile(state: ScanState, file: SrcFile): Finding[] {
-  const isTestFile = isTestPath(file.rel) || isExampleFile(file.rel);
+  const inTestPath = isTestPath(file.rel);
+  const isTestFile = inTestPath || isExampleFile(file.rel);
   const isDocFile = DOC_FILE.test(file.rel);
   registerPrivateKeys(state.ctx, file);
   const isFirebaseFile = isFirebaseClientFile(file);
   const out: Finding[] = isFirebaseFile ? firebaseKeyFindings(state.ctx, file) : [];
   file.lines.forEach((line, i) => {
     if (line.length > MAX_SCANNED_LINE_LENGTH) return;
-    out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile }, isDocFile, isFirebaseFile));
+    out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile, isFirebaseFile));
   });
   if (!isTestFile && !isDocFile) out.push(...namedWebhookFindings(state.ctx, file));
   return out;

@@ -110,7 +110,7 @@ function notRead(ctx, plannable, ranked, read = null) {
 function lightGeneral(ctx, code, tier, findings, ranked) {
     const severityByFile = new Map();
     for (const g of findings)
-        if (g.devOnly !== true)
+        if (g.devOnly !== true && g.noted !== true)
             severityByFile.set(g.file, Math.max(severityByFile.get(g.file) ?? 0, PLAN_SEVERITY_RANK[g.severity]));
     const routes = new Set(ctx.routes.map((r) => r.file));
     return code

@@ -53,6 +53,7 @@ function genNote(notRun) {
     return [`Generated or vendored files were not checked: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}.`];
 }
 // A development tool with a known update is a note, not a problem: it never reaches a deployed app.
+const notedLine = (g) => `\`${g.file}:${g.line}\` ${one(g.title)}. ${one(g.fix)}`;
 const devLine = (g) => `${g.resource}: ${one(g.title).replace(/ \((?:dev dependency|build-time only[^)]*)\)/, '')}. ${one(g.fix).replace(/[.\s]+$/, '')}.`;
 function explainVerdict(verdict, { light, headline, openNow, smaller, unfinished, doubtful }) {
     const more = smaller ? ` ${smaller} smaller item${smaller > 1 ? 's' : ''} to fix.` : '';
@@ -139,7 +140,7 @@ function runLines(r) {
         ...(c ? [`Checklist: ${c.items} earlier finding${c.items === 1 ? ' was' : 's were'} given to the passes, re-raised with same_as: ${c.withSameAs}, re-raised without same_as: ${c.withoutSameAs}.`] : []),
     ];
 }
-export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
+export function buildView({ light = false, skipped = [], stuck = [], devTools = [], noted = [], findings, checked = [], notRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
     const v = verdictInfo ?? verdictFor(findings, { unfinished: notRun });
     const { verdict, blockers, doubtful, unfinished } = v;
     const { problems, counts, total, openNow, headline } = buildProblems(findings, verdict, unfinished);
@@ -175,7 +176,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
     const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
     const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
-    return { fixFirst, light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: [`Stanch version ${stanchVersion()} ran this check.`, ...runLines(run)] };
+    return { fixFirst, light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), noted: noted.map(notedLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: [`Stanch version ${stanchVersion()} ran this check.`, ...runLines(run)] };
 }
 const detailsOf = (p) => {
     const g = p.top;
@@ -311,6 +312,8 @@ export function renderReport(input) {
     out.push(...coverageMd(w));
     if (w.devTools.length)
         out.push('## Development tools with updates', '', 'These tools only run while you build or test. They never reach your live app, so they are not counted as problems.', '', ...w.devTools.map((x) => `- ${x}`), '');
+    if (w.noted.length)
+        out.push('## Noted, not counted', '', 'Stanch saw these and explains each one. They are not counted as problems and do not change the verdict.', '', ...w.noted.map((x) => `- ${x}`), '');
     out.push('## What was checked', '', ...(w.checkedPlain.length ? w.checkedPlain.map((c) => `- ${c}`) : ['- Nothing recorded.']));
     out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : ['- Everything ran.']));
     out.push('', ...helpMd(w.help));

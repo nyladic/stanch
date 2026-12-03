@@ -125,7 +125,7 @@ export const SCOPE_VERSION = 1;
 export const GUARD_ERROR_MAX_LENGTH = 80;
 export const DEFAULT_SUGGESTIONS = 3;
 export const PEM_BLOCK = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----([\s\S]*?)(?:-----END \1-----|$)/g;
-export const CREDENTIAL_ASSIGN = /\b([A-Za-z0-9_]*(?:secret|passw(?:or)?d|api_?key|token|private_?key)[A-Za-z0-9_]*)\s*[:=]\s*(['"`])([^'"`\n]{8,200})\2/gi;
+export const CREDENTIAL_ASSIGN = /\b([A-Za-z0-9_]*(?:secret|passw(?:or)?d|api_?key|token|private_?key|pepper)[A-Za-z0-9_]*)\s*[:=]\s*(['"`])([^'"`\n]{8,200})\2/gi;
 /** A pass whose file list is longer than this is split into shards, one subagent each. */
 export const SHARD_MAX = 25;
 export const AI_PASSES = ['access', 'money-data', 'flows', 'claims', 'logic', 'general'];

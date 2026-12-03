@@ -62,6 +62,13 @@ function orderFindings(found: Finding[]): Finding[] {
   return unique;
 }
 
+/** A noted Firebase client key points at the finding for the project's access rules, when the scan has one: the rules are what protect the data. */
+function linkFirebaseKeys(findings: Finding[]): void {
+  const rules = findings.find((g) => g.check === 'db.firebase_rules_open');
+  if (!rules) return;
+  for (const g of findings) if (g.check === 'config.firebase_public_key' && g.noted === true) g.fix = `${g.fix} The access rules are reported as ${rules.id} (${rules.file}:${rules.line}); fix that finding first.`;
+}
+
 function buildEnvelope(ctx: Ctx, findings: Finding[], fingerprint: string): ScanEnvelope {
   const notRunIds = new Set([...ctx.notRun, ...(ctx.notApplicable ?? [])].map((n) => n.check));
   const checked = CHECK_IDS.filter((id) => !notRunIds.has(id));
@@ -91,6 +98,7 @@ export function scan(rootArg: string, opts: ScanOptions = {}): ScanResult {
   const fingerprint = computeFingerprint(root); // before any file is read: what the checks see must be what this names
   const ctx = buildContext(root, opts);
   const findings = orderFindings(runChecks(ctx));
+  linkFirebaseKeys(findings);
   if (computeFingerprint(root) !== fingerprint) { ctx.errors.push('files changed during the scan'); ctx.notRun.push({ check: 'scan', why: 'files changed during the scan' }); }
   const light = opts.light === true;
   const baseline = light ? null : readBaseline(root);

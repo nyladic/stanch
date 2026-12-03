@@ -81,6 +81,8 @@ export function parseFinding(v: unknown, where = 'finding'): Finding {
   if (endLine !== undefined) f.end_line = endLine;
   const devOnly = opt(o, 'devOnly', where, bool);
   if (devOnly !== undefined) f.devOnly = devOnly;
+  const noted = opt(o, 'noted', where, bool);
+  if (noted !== undefined) f.noted = noted;
   for (const key of ['same_as', 'claim_id', 'why', 'first_action', 'who_acts', 'anchor', 'sid', 'check_version'] as const) {
     const s = opt(o, key, where, str);
     if (s !== undefined) f[key] = s;

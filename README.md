@@ -60,6 +60,7 @@ The report opens with "Fix these first": at most five critical or high problems,
 | Money and data | A payment marked paid without a confirmed charge, or an unverified webhook |
 | Customer flows | A link to a page that does not exist, or a delete flow that breaks halfway |
 | Claims | "We never store card details" while the code does |
+| Known harmless look-alikes | A test-mode key in a test file, a Firebase client key, or a demo password in a seed script that refuses to run in production is explained under "Noted, not counted" and never changes the verdict |
 | Settings and dependencies | Open cross-site settings (CORS that lets any website call your API, in the common web frameworks, found by rule and labelled as a heuristic), or a package with a known advisory |
 | Mobile apps | A secret key bundled into the app, sign-in tokens in plain storage, plain http allowed, certificate checks skipped, a release build left debuggable, or Firebase rules left open |
 

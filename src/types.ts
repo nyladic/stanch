@@ -40,6 +40,8 @@ export interface Finding {
   sources: string[];
   end_line?: number;
   devOnly?: boolean;
+  /** Seen and explained but not counted: it never becomes a problem and is listed under "Noted, not counted". */
+  noted?: boolean;
   same_as?: string;
   claim_id?: string;
   why?: string;
@@ -354,6 +356,8 @@ export interface ReportInput {
   skipped?: string[];
   stuck?: { id: string; title?: string; status: Status }[];
   devTools?: Finding[];
+  /** Scan findings that are explained but not counted. */
+  noted?: Finding[];
   findings: Finding[];
   checked?: string[];
   notRun?: string[];

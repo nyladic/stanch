@@ -127,7 +127,7 @@ function notRead(ctx: Ctx, plannable: (rel: string) => boolean, ranked: string[]
 /** Light general list: files the scan flagged (worst first), then routes, migrations and payment code, by risk tier then name. */
 function lightGeneral(ctx: Ctx, code: SrcFile[], tier: (f: SrcFile) => number, findings: Finding[], ranked: (f: SrcFile) => boolean): string[] {
   const severityByFile = new Map<string, number>();
-  for (const g of findings) if (g.devOnly !== true) severityByFile.set(g.file, Math.max(severityByFile.get(g.file) ?? 0, PLAN_SEVERITY_RANK[g.severity]));
+  for (const g of findings) if (g.devOnly !== true && g.noted !== true) severityByFile.set(g.file, Math.max(severityByFile.get(g.file) ?? 0, PLAN_SEVERITY_RANK[g.severity]));
   const routes = new Set(ctx.routes.map((r) => r.file));
   return code
     .filter((f) => severityByFile.has(f.rel) || routes.has(f.rel) || isSql(f.rel) || MONEY.test(f.text) || ranked(f))

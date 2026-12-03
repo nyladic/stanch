@@ -177,8 +177,9 @@ function readFinishedScan(shape) {
     return {
         byHand,
         gaps: joinGaps(notes, stackGaps, coverageGaps, { unfinished: [], notRun: [...notRun.map((entry) => entry.line), ...shape.errors.map((error) => `scan: ${asText(error)}`)] }),
-        findings: findings.filter((finding) => !finding.devOnly),
+        findings: findings.filter((finding) => !finding.devOnly && !finding.noted),
         devTools: findings.filter((finding) => finding.devOnly),
+        noted: findings.filter((finding) => finding.noted && !finding.devOnly),
         checked: Array.isArray(fields['checked']) ? textList(fields['checked']) : [DEFAULT_CHECKED],
         scope: textList(shape.scope),
         fingerprint: shape.fingerprint,
@@ -187,7 +188,7 @@ function readFinishedScan(shape) {
 function readScan(stanchDir, currentFingerprint) {
     const read = readMaskedValue(path.join(stanchDir, FILES.scan));
     const footer = fieldsOf(read.data)['footer'];
-    const unread = (gaps) => ({ gaps, findings: [], devTools: [], checked: [], byHand: [], scope: [], fingerprint: null, footer: isText(footer) ? footer : '' });
+    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, footer: isText(footer) ? footer : '' });
     const envelope = read.error ? { ok: false, problems: [read.error] } : readEnvelope(read.data, { kind: 'scan', pass: 'scan' });
     if (!envelope.ok)
         return unread(didNotFinish('scan', `invalid: ${envelope.problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')}`));
@@ -566,7 +567,7 @@ export function buildReport(dir = '.', options = {}) {
         ? { ...stats, ...repeatStats, estimate: map.estimate ?? null, used: map.estimate ? { files: new Set(passes.scope).size, subagents: passes.shardsRead, minutes: Math.max(0, Math.round((Date.now() - Date.parse(map.estimate.startedAt)) / MS_PER_MINUTE)) } : null }
         : undefined;
     const view = structuredClone({
-        meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, findings,
+        meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, noted: scan.noted, findings,
         checked: [...scan.checked, ...passes.checked], byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes, ...unconfirmedNotes, ...repeats.notes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
         ...(map.coverage ? { coverage: map.coverage } : {}),
         ...(rv ? { recheck: rv } : {}),

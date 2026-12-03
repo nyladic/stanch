@@ -222,3 +222,7 @@ Stanch is free and runs on your own Claude. Most of this you can fix yourself, a
 Stuck on anything, a key to rotate, a dashboard setting, a fix that will not pass? Write to hello@nyladic.com. A person reads every message and replies within two days.
 
 Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the repository link and we will run the check for you.
+
+## Noted, not counted
+
+Some scan results are explained but never counted, so they cannot change a verdict: a test-mode payment key (a `sk_test_` style key) in a test path, a Firebase client key (public by design, with a pointer to the Firebase rules finding when there is one), and a known password in a seed or demo script that refuses to run in production. They appear in the report under "Noted, not counted". A downgrade needs the value's kind and its location to agree, never the location alone: a live key in a test folder keeps its full severity, a test key outside tests stays low, a weak default database password in a compose file is at most low only when the database port is bound to loopback or not published, and a seed script password without a recognised production guard is at most low. Server keys (service role, live payment, AI provider keys), real credentials in git history, signing secrets, auth library keys and peppers, and default passwords on a production path stay at their full severity.
