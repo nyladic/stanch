@@ -126,3 +126,19 @@ export function jwtPayload(jwt: string): Record<string, unknown> | null {
 export function isPlaceholder(v: string): boolean {
   return /x{6,}|your[_-]|example|placeholder|changeme|<[^>]+>|0{10,}|\$\{|process\.env|os\.environ/i.test(v);
 }
+
+const EXAMPLE_FILLER = /^(?:change[-_ ]?me|your[-_ .].*|x+|\*+|<.*>|\$\{.*\}|example|dummy|test|testing|sample|placeholder|fake|none|null|todo|secret|password|replace[-_ ].*|insert[-_ ].*|enter[-_ ].*|\.\.\.)$/i;
+
+const squash = (v: string): string => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Is this the value of an example or template file that only stands in for a real one: empty, changeme,
+ * your-..., xxx, <...>, example, dummy, test, or the variable's own name? Never a live secret.
+ */
+export function isExamplePlaceholder(value: string, key = ''): boolean {
+  const v = value.trim().replace(/^['"]|['"]$/g, '');
+  const urlPassword = /^[a-z][\w+.-]*:\/\/[^/\s:@]*:([^@\s]*)@/i.exec(v)?.[1];
+  if (urlPassword !== undefined && urlPassword !== v && isExamplePlaceholder(urlPassword, key)) return true;
+  if (!v || isPlaceholder(v) || isPlaceholderValue(v) || EXAMPLE_FILLER.test(v)) return true;
+  return key !== '' && squash(v) === squash(key);
+}

@@ -49,3 +49,36 @@ test('F2 history lookalikes: placeholders, public values and a non-env file add 
   const hist = scan(dir, { audit: false, history: true }).scan.findings.filter((x: Raw) => x.check === 'secrets.key_in_history');
   assert.deepEqual(hist, []);
 });
+
+test('G1 history: an example env file holding placeholders gives nothing', () => {
+  const env = ['STRIPE_SECRET_KEY=changeme', 'DATABASE_URL=<your database url>', 'SESSION_SECRET=your-secret-here', 'JWT_SECRET=xxxxxxxx', 'API_TOKEN=dummy', 'AUTH_TOKEN=test', 'SERVICE_KEY=SERVICE_KEY', 'MAIL_PASSWORD=example', 'SIGNING_KEY=', 'DATABASE_URL=postgres://user:password@db.acme-prod.net:5432/app', 'REDIS_URL=redis://:dummy@cache.acme-prod.net:6379', ''].join('\n');
+  for (const name of ['.env.example', '.env.sample', '.env.template', '.env.dist', 'config.json.example']) {
+    const dir = repo({ 'package.json': '{}', [name]: env }, { git: true });
+    const hist = scan(dir, { audit: false, history: true }).scan.findings.filter((x: Raw) => x.check === 'secrets.key_in_history');
+    assert.deepEqual(hist, [], name);
+  }
+});
+
+test('G1 history: a changed example file never says the file is no longer in the tree', () => {
+  const real = ['Hq7', 'Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5Gs0'].join('');
+  const dir = repo({ 'package.json': '{}', '.env.example': `SESSION_SIGNING_SECRET=${real}\n` }, { git: true });
+  fs.writeFileSync(path.join(dir, '.env.example'), 'SESSION_SIGNING_SECRET=changeme\n');
+  gitc(dir, 'placeholder');
+  const hist = scan(dir, { audit: false, history: true }).scan.findings.filter((x: Raw) => x.check === 'secrets.key_in_history');
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0]!.severity, 'low');
+  assert.match(hist[0]!.title, /replace with a placeholder/);
+  assert.match(hist[0]!.title, /file is still in the tree/);
+  assert.ok(!/no longer in the tree/.test(hist[0]!.title));
+});
+
+test('G1 history: a removed real env file is still high and says no longer in the tree', () => {
+  const real = ['Hq7', 'Zx2Lm9Np4Rt8Wy1Bk3Dc6Jf5Gs0'].join('');
+  const dir = repo({ 'package.json': '{}', '.env': `SESSION_SIGNING_SECRET=${real}\n` }, { git: true });
+  fs.rmSync(path.join(dir, '.env'));
+  gitc(dir, 'remove env');
+  const hist = scan(dir, { audit: false, history: true }).scan.findings.filter((x: Raw) => x.check === 'secrets.key_in_history');
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0]!.severity, 'high');
+  assert.match(hist[0]!.title, /no longer in the tree/);
+});

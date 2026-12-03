@@ -24,5 +24,5 @@ const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|examples?|mocks?|
 const TEST_FILE = /\.(test|spec)\.[a-z]+$/i;
 const OTHER_TEST_FILE = /(?:_test\.(?:go|py|rb|exs|dart)|_spec\.rb)$|(?:^|\/)test_[^/]+\.py$|[a-z0-9]Tests?\.(?:java|kt|cs|swift)$/;
 export const isTestPath = (rel: string): boolean => TEST_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel);
-export const isExampleFile = (rel: string): boolean => /(^|\/)\.env\.[a-z.]*(example|sample|template)$|\.(example|sample|template)$/i.test(rel);
+export const isExampleFile = (rel: string): boolean => /(^|\/)\.env\.[a-z.]*(example|sample|template|dist)$|\.(example|sample|template)$/i.test(rel);
 export const lineOf = (text: string, idx: number): number => text.slice(0, idx).split('\n').length;

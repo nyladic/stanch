@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import { jwtPayload, isPlaceholder } from '../secret.js';
+import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
 import { envLineHit } from './envfiles.js';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { git, historyAdditions, isTopLevel } from '../git.js';
 import { MAX_SCANNED_LINE_LENGTH, GIT_PROBE_TIMEOUT_MS, HISTORY_RESOURCE_HASH_LENGTH, SHORT_SHA_LENGTH, PEM_BLOCK, CREDENTIAL_ASSIGN } from '../config.js';
 const SERVICE_ROLE_ENV_NAME = /\b((?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*SERVICE_?ROLE[A-Z0-9_]*)\b/;
@@ -147,6 +149,9 @@ function lineFindings(state, site, isDocFile, isFirebaseFile) {
         ctx.masker.register(hit.value, hit.type);
         state.treeValues.add(hit.value);
     }
+    const envHit = envLineHit(site.file.rel, site.line);
+    if (envHit)
+        state.treeValues.add(envHit.value);
     const envName = SERVICE_ROLE_ENV_NAME.exec(site.line)?.[1];
     if (envName !== undefined && !site.file.rel.endsWith(SECRETS_PYTHON_EXTENSION))
         return serviceRoleEnvFinding(state, site, envName);
@@ -198,17 +203,24 @@ function historyFindings(ctx, treeValues, additions) {
     for (const addition of additions) {
         if (addition.text.length > MAX_SCANNED_LINE_LENGTH)
             continue;
-        const isWeak = isTestPath(addition.file) || isExampleFile(addition.file) || HISTORY_WEAK_DOC_FILE.test(addition.file);
+        const isExample = isExampleFile(addition.file);
+        const isWeak = isTestPath(addition.file) || isExample || HISTORY_WEAK_DOC_FILE.test(addition.file);
         const envHit = envLineHit(addition.file, addition.text);
+        const key = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/.exec(addition.text)?.[1] ?? '';
         for (const hit of [...matchLine(addition.text), ...(envHit ? [envHit] : [])]) {
             if (hit.kind === 'test' || isPlaceholder(hit.value) || treeValues.has(hit.value) || seen.has(hit.value))
+                continue;
+            if (isExample && isExamplePlaceholder(hit.value, key))
                 continue;
             seen.add(hit.value);
             ctx.masker.register(hit.value, hit.type);
             const valueHash = createHash('sha256').update(hit.value).digest('hex').slice(0, HISTORY_RESOURCE_HASH_LENGTH);
-            out.push(mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
-                title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), no longer in the tree${isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : ''}`, evidence: addition.text,
-                fix: 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' }));
+            const inTree = existsSync(path.join(ctx.root, addition.file));
+            const where = inTree ? `the file is still in the tree, this value is not` : 'no longer in the tree';
+            const note = isExample ? ' (an example file with a real-looking value: replace with a placeholder)' : isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : '';
+            out.push(mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: isExample ? 'low' : 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
+                title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), ${where}${note}`, evidence: addition.text,
+                fix: isExample ? 'Replace the value with a placeholder. If it was ever a real key, rotate it.' : 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' }));
         }
     }
     return out;
