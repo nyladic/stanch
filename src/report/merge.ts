@@ -139,6 +139,7 @@ function settle(merged: Kept): void {
   const copies = merged.merged ?? [];
   // The entry's title, why, fix and first action all come from one member: the highest severity one (a scan finding, then the
   // clearest phrasing, among equals). A field that member leaves empty stays empty: text from another member would describe another problem.
+  const earlier = copies.find((copy) => copy.sid !== undefined && !!copy.anchor) ?? copies.find((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor);
   let lead: Finding | undefined;
   if (copies.length > 1) {
     const top = Math.max(...copies.map((copy) => SEV[copy.severity]));
@@ -152,9 +153,11 @@ function settle(merged: Kept): void {
       if (lead.who_acts) merged.who_acts = lead.who_acts; else delete merged.who_acts;
       // The entry is the lead (id, class, check, resource, place and text agree); the first copy is then listed with the others.
       merged.id = lead.id;
-      merged.class = lead.class;
-      merged.check = lead.check;
-      merged.resource = lead.resource;
+      // Class, check and resource form the stored identity: a copy carried from an earlier run keeps them so its id never moves.
+      const identity = earlier ?? lead;
+      merged.class = identity.class;
+      merged.check = identity.check;
+      merged.resource = identity.resource;
       merged.file = lead.file;
       merged.line = lead.line;
       if (lead.end_line === undefined) delete merged.end_line; else merged.end_line = lead.end_line;
@@ -162,7 +165,11 @@ function settle(merged: Kept): void {
   }
   const stands = lead ?? copies[0];
   const folded = copies.filter((copy) => copy !== stands);
-  if (stands && folded.length > 0) merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])];
+  if (stands && folded.length > 0) {
+    const seen = new Set<string>();
+    const place = (g: Finding): string => `${g.id}|${g.check}|${g.file}|${g.line}`;
+    merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])].filter((g) => !seen.has(place(g)) && !!seen.add(place(g)));
+  }
   merged.evidences = distinctEvidence(merged.evidences);
   // Identity anchor (spec 0.2 R1.3): the scan finding's own matched text when a scan source exists, else the
   // smallest evidence line in sorted order. Never the order the passes happened to arrive in.
@@ -170,7 +177,6 @@ function settle(merged: Kept): void {
   merged.evidences = [...merged.evidences].sort();
   merged.anchor = scanEvidence[0] ?? merged.evidences[0] ?? '';
   // An identity an earlier run already gave (a finding carried from it, which has an id) is kept, so merging again never moves it.
-  const earlier = copies.find((copy) => copy.sid !== undefined && !!copy.anchor) ?? copies.find((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor);
   if (earlier?.anchor) merged.anchor = earlier.anchor;
   delete merged.merged;
 }

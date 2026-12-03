@@ -213,6 +213,13 @@ test('a lead that already carries merged_from keeps those copies when it is merg
     assert.deepEqual((e.merged_from ?? []).map((x) => x.id).sort(), ['A-1', 'OLD-1']);
   }
 });
+test('a carried finding keeps its check and resource when a stronger lead takes the entry, and an overlapping old copy is listed once', () => {
+  const carried = a({ id: 'S-001', sid: 'S-001', anchor: 'anchor-text', sources: ['ai:access'], check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql', line: 10, severity: 'low', title: 'Carried' });
+  const lead = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.y.b', resource: 'two', class: 'logic', file: 'm.sql', line: 11, severity: 'critical', title: 'Stronger', same_as: 'S-001', merged_from: [{ ...carried }] });
+  const e = mergeFindings([{ ...carried }, { ...lead }])[0]!;
+  assert.deepEqual([e.title, e.check, e.resource, e.class], ['Stronger', 'ai.x.a', 'one', 'database']);
+  assert.deepEqual((e.merged_from ?? []).map((x) => x.id), ['S-001']);
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };
