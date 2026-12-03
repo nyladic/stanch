@@ -18,6 +18,7 @@ const USAGE = [
   '       stanch report [dir] [--client=NAME] [--objective=TEXT] [--code-deleted-on=DATE]',
   '       stanch status [dir]',
   '       stanch shards [dir]',
+  '       stanch reported [dir] --pass=NAME --shard=N',
   '       stanch fix-prepare <dir> <id> | fix-finish <dir> <id> | fix-verify <dir> <id>',
 ].join('\n');
 
@@ -94,6 +95,13 @@ async function route(args: string[]): Promise<number> {
       const { checklistText } = await import('../src/progress.js');
       const flag = (name: string): string => rest.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? '';
       const text = checklistText(rest.find((a) => !a.startsWith('--')) ?? '.', flag('pass'), Number(flag('shard') || 1));
+      if (text) console.log(text);
+      return EXIT_OK;
+    }
+    case 'reported': {
+      const { reportedText } = await import('../src/progress.js');
+      const flag = (name: string): string => rest.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? '';
+      const text = reportedText(rest.find((a) => !a.startsWith('--')) ?? '.', flag('pass'), Number(flag('shard') || 1));
       if (text) console.log(text);
       return EXIT_OK;
     }

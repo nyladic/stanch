@@ -1,5 +1,6 @@
 import { isAiFinding } from './plain.js';
 import { collapse } from '../text.js';
+import { normalizePath } from '../paths.js';
 import { isTableName } from './rank.js';
 import type { Finding, Verdict } from '../types.js';
 import { NEAR_LINE_GAP, NEARBY_LINE_GAP, SAME_PROBLEM_LINE_GAP, CROSS_CLASS_LINE_GAP, SHARED_WORDS_SAME_CLASS, SHARED_WORDS_CROSS_CLASS, STEM_LENGTH, MIN_SIGNIFICANT_WORD_LENGTH, MAX_EVIDENCE_LENGTH, MAX_EVIDENCES, CONFIDENCE_RANK as CONF, REPORT_SEVERITY_RANK as SEV } from '../config.js';
@@ -27,10 +28,12 @@ type Kept = Finding & { evidences: string[]; merged?: Finding[] };
 
 // Spec R3. Two findings are one when check and resource are the same, or when
 // one names the other's id in same_as. Line distance never merges anything.
+// A same_as binds only when both findings sit in one file: an id from another file is never honoured (spec section 10, D1).
+const sameFile = (a: Finding, b: Finding): boolean => normalizePath(a.file) === normalizePath(b.file);
 const same = (a: Finding, b: Finding): boolean =>
   (a.check === b.check && a.resource === b.resource) ||
-  (!!b.same_as && b.same_as === a.id) ||
-  (!!a.same_as && a.same_as === b.id);
+  (!!b.same_as && b.same_as === a.id && sameFile(a, b)) ||
+  (!!a.same_as && a.same_as === b.id && sameFile(a, b));
 const words = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => STEMS[word] ?? word);
 const nounsOf = (g: Finding): Set<string> => new Set(words(`${g.resource} ${g.title}`).filter((word) => NOUNS.has(word)));
 const isQualified = (resource: string): boolean => QUALIFIED_NAME.test(resource);

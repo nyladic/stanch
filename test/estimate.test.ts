@@ -55,16 +55,16 @@ test('report: About shows the estimate beside what the run used', () => {
 test('progress: batch lines count shard files and findings already written', () => {
   const sh = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, files: [`f${i}.ts`] }));
   const plan: Raw = { mode: 'full', passes: { access: { files: [], shards: sh(3) }, 'money-data': { files: [], shards: sh(1) }, flows: { files: [], shards: sh(1) }, claims: { files: [], shards: sh(1) }, logic: { files: [], shards: sh(1) }, general: { files: [], shards: sh(3) } } };
-  assert.deepEqual(batchesOf(plan).map((b) => b.length), [6, 4]);
+  assert.deepEqual(batchesOf(plan).map((b) => b.length), [5, 5]);
   const w = (name: string, n: number, extra: Raw = {}) => [name, aiEnv('x', Array.from({ length: n }, (_, i) => ({ id: 'A' + i, check: 'ai.x', resource: 'r' + i, class: 'config', severity: 'low', confidence: 'likely', file: 'f.ts', line: 1, title: 't', evidence: 'e', fix: 'x', sources: ['ai:x'] })), extra)] as const;
   const dir = tmpProject({ 'map.json': { claims: [], scopePlan: plan }, ...Object.fromEntries([w('ai-access-1.json', 2, { shard: 1 }), w('ai-access-2.json', 1, { shard: 2 }), w('ai-money-data.json', 0)]) });
   const run = (...a: string[]) => cli('progress', dir, ...a);
-  assert.equal(run('started', '1').stdout, 'Review batch 1 of 2 started: access, money and data, flows, claims.\n');
+  assert.equal(run('started', '1').stdout, 'Review batch 1 of 2 started: access, money and data, flows.\n');
   assert.equal(run('done', '1').stdout, 'Review batch 1 of 2 done, 3 findings so far.\n');
   const fp = JSON.parse(fs.readFileSync(path.join(dir, '.stanch/map.json'), 'utf8')).scopePlan.fingerprint;
   fs.writeFileSync(path.join(dir, '.stanch/ai-logic.json'), JSON.stringify({ ...w('x', 4)[1], fingerprint: fp }));
   assert.equal(run('done', '2').stdout, 'Review batch 2 of 2 done, 7 findings so far.\n');
-  assert.equal(run('started', '2').stdout, 'Review batch 2 of 2 started: logic, general.\n');
+  assert.equal(run('started', '2').stdout, 'Review batch 2 of 2 started: claims, logic, general.\n');
   assert.notEqual(run('started', '3').status, 0);
   assert.match(read('skills/check/SKILL.md'), /stanch\.js progress \. started/);
 });

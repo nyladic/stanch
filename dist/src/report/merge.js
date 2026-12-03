@@ -1,5 +1,6 @@
 import { isAiFinding } from './plain.js';
 import { collapse } from '../text.js';
+import { normalizePath } from '../paths.js';
 import { isTableName } from './rank.js';
 import { NEAR_LINE_GAP, NEARBY_LINE_GAP, SAME_PROBLEM_LINE_GAP, CROSS_CLASS_LINE_GAP, SHARED_WORDS_SAME_CLASS, SHARED_WORDS_CROSS_CLASS, STEM_LENGTH, MIN_SIGNIFICANT_WORD_LENGTH, MAX_EVIDENCE_LENGTH, MAX_EVIDENCES, CONFIDENCE_RANK as CONF, REPORT_SEVERITY_RANK as SEV } from '../config.js';
 const IDENTIFIER = /^[a-z_][a-z0-9_]{2,}$/;
@@ -16,9 +17,11 @@ const STEMS = { deletion: 'delete', deleted: 'delete', deletes: 'delete', deleti
 const STOP_WORDS = new Set('a an the of is are was be to and or in on at with without not no never but for any all it its as by from that this so when even only can does do doesn did has have had will would should into than then there their they them you your user users page route function endpoint table row rows field fields value values data after before while still just also more most once same other new own get set via per each both either'.split(' '));
 // Spec R3. Two findings are one when check and resource are the same, or when
 // one names the other's id in same_as. Line distance never merges anything.
+// A same_as binds only when both findings sit in one file: an id from another file is never honoured (spec section 10, D1).
+const sameFile = (a, b) => normalizePath(a.file) === normalizePath(b.file);
 const same = (a, b) => (a.check === b.check && a.resource === b.resource) ||
-    (!!b.same_as && b.same_as === a.id) ||
-    (!!a.same_as && a.same_as === b.id);
+    (!!b.same_as && b.same_as === a.id && sameFile(a, b)) ||
+    (!!a.same_as && a.same_as === b.id && sameFile(a, b));
 const words = (text) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => STEMS[word] ?? word);
 const nounsOf = (g) => new Set(words(`${g.resource} ${g.title}`).filter((word) => NOUNS.has(word)));
 const isQualified = (resource) => QUALIFIED_NAME.test(resource);

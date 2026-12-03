@@ -389,6 +389,8 @@ export interface RunView {
   used: { files: number; subagents: number; minutes: number } | null;
   /** How the passes handled the checklist: items given, re-raised with same_as, re-raised without it. */
   checklist?: { items: number; withSameAs: number; withoutSameAs: number };
+  /** Repeats across passes: raised with same_as bound to an earlier finding, and merged although no same_as linked them. */
+  repeats?: { withSameAs: number; slipped: number };
 }
 
 /** What a known key format means for severity: live keys are the worst, test keys the mildest. */

@@ -134,6 +134,7 @@ function runLines(r) {
             `Estimated before the run: ${estimateSummary(r.estimate)} at ${r.estimate.model} API list prices (${r.estimate.basis}).`,
             `Used: ${u.files} files, ${u.subagents} AI subagents, ${u.minutes} minutes since the scan. Stanch cannot see the cost; your Claude usage page shows it.`,
         ] : []),
+        ...(r.repeats ? [`Repeats: ${r.repeats.withSameAs} raised with same_as, ${r.repeats.slipped} slipped through and ${r.repeats.slipped === 1 ? 'was' : 'were'} merged.`] : []),
         ...(c ? [`Checklist: ${c.items} earlier finding${c.items === 1 ? ' was' : 's were'} given to the passes, re-raised with same_as: ${c.withSameAs}, re-raised without same_as: ${c.withoutSameAs}.`] : []),
     ];
 }
