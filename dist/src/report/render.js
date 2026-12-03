@@ -132,7 +132,7 @@ function runLines(r) {
         `Used: ${u.files} files, ${u.subagents} AI subagents, ${u.minutes} minutes since the scan. Stanch cannot see the cost; your Claude usage page shows it.`,
     ];
 }
-export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
+export function buildView({ light = false, skipped = [], stuck = [], devTools = [], findings, checked = [], notRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
     const v = verdictInfo ?? verdictFor(findings, { unfinished: notRun });
     const { verdict, blockers, doubtful, unfinished } = v;
     const { problems, counts, total, openNow, headline } = buildProblems(findings, verdict, unfinished);
@@ -166,7 +166,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
     const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
     const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
-    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: runLines(run) };
+    return { light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: runLines(run) };
 }
 const detailsOf = (p) => {
     const g = p.top;
@@ -289,6 +289,8 @@ export function renderReport(input) {
     out.push(...claimsMd(w), ...unreadMd(w));
     out.push('## What passed', '', ...(w.passed.length ? [`No problems found in: ${w.passed.join(', ')}.`] : ['Nothing was cleared with certainty.']), '', w.caveat, '');
     out.push('## Not checked', '', ...(w.notChecked.length ? w.notChecked.map((c) => `- ${c}`) : ['- Nothing was skipped.']), '');
+    if (w.byHand.length)
+        out.push('## Check by hand', '', 'Stanch could not check these itself. Each is a short job for you, and none of them changes the verdict.', '', ...w.byHand.map((c) => `- ${c}`), '');
     out.push(...coverageMd(w));
     if (w.devTools.length)
         out.push('## Development tools with updates', '', 'These tools only run while you build or test. They never reach your live app, so they are not counted as problems.', '', ...w.devTools.map((x) => `- ${x}`), '');
