@@ -1,0 +1,34 @@
+# Languages
+
+Stanch reads 14 languages and has tested 8 of them on sealed benchmark apps. Back to the [README](../README.md).
+
+Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. Every report shows this table for your project and lists the source files nobody read.
+
+## Full support
+
+Full support is a measured bar. On the language's sealed test app, Stanch must give the right verdict, catch at least 75 percent of the planted problems and raise no hard false alarm. Only a language that passes is marked Full. The method is in [results](results.md).
+
+1. Full means the language passed on a sealed app. These are JavaScript and TypeScript (web, Node and React Native), Python, Go, Java, PHP, Rust and Dart with Flutter.
+2. Pending means the language has a test app and the result is waiting for a rerun. Ruby is pending, so it is not marked Full.
+3. Read, not tested means Stanch reads and reviews the files but has no scored test app for the language yet. Treat these rows as a first pass.
+
+## Table
+
+| Language | Full support | Rule-checked | AI-reviewed | Deep framework rules |
+| --- | --- | --- | --- | --- |
+| JavaScript/TypeScript | Full | Secrets, settings, package-lock.json by npm audit, yarn.lock, pnpm-lock.yaml and bun.lock by osv-scanner (bun.lockb is not read) | Yes | Next.js or Vite with Supabase, Express routes |
+| Python | Full | Secrets, settings, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock | Yes | FastAPI, Flask, Django |
+| Go | Full | Secrets, settings, go.mod | Yes | net/http, gin, echo, chi |
+| Java | Full | Secrets, settings, pom.xml, gradle.lockfile, Android checks | Yes | Spring |
+| Kotlin | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile, Android checks | Yes | Ktor, Spring |
+| C# | Read, not tested | Secrets, settings, packages.lock.json, packages.config | Yes | ASP.NET |
+| PHP | Full | Secrets, settings, composer.lock | Yes | Laravel |
+| Ruby | Pending | Secrets, settings, Gemfile.lock | Yes | Rails |
+| Rust | Full | Secrets, settings, Cargo.lock | Yes | axum, actix |
+| Swift | Read, not tested | Secrets, settings, iOS checks, Package.resolved and Podfile.lock only when Trivy is installed | Yes | Vapor |
+| Dart | Full (with Flutter) | Secrets, settings, pubspec.lock, Flutter checks | Yes | None |
+| Elixir | Read, not tested | Secrets, settings, mix.lock | Yes | Phoenix |
+| Scala | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile | Yes | None |
+| C/C++ | Read, not tested | Secrets, settings, conan.lock | Yes | None |
+
+Vendored, generated and build output folders are left out and listed as not checked. A file in any of these languages that matches no route marker and no risk word is not sent to an AI review in a light check, and is listed as not read.

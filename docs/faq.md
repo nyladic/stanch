@@ -18,7 +18,7 @@ The code Claude reads goes to Anthropic under your own Claude terms, as in any C
 
 ## Why not just run /code-review?
 
-You can, and it is good at what it does. In our sealed test apps it caught a share of the planted problems and had no duplicates. Stanch runs free scanners first, then focused AI passes per category, then merges everything into one verdict with stable ids. It also remembers findings between runs and fixes one on its own branch. On one of our three apps a plain Codex prompt scored higher, and the benchmark section of the README says so.
+You can, and it is good at what it does. In our sealed test apps it caught a share of the planted problems and had no duplicates. Stanch runs free scanners first, then focused AI passes per category, then merges everything into one verdict with stable ids. It also remembers findings between runs and fixes one on its own branch. On one of our three apps a plain Codex prompt scored higher, and [results.md](results.md) says so.
 
 ## Which stacks are supported?
 

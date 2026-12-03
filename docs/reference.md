@@ -149,7 +149,7 @@ Paths in a fix scope are compared as the file system does. They are case-sensiti
 
 ## Language coverage
 
-Stanch never says "supports every language". It says what it did, per language, at three levels, in the README, in `map.json` `coverage.languages` and in every report ("What was read, by language").
+Stanch never says "supports every language". It says what it did, per language, at three levels, in [languages.md](languages.md), in `map.json` `coverage.languages` and in every report ("What was read, by language").
 
 1. Rule-checked. Plain code rules, no AI: secrets in any text file, settings files, the dependency files below, and the mobile source checks below.
 2. AI-reviewed. An AI pass may read the file. This covers JavaScript and TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C and C++, and SQL. There is no parser behind it, so quality varies with the language. HTML, Vue and Svelte files are read by the scan but not by the AI passes, and are listed as not read.
