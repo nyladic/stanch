@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { jwtPayload, isPlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
+import { envLineHit } from './envfiles.js';
 import { git, historyAdditions, isTopLevel } from '../git.js';
 import { MAX_SCANNED_LINE_LENGTH, GIT_PROBE_TIMEOUT_MS, HISTORY_RESOURCE_HASH_LENGTH, SHORT_SHA_LENGTH, PEM_BLOCK, CREDENTIAL_ASSIGN } from '../config.js';
 const SERVICE_ROLE_ENV_NAME = /\b((?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*SERVICE_?ROLE[A-Z0-9_]*)\b/;
@@ -168,7 +169,8 @@ function historyFindings(ctx, treeValues, additions) {
         if (addition.text.length > MAX_SCANNED_LINE_LENGTH)
             continue;
         const isWeak = isTestPath(addition.file) || isExampleFile(addition.file) || HISTORY_WEAK_DOC_FILE.test(addition.file);
-        for (const hit of matchLine(addition.text)) {
+        const envHit = envLineHit(addition.file, addition.text);
+        for (const hit of [...matchLine(addition.text), ...(envHit ? [envHit] : [])]) {
             if (hit.kind === 'test' || isPlaceholder(hit.value) || treeValues.has(hit.value) || seen.has(hit.value))
                 continue;
             seen.add(hit.value);

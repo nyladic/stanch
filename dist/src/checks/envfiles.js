@@ -24,6 +24,20 @@ function isLiveValue(key, raw) {
         return true;
     return value.length >= MIN_LIVE_VALUE_LENGTH && !/\s/.test(value) && !NOT_A_SECRET_VALUE.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value);
 }
+/**
+ * The credential an env-file line holds when it is a live-looking value that no known key format covers
+ * (a database URL with a password, a signing secret). History uses it so a removed env file names every
+ * credential in it, as the tracked-file check does. null for any other line.
+ */
+export function envLineHit(rel, line) {
+    if (!ENV_FILE_ARGUMENT.test(rel))
+        return null;
+    const match = ENV_ASSIGNMENT.exec(line);
+    const key = match?.[1];
+    if (key === undefined || !isLiveValue(key, match?.[2] ?? '') || matchLine(line).length)
+        return null;
+    return { type: 'env_value', label: `Credential ${key} in an env file`, value: unquote(match?.[2] ?? ''), kind: 'live' };
+}
 /** Registers every live value with the masker so no later text can print it. */
 function readEntries(ctx, file) {
     const keys = [];

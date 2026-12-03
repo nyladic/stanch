@@ -24,6 +24,7 @@
 19. A finding whose class is the pass name `access` is read as `auth` and the report notes it. Why: the logic pass wrote `access` for 11 real findings across 8 bench apps, so each was dropped and the pass counted as unfinished, which made a go impossible. The logic prompt now names the exact class values.
 20. A dependency manifest with no lockfile, such as `composer.json` without `composer.lock` or `build.gradle` without `gradle.lockfile`, is reported as not checked. Why: a PHP app with only `composer.json` was treated as having no dependencies, so its versions went unchecked and the report said nothing.
 21. The report groups only findings that are the same problem. Two different checks on one table, route or file are two entries, each with its own heading, why and fix. A rule check and an AI finding of one class at one place, an explicit `same_as`, and secrets in one env file still group. Why: a bench run showed a second and third problem on one resource losing their title, why and fix under one "Found in N places" entry.
+22. A committed then removed env file (such as `.env`) now names every credential in it under "Keys to rotate", not only the ones in a known vendor format. Database URLs with a password and signing secrets count, using the same live-value rule as the tracked-file check (a heuristic on the key name and value shape, as there). Why: only the first known-format key was named, so the user rotated one and missed the rest.
 
 ## 0.2.1 (2026-12-01)
 
