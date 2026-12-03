@@ -141,6 +141,8 @@ Vendored, generated and build output stays out: the folders `vendor`, `Pods`, `.
 
 osv-scanner is called once for each of these files: package-lock.json (npm audit first), yarn.lock, pnpm-lock.yaml, bun.lock, go.mod, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock, Cargo.lock, Gemfile.lock, composer.lock, pom.xml, gradle.lockfile, packages.lock.json, packages.config, pubspec.lock, mix.lock and conan.lock. Go is read from `go.mod`, because osv-scanner does not read `go.sum`. `requirements.txt` and `pom.xml` are manifests, so their versions are best effort. A Gradle build with no `gradle.lockfile` gives nothing to check.
 
+A dependency manifest with no lockfile in its own folder or a parent folder is reported as not checked, which makes the verdict inconclusive. That covers `package.json`, `composer.json`, `Gemfile`, `Cargo.toml`, `pubspec.yaml`, `pyproject.toml` (a `requirements.txt` counts), `Pipfile`, `mix.exs`, `build.gradle` and `build.gradle.kts`. Commit the lockfile, or for Gradle turn on dependency locking (`./gradlew dependencies --write-locks`), and scan again.
+
 osv-scanner cannot read `Package.resolved` (Swift) or `Podfile.lock` (CocoaPods). When Trivy is installed, Stanch runs `trivy fs --scanners vuln --format json --quiet <file>` on them. Otherwise each file is reported as "not checked: osv-scanner cannot read it and Trivy is not installed", which makes the verdict inconclusive until it is checked. `bun.lockb` stays unread.
 
 ### Mobile source checks

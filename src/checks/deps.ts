@@ -34,6 +34,42 @@ const NOT_APPLICABLE_NOTE = 'no package.json or lockfile, so there are no depend
 
 const base = (rel: string): string => rel.split('/').pop() ?? '';
 
+// Each dependency manifest and the lockfiles that pin it. A manifest with none of them in its own folder or a parent
+// folder (a workspace keeps one lockfile at its root) has versions nobody can check, so the report says so.
+const MANIFEST_LOCKS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['package.json', ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb']],
+  ['composer.json', ['composer.lock']],
+  ['Gemfile', ['Gemfile.lock']],
+  ['Cargo.toml', ['Cargo.lock']],
+  ['pubspec.yaml', ['pubspec.lock']],
+  ['pyproject.toml', ['poetry.lock', 'uv.lock', 'pdm.lock', 'pylock.toml', 'requirements.txt']],
+  ['Pipfile', ['Pipfile.lock']],
+  ['mix.exs', ['mix.lock']],
+  ['build.gradle', ['gradle.lockfile']],
+  ['build.gradle.kts', ['gradle.lockfile']],
+]);
+
+const folderOf = (rel: string): string => rel.split('/').slice(0, -1).join('/');
+const orList = (names: readonly string[]): string => (names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]!}`);
+
+/** Manifests whose lockfile is missing from their folder and every parent folder, with the note for each. */
+function unlockedManifests(paths: readonly string[]): { rel: string; why: string }[] {
+  const present = new Set(paths);
+  const out: { rel: string; why: string }[] = [];
+  for (const rel of paths) {
+    const locks = MANIFEST_LOCKS.get(base(rel));
+    if (!locks || rel.includes('node_modules/') || rel.includes('vendor/')) continue;
+    const parts = folderOf(rel).split('/').filter(Boolean);
+    let pinned = false;
+    for (let depth = parts.length; depth >= 0 && !pinned; depth -= 1) {
+      const dir = parts.slice(0, depth).join('/');
+      pinned = locks.some((lock) => present.has(dir ? `${dir}/${lock}` : lock));
+    }
+    if (!pinned) out.push({ rel, why: `${rel}: not checked: no lockfile (${orList(locks)}), so its dependency versions were not checked for advisories` });
+  }
+  return out;
+}
+
 // ---- osv-scanner, for the lockfiles npm audit does not cover
 
 interface OsvPackage { name: string; version: string; advisoryIds: string[]; severities: Severity[] }
@@ -175,7 +211,8 @@ function markNotApplicable(ctx: Ctx): void {
 
 export function advisories(ctx: Ctx): Finding[] {
   // No package.json means there is no dependency list to audit: not applicable, which is different from skipped.
-  if (!ctx.byRel.has('package.json') && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)))) { markNotApplicable(ctx); return []; }
+  const unlocked = unlockedManifests(ctx.allPaths);
+  if (!ctx.byRel.has('package.json') && !unlocked.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)))) { markNotApplicable(ctx); return []; }
   if (ctx.opts.audit === false) {
     ctx.tools['npmAudit'] = 'skipped: disabled';
     ctx.tools['osvScanner'] = 'skipped: disabled';
@@ -188,9 +225,11 @@ export function advisories(ctx: Ctx): Finding[] {
   const snapshot = auditSnapshotPath(ctx);
   if (!lockfiles.length && !trivyFiles.length && !snapshot) {
     ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
-    ctx.notRun.push({ check: CHECK, why: NO_LOCKFILE_NOTE });
+    if (ctx.byRel.has('package.json')) ctx.notRun.push({ check: CHECK, why: NO_LOCKFILE_NOTE });
+    for (const { rel, why } of unlocked) if (rel !== 'package.json' || !ctx.byRel.has('package.json')) ctx.notRun.push({ check: CHECK, why });
     return [];
   }
+  for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) ctx.notRun.push({ check: CHECK, why });
   const out: Finding[] = [];
   if (lockfiles.includes(NPM_LOCKFILE) || snapshot) out.push(...npmAuditFindings(ctx));
   else ctx.tools['npmAudit'] = 'skipped: no package-lock.json';

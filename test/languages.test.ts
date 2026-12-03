@@ -234,3 +234,25 @@ console.log(JSON.stringify({ results: [{ packages: [{ package: { name: 'http', v
   const res = scan(repo({ 'pubspec.lock': 'packages: {}\n' }), { ...NO_NPM, osvBin: bin });
   assert.equal(find(res, 'config.dependency_advisory')[0]?.title, 'http 0.13.0 has 1 known advisory');
 });
+
+test('deps: a manifest with no lockfile is reported not checked, for every ecosystem', { skip: win }, () => {
+  const cases: [string, string][] = [
+    ['composer.json', 'composer.lock'], ['Gemfile', 'Gemfile.lock'], ['Cargo.toml', 'Cargo.lock'], ['pubspec.yaml', 'pubspec.lock'],
+    ['pyproject.toml', 'poetry.lock, uv.lock, pdm.lock, pylock.toml or requirements.txt'], ['Pipfile', 'Pipfile.lock'], ['mix.exs', 'mix.lock'],
+    ['build.gradle', 'gradle.lockfile'], ['build.gradle.kts', 'gradle.lockfile'],
+  ];
+  for (const [manifest, locks] of cases) {
+    const osv = recordingOsv();
+    const res = scan(repo({ 'src/a.txt': 'x\n', [`svc/${manifest}`]: 'x\n' }), { ...NO_NPM, osvBin: osv.bin });
+    const why = res.scan.notRun.filter((n: Raw) => n.check === 'config.dependency_advisory').map((n: Raw) => n.why).join('\n');
+    assert.match(why, new RegExp(`svc/${manifest.replace('.', '\\.')}: not checked: no lockfile \\(${locks.replace(/[.()]/g, '\\$&')}\\)`), manifest);
+    assert.deepEqual(res.scan.notApplicable, [], manifest);
+  }
+});
+
+test('deps: a lockfile in the same or a parent folder covers the manifest, so nothing extra is reported', { skip: win }, () => {
+  const osv = recordingOsv();
+  const res = scan(repo({ 'composer.json': 'x\n', 'composer.lock': 'x\n', 'crates/a/Cargo.toml': 'x\n', 'Cargo.lock': 'x\n' }), { ...NO_NPM, osvBin: osv.bin });
+  assert.deepEqual(res.scan.notRun.filter((n: Raw) => n.check === 'config.dependency_advisory'), []);
+  assert.deepEqual(osv.calls(), ['Cargo.lock', 'composer.lock']);
+});
