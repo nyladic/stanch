@@ -69,6 +69,10 @@ const significantWords = (g) => {
     const text = `${g.resource} ${checkName.replace(/[-_]/g, ' ')} ${g.title}`;
     return new Set(words(text).filter((word) => word.length > MIN_SIGNIFICANT_WORD_LENGTH && !STOP_WORDS.has(word) && !/^\d+$/.test(word)).map(stem));
 };
+const causeWords = (g) => {
+    const checkName = g.check.split('.').at(-1) ?? '';
+    return new Set(words(`${checkName.replace(/[-_]/g, ' ')} ${g.title}`).filter((word) => word.length > MIN_SIGNIFICANT_WORD_LENGTH && !STOP_WORDS.has(word) && !/^\d+$/.test(word)).map(stem));
+};
 const sharedCount = (a, b) => [...a].filter((word) => b.has(word)).length;
 function sameProblem(a, b) {
     if (!isAiFinding(a) && !isAiFinding(b))
@@ -82,7 +86,11 @@ function sameProblem(a, b) {
     const isCrossClass = a.class !== b.class;
     if (isCrossClass && (isScan(a) || isScan(b) || lineGap(a, b) > CROSS_CLASS_LINE_GAP))
         return false;
-    return sharedCount(significantWords(a), significantWords(b)) >= (isCrossClass ? SHARED_WORDS_CROSS_CLASS : SHARED_WORDS_SAME_CLASS);
+    // Across classes the words must be shared by the titles and check names themselves: a route both findings sit on is a place, not a cause
+    // (an injectable sort parameter and a missing page size on one list endpoint are two problems).
+    if (isCrossClass)
+        return sharedCount(causeWords(a), causeWords(b)) >= SHARED_WORDS_CROSS_CLASS;
+    return sharedCount(significantWords(a), significantWords(b)) >= SHARED_WORDS_SAME_CLASS;
 }
 const trimEvidence = (evidence) => collapse(evidence).slice(0, MAX_EVIDENCE_LENGTH);
 /** Fold a duplicate into the finding that already stands for it: the higher rating wins, empty fields are filled. */
@@ -128,17 +136,41 @@ function distinctEvidence(evidences) {
 }
 function settle(merged) {
     const copies = merged.merged ?? [];
-    // A scan finding's own title stays; among AI copies the clearest phrasing wins.
-    if (copies.length > 1 && !isScan(merged)) {
-        const best = clearestPhrasing(copies);
-        if (best) {
-            merged.title = best.title;
-            if (best.fix)
-                merged.fix = best.fix;
+    // The entry's title, why, fix and first action all come from one member: the highest severity one (a scan finding, then the
+    // clearest phrasing, among equals). A field that member leaves empty stays empty: text from another member would describe another problem.
+    let lead;
+    if (copies.length > 1) {
+        const top = Math.max(...copies.map((copy) => SEV[copy.severity]));
+        const leaders = copies.filter((copy) => SEV[copy.severity] === top);
+        lead = copies.find(isScan) ?? clearestPhrasing(leaders); // a scan finding's own text stays (existing rule), whatever its severity
+        if (lead) {
+            merged.title = lead.title;
+            if (lead.why)
+                merged.why = lead.why;
+            else
+                delete merged.why;
+            merged.fix = lead.fix;
+            if (lead.first_action)
+                merged.first_action = lead.first_action;
+            else
+                delete merged.first_action;
+            if (lead.who_acts)
+                merged.who_acts = lead.who_acts;
+            else
+                delete merged.who_acts;
+            // The entry is the lead (id, place and text agree); the first copy is then listed with the others.
+            merged.id = lead.id;
+            merged.file = lead.file;
+            merged.line = lead.line;
+            if (lead.end_line === undefined)
+                delete merged.end_line;
+            else
+                merged.end_line = lead.end_line;
         }
     }
-    const [own, ...folded] = copies;
-    if (own && folded.length > 0)
+    const stands = lead ?? copies[0];
+    const folded = copies.filter((copy) => copy !== stands);
+    if (stands && folded.length > 0)
         merged.merged_from = folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]);
     merged.evidences = distinctEvidence(merged.evidences);
     // Identity anchor (spec 0.2 R1.3): the scan finding's own matched text when a scan source exists, else the

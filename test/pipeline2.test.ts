@@ -162,6 +162,39 @@ test('three passes reporting the same card storage problem become one finding', 
   assert.equal(out[0]!.severity, 'critical');
   assert.deepEqual([...out[0]!.sources].sort(), ['ai:access', 'ai:flows', 'ai:money-data']);
 });
+test('a sort injection and a missing page size on neighbouring lines stay two findings (bench run12 java-app)', () => {
+  const inj = f({ id: 'A-1', sources: ['ai:access'], class: 'database', check: 'ai.access.sql_injection_sort', resource: 'GET /api/bookings?sort=', file: 'src/main/java/com/slotly/web/BookingController.java', line: 39, severity: 'critical', title: 'Booking list builds SQL from the sort parameter' });
+  const page = f({ id: 'L-1', sources: ['ai:logic'], class: 'logic', check: 'ai.logic.unbounded_query', resource: 'GET /api/bookings', file: 'src/main/java/com/slotly/web/BookingController.java', line: 38, severity: 'low', title: 'Booking list and search have no page size' });
+  assert.equal(mergeFindings([page, inj]).length, 2);
+});
+test('a merged entry takes title, why, fix and first action from its highest severity member, never mixed', () => {
+  const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', resource: 'public.orders' };
+  const lo = a({ ...base, id: 'A-1', sources: ['ai:access'], severity: 'low', title: 'Orders lack paging', why: 'WHY-LOW', fix: 'FIX-LOW', first_action: 'ACT-LOW' });
+  const hi = a({ ...base, id: 'A-2', sources: ['ai:logic'], severity: 'critical', title: 'Orders built from raw SQL', why: 'WHY-HIGH', fix: 'FIX-HIGH', first_action: 'ACT-HIGH' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const out = mergeFindings(order.map((x) => ({ ...x })));
+    assert.equal(out.length, 1);
+    const e = out[0]!;
+    assert.deepEqual([e.title, e.why, e.fix, e.first_action, e.severity], ['Orders built from raw SQL', 'WHY-HIGH', 'FIX-HIGH', 'ACT-HIGH', 'critical']);
+  }
+});
+test('a merged entry whose leader lacks why and first action does not borrow them from a weaker member', () => {
+  const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', resource: 'public.orders' };
+  const hi = a({ ...base, id: 'A-2', sources: ['ai:logic'], severity: 'critical', title: 'Orders built from raw SQL', fix: 'FIX-HIGH' });
+  const lo = a({ ...base, id: 'A-1', sources: ['ai:access'], severity: 'low', title: 'Orders lack paging', why: 'WHY-LOW', fix: 'FIX-LOW', first_action: 'ACT-LOW', who_acts: 'WHO-LOW' as never });
+  const e = mergeFindings([lo, hi])[0]!;
+  assert.deepEqual([e.title, e.fix, e.why, e.first_action, e.who_acts], ['Orders built from raw SQL', 'FIX-HIGH', undefined, undefined, undefined]);
+});
+test('the lead may be the later copy: the entry stands at its place and the other copy stays whole in merged_from, in both orders', () => {
+  const base = { class: 'database', check: 'ai.x.a', resource: 'public.orders', file: 'm.sql' };
+  const lo = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 10, severity: 'low', title: 'Orders lack paging', fix: '' });
+  const hi = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 30, severity: 'critical', title: 'Orders built from raw SQL', fix: '' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.id, e.title, e.line, e.fix], ['A-2', 'Orders built from raw SQL', 30, '']);
+    assert.deepEqual((e.merged_from ?? []).map((x) => [x.title, x.line]), [['Orders lack paging', 10]]);
+  }
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };
