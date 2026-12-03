@@ -511,7 +511,15 @@ export function buildReport(dir = '.', options = {}) {
     const binding = bindSameAs(passes.findings, recheck.checklist?.items ?? [], scan.findings);
     passes.confirmed.push(...binding.bound.filter((item) => !passes.confirmed.some((c) => c.id === item.id)));
     const repeats = countRepeats(binding.rest, passes.roundOf, scan.findings);
-    const gaps = joinGaps(scan.gaps, checkPlan(map, currentFingerprint), checkClaimsCoverage(map), recheck.gaps, passes.gaps, binding.gaps);
+    const stored = storedRecords(dir);
+    const baselineIds = new Set((baseline?.findings ?? []).flatMap((g) => (g.sid === undefined ? [] : [g.sid])));
+    const exists = (file) => file !== undefined && fs.existsSync(path.join(dir, file));
+    const aiOpen = stored.filter((r) => isOpenRecord(r) && isAiRecord(r, baselineIds) && exists(r.file));
+    // The passes owe an answer for every open AI finding in the files they read. A checklist that is missing, stale or unreadable cannot be told from one that was never needed,
+    // so with such findings held open the run is unfinished and no go can come from it.
+    const owed = recheck.checklist === null && !map.light && map.recheck?.state !== 'needs-full' ? aiOpen.filter((r) => map.recheck?.state !== 'active' || (r.file !== undefined && map.recheck.reviewed.includes(r.file))) : [];
+    const checklistGap = owed.length > 0 ? didNotFinish('checklist', `checklist.json is missing or belongs to another scan, and ${owed.length} open AI finding${plural(owed.length)} (${owed.slice(0, MAX_SHOWN_PROBLEMS).map((r) => r.id).join(', ')}) need an answer: scan again`) : NO_GAPS;
+    let gaps = joinGaps(scan.gaps, checkPlan(map, currentFingerprint), checkClaimsCoverage(map), recheck.gaps, passes.gaps, binding.gaps, checklistGap);
     // A finding the user left as wont_fix is not raised again unless the code changed there.
     const keep = (recheck.checklist?.doNotRaise ?? []).filter((x) => !x.changed);
     const isHidden = (g) => g.sources.some((source) => source.startsWith('ai:')) && keep.some((x) => sameThing(x, g));
@@ -524,10 +532,6 @@ export function buildReport(dir = '.', options = {}) {
     const raised = visible.filter((g) => !confirmed.some((c) => sameThing(c, g)));
     const hiddenNotes = hidden.length > 0 ? [`${hidden.length} AI finding${plural(hidden.length)} not raised again: the user left ${hidden.length > 1 ? 'them' : 'it'} as wont_fix and the code there did not change`] : [];
     // The earlier AI findings the memory holds open. One is marked gone only when a pass answered it fixed with a code line, or its file no longer exists.
-    const stored = storedRecords(dir);
-    const baselineIds = new Set((baseline?.findings ?? []).flatMap((g) => (g.sid === undefined ? [] : [g.sid])));
-    const exists = (file) => file !== undefined && fs.existsSync(path.join(dir, file));
-    const aiOpen = stored.filter((r) => isOpenRecord(r) && isAiRecord(r, baselineIds) && exists(r.file));
     const answeredOpen = new Set(passes.confirmed.map((item) => item.id));
     const answeredFixed = new Set(passes.fixed.filter((id) => !answeredOpen.has(id)));
     const keepOpen = new Set(aiOpen.map((r) => r.id).filter((id) => !answeredFixed.has(id)));
@@ -536,6 +540,10 @@ export function buildReport(dir = '.', options = {}) {
     // Held open but neither answered nor raised this run: listed again under its id and said so, never called fixed.
     const unconfirmed = aiOpen.filter((r) => keepOpen.has(r.id) && !answeredOpen.has(r.id) && !shown.some((g) => g.sid === r.id || sameThing(g, { file: r.file ?? '', check: r.check ?? '', resource: r.resource ?? '' })));
     const unconfirmedFindings = unconfirmed.flatMap((r) => { const g = earlier.get(r.id); return g ? [{ ...g, carried: (baseline?.date ?? '').slice(0, 10) }] : []; });
+    // An unconfirmed record the last full run does not list (found in a re-check) has no finding to show, so the run cannot call it fixed or leave it out of a go.
+    const lost = unconfirmed.filter((r) => !earlier.has(r.id));
+    if (lost.length > 0)
+        gaps = joinGaps(gaps, didNotFinish('open findings', `${lost.length} open finding${plural(lost.length)} (${lost.slice(0, MAX_SHOWN_PROBLEMS).map((r) => r.id).join(', ')}) found in an earlier re-check could not be confirmed or shown`));
     const unconfirmedNotes = unconfirmed.map((r) => `${r.id} was not confirmed this run: no pass answered or raised it, so it stays open`);
     const found = [...shown, ...unconfirmedFindings];
     // A promise link only cites an existing finding and marks the claim in the list. It never creates a finding, never changes a

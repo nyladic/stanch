@@ -423,3 +423,30 @@ test('claims: a promise finding keeps its id when the note around it changes', (
   assert.equal(s.list().filter((x) => x.status === 'gone').length, 0);
   s.close();
 });
+
+// ---- whole-branch review round 1
+test('a finding found in a re-check and left unconfirmed later is never dropped from a go', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir, {});
+  const original = fs.readFileSync(path.join(dir, 'lib/m01.ts'), 'utf8');
+  edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
+  const found = recheck(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2, { severity: 'high' })] });
+  assert.ok(found.r.findings.some((g) => g.file === 'lib/m01.ts'));
+  fs.writeFileSync(path.join(dir, 'lib/m01.ts'), original); // back to the bytes the full run had
+  const again = recheck(dir, {});
+  assert.notEqual(again.r.verdict, 'go', 'the open high finding is not shown, so the run cannot be a go');
+  assert.match(again.r.markdown, /open finding/);
+});
+
+test('a missing checklist with open AI findings to answer makes the run unfinished', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  const id = sidOf(first.r, 'lib/m01.ts');
+  const res = scan(dir, scanOpts); writeOutputs(dir, res);
+  assert.deepEqual((res.checklist?.items ?? []).map((i) => i.id), [id]);
+  aiRun(dir, res, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  fs.rmSync(path.join(dir, '.stanch', 'checklist.json'), { force: true });
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.markdown, /checklist/);
+});

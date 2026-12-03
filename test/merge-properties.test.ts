@@ -208,3 +208,13 @@ test('round 15: a lower duplicate never changes the store key of a lead with emp
   assert.equal(canonicalBase(both[0]), canonicalBase(alone[0]));
   assert.equal(canonicalBase({ check: 'c', resource: 'r', anchor: '', evidences: ['x'] }), canonicalBase({ check: 'c', resource: 'r', anchor: '' }));
 });
+test('whole-branch round 1: a stored lead with empty evidence keeps its store key and anchor when a higher duplicate is merged in', () => {
+  const stored = ai({ id: 'A-1', sid: 'S-1', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'low', evidence: '' });
+  const dup = ai({ id: 'A-2', check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 4, severity: 'high', evidence: 'other' });
+  const alone = run([stored])[0]!;
+  const both = run([stored, dup]);
+  assert.equal(both.length, 1);
+  assert.equal(both[0]!.anchor, '');
+  assert.equal(canonicalBase(both[0]!), canonicalBase(alone));
+  assert.equal(JSON.stringify(run(both).map((e) => e.anchor)), JSON.stringify(both.map((e) => e.anchor)));
+});

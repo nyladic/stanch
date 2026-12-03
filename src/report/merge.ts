@@ -237,8 +237,8 @@ function components(sorted: Finding[]): Finding[][] {
 export function mergeFindings(findings: Finding[]): Finding[] {
   const scanFirst = (g: Finding): number => (isScan(g) ? 0 : 1);
   // Spec section 11: a canonical input order first, so nothing after this step can depend on the order the passes were read.
-  // An empty anchor is an absent anchor (rule 3, shared with the store): both fall back to the member's own evidence.
-  const sorted = findings.map((g) => (g.anchor === '' ? withoutAnchor(g) : g)).sort(canonicalOrder);
+  // An empty anchor is an absent anchor (rule 3, shared with the store): both fall back to the member's own evidence. A merged entry (it carries evidences) keeps its explicit anchor, empty or not, so merging it again changes nothing.
+  const sorted = findings.map((g) => (g.anchor === '' && g.evidences === undefined ? withoutAnchor(g) : g)).sort(canonicalOrder);
   const joined: Kept[] = [];
   for (const group of components(sorted)) {
     const [first, ...rest] = [...group].sort((a, b) => scanFirst(a) - scanFirst(b));
