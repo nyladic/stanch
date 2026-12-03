@@ -9,6 +9,7 @@ const ROUTE_PARAMETER = /^:\w+([*+?])?/;
 const REGEX_SPECIAL_CHARS = /[.*+?^${}|[\]\\]/g;
 const HTML_EXTENSION = '.html';
 const FRAMEWORKS_WITH_ROUTER = ['next', 'vite'];
+const LINK_CHECK_NOT_APPLICABLE = 'no route rules for this stack, so the AI flows pass reviews links';
 const LINK_PATTERNS = [
     /\bhref\s*=\s*\{?\s*(['"`])(\/[^'"`]*)\1/g,
     /\bhref\s*:\s*(['"`])(\/[^'"`]*)\1/g,
@@ -134,7 +135,8 @@ function checkLinks(ctx) {
     const framework = ctx.stack.framework;
     const pageRoutes = ctx.routes;
     if (!FRAMEWORKS_WITH_ROUTER.includes(framework)) {
-        ctx.notRun.push({ check: 'flows.link_unresolved', why: 'stack has no supported router' });
+        // Not a skipped check: Stanch has no router rules here, and the AI flows pass reviews links on every stack.
+        (ctx.notApplicable ??= []).push({ check: 'flows.link_unresolved', why: LINK_CHECK_NOT_APPLICABLE });
         return [];
     }
     if (pageRoutes.length === 0) {

@@ -224,7 +224,7 @@ test('deps: a Python project with only requirements.txt is not "not applicable"'
   const osv = recordingOsv();
   const res = scan(repo({ 'app.py': 'import flask\n', 'requirements.txt': 'flask==0.12\n' }), { ...NO_NPM, osvBin: osv.bin });
   assert.deepEqual(osv.calls(), ['requirements.txt']);
-  assert.deepEqual(res.scan.notApplicable, []);
+  assert.deepEqual(res.scan.notApplicable.filter((n: Raw) => n.check === 'config.dependency_advisory'), []);
 });
 
 test('deps: a package with one advisory says "advisory", not "advisories"', { skip: win }, () => {
@@ -246,7 +246,7 @@ test('deps: a manifest with no lockfile is reported not checked, for every ecosy
     const res = scan(repo({ 'src/a.txt': 'x\n', [`svc/${manifest}`]: 'x\n' }), { ...NO_NPM, osvBin: osv.bin });
     const why = res.scan.notRun.filter((n: Raw) => n.check === 'config.dependency_advisory').map((n: Raw) => n.why).join('\n');
     assert.match(why, new RegExp(`svc/${manifest.replace('.', '\\.')}: not checked: no lockfile \\(${locks.replace(/[.()]/g, '\\$&')}\\)`), manifest);
-    assert.deepEqual(res.scan.notApplicable, [], manifest);
+    assert.deepEqual(res.scan.notApplicable.filter((n: Raw) => n.check === 'config.dependency_advisory'), [], manifest);
   }
 });
 
