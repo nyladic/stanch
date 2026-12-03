@@ -8,11 +8,12 @@ Stanch does not claim to cover every language. It says, per language, what it di
 
 Full support is a measured bar. On the language's sealed test app, Stanch must give the right verdict, catch at least 75 percent of the planted problems and raise no hard false alarm. Only a language that passes is marked Full. The method is in [results](results.md).
 
-1. Full means the language passed on a sealed app. These are JavaScript and TypeScript (web, Node and React Native), Python, Go, Java, PHP, Rust and Dart with Flutter.
-2. Pending means the language has a test app and the result is waiting for a rerun. Ruby is pending, so it is not marked Full.
-3. Read, not tested means Stanch reads and reviews the files but has no scored test app for the language yet. Treat these rows as a first pass.
+1. Full means the language passed on a sealed app. These are JavaScript and TypeScript (web, Node and React Native), Python, Go, Java, PHP, Ruby, Rust and Dart with Flutter.
+2. Read, not tested means Stanch reads and reviews the files but has no scored test app for the language yet. Treat these rows as a first pass.
 
 ## Table
+
+The dependency files in the Rule-checked column are checked for advisories by osv-scanner, so those checks need it installed. Without it they are recorded as not run. For package-lock.json, npm audit runs first and osv-scanner is the fallback if it fails.
 
 | Language | Full support | Rule-checked | AI-reviewed | Deep framework rules |
 | --- | --- | --- | --- | --- |
@@ -23,7 +24,7 @@ Full support is a measured bar. On the language's sealed test app, Stanch must g
 | Kotlin | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile, Android checks | Yes | Ktor, Spring |
 | C# | Read, not tested | Secrets, settings, packages.lock.json, packages.config | Yes | ASP.NET |
 | PHP | Full | Secrets, settings, composer.lock | Yes | Laravel |
-| Ruby | Pending | Secrets, settings, Gemfile.lock | Yes | Rails |
+| Ruby | Full | Secrets, settings, Gemfile.lock | Yes | Rails |
 | Rust | Full | Secrets, settings, Cargo.lock | Yes | axum, actix |
 | Swift | Read, not tested | Secrets, settings, iOS checks, Package.resolved and Podfile.lock only when Trivy is installed | Yes | Vapor |
 | Dart | Full (with Flutter) | Secrets, settings, pubspec.lock, Flutter checks | Yes | None |
