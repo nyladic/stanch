@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scan } from '../src/scan.js';
 import { mergeFindings } from '../src/report/index.js';
+import { compareExact } from '../src/report/merge.js';
 import { f } from './helpers.js';
 import { canonicalBase } from '../src/store/index.js';
 
@@ -299,6 +300,16 @@ test('otherwise identical tied copies differing only in anchor pick the same ide
   assert.equal(mergeFindings([x, y].map((g) => ({ ...g })))[0]!.anchor, mergeFindings([y, x].map((g) => ({ ...g })))[0]!.anchor);
   const lone = a({ id: 'A-1', sources: ['ai:access'], check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, anchor: 'stable', evidence: 'changed' });
   assert.equal(mergeFindings([lone])[0]!.anchor, 'stable');
+});
+test('identity order is plain code-unit order: canonically equal but different strings are never tied, in both orders', () => {
+  const composed = '\u00e9'; const decomposed = 'e\u0301';
+  assert.notEqual(compareExact(composed, decomposed), 0);
+  assert.equal(compareExact(composed, decomposed), -compareExact(decomposed, composed));
+  assert.equal(compareExact('same', 'same'), 0);
+  const base = { check: 'ai.x.a', resource: 'one', class: 'claims', claim_id: 'cl1', file: 'm.sql', line: 3, severity: 'low' as const, evidence: 'same', id: 'CL-1', sources: ['ai:claims'] };
+  const x = a({ ...base, anchor: composed });
+  const y = a({ ...base, anchor: decomposed });
+  assert.equal(mergeFindings([x, y].map((g) => ({ ...g })))[0]!.anchor, mergeFindings([y, x].map((g) => ({ ...g })))[0]!.anchor);
 });
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };

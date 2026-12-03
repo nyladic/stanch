@@ -118,8 +118,10 @@ function absorb(into, duplicate) {
 }
 /** The copy that shares the most significant words with the others (the common phrasing), then the shorter title. */
 /** A total order on copies that never looks at the order they arrived in: evidence, file, line, id, then every identity field. */
-const stableOrder = (x, y) => trimEvidence(x.evidence).localeCompare(trimEvidence(y.evidence)) || x.file.localeCompare(y.file) || x.line - y.line || x.id.localeCompare(y.id) ||
-    (x.anchor ?? '').localeCompare(y.anchor ?? '') || x.check.localeCompare(y.check) || x.resource.localeCompare(y.resource) || x.class.localeCompare(y.class) || (x.check_version ?? '').localeCompare(y.check_version ?? '');
+/** Plain code-unit order: total over exact strings, 0 only for equal ones. Identity never uses locale collation, which ties strings that differ in bytes. */
+export const compareExact = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+const stableOrder = (x, y) => compareExact(trimEvidence(x.evidence), trimEvidence(y.evidence)) || compareExact(x.file, y.file) || x.line - y.line || compareExact(x.id, y.id) ||
+    compareExact(x.anchor ?? '', y.anchor ?? '') || compareExact(x.check, y.check) || compareExact(x.resource, y.resource) || compareExact(x.class, y.class) || compareExact(x.check_version ?? '', y.check_version ?? '');
 function clearestPhrasing(copies) {
     const wordSets = copies.map(significantWords);
     const scored = copies.map((copy, index) => {
@@ -145,8 +147,8 @@ function settle(merged) {
     // among copies that carry an anchor; (b) else a claims copy with a claim_id and an anchor, whose anchor is the only stable key of a promise finding
     // before it is stored; (c) else the lead.
     const sidNumber = (copy) => Number(/\d+/.exec(copy.sid ?? '')?.[0] ?? Infinity);
-    const stored = copies.filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => sidNumber(x) - sidNumber(y) || (x.sid ?? '').localeCompare(y.sid ?? '') || stableOrder(x, y)).at(0);
-    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor).sort((x, y) => (x.claim_id ?? '').localeCompare(y.claim_id ?? '') || stableOrder(x, y)).at(0);
+    const stored = copies.filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => sidNumber(x) - sidNumber(y) || compareExact(x.sid ?? '', y.sid ?? '') || stableOrder(x, y)).at(0);
+    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor).sort((x, y) => compareExact(x.claim_id ?? '', y.claim_id ?? '') || stableOrder(x, y)).at(0);
     const earlier = stored ?? claimCopy;
     let lead;
     if (copies.length > 1) {
