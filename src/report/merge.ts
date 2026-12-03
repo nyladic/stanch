@@ -143,11 +143,11 @@ function distinctEvidence(evidences: string[]): string[] {
 
 function settle(merged: Kept): void {
   const copies = merged.merged ?? [];
-  // The entry's title, why, fix and first action all come from one member: the highest severity one (a scan finding, then the
-  // clearest phrasing, among equals). A field that member leaves empty stays empty: text from another member would describe another problem.
+  // The entry's title, why, fix and first action all come from one member: the lead: a scan finding if there is one, else the highest
+  // severity one, ties broken by the canonical order. A field that member leaves empty stays empty: text from another member would describe another problem.
   // Whose identity the entry has, wholly one member (fields are never mixed): (a) the earliest stored copy, the lowest numeric sid (S-999 before S-1000)
-  // among copies that carry an anchor; (b) else a claims copy with a claim_id and an anchor, whose anchor is the only stable key of a promise finding
-  // before it is stored; (c) else the lead.
+  // among the copies that have a sid; (b) else the claims copy with the lowest claim_id, which lends identity even without an anchor (an absent anchor falls back to its own evidence, and
+  // a promise finding has no other stable key before it is stored); (c) else the lead.
   const sidNumber = (copy: Finding): number => Number(/\d+/.exec(copy.sid ?? '')?.[0] ?? Infinity);
   const stored = copies.filter((copy) => copy.sid !== undefined).sort((x, y) => sidNumber(x) - sidNumber(y) || compareExact(x.sid ?? '', y.sid ?? '') || stableOrder(x, y)).at(0);
   const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id).sort((x, y) => compareExact(x.claim_id ?? '', y.claim_id ?? '') || stableOrder(x, y)).at(0);
