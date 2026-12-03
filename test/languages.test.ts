@@ -257,6 +257,49 @@ test('deps: a lockfile in the same or a parent folder covers the manifest, so no
   assert.deepEqual(osv.calls(), ['Cargo.lock', 'composer.lock']);
 });
 
+const advisoryNotes = (res: Raw, list: 'notRun' | 'notApplicable'): string[] =>
+  res.scan[list].filter((n: Raw) => n.check.startsWith('config.dependency_advisory') || n.check === 'dependency_advisory_by_hand').map((n: Raw) => n.why);
+const GRADLE_CMD = 'cd android && ./gradlew dependencies --write-locks';
+
+test('31 deps: a Flutter app android wrapper without gradle.lockfile is a by-hand note, not a blocker', { skip: win }, () => {
+  for (const gradle of ['android/app/build.gradle', 'android/build.gradle', 'android/app/build.gradle.kts', 'android/build.gradle.kts']) {
+    const osv = recordingOsv();
+    const res = scan(repo({ 'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'pubspec.lock': 'x\n', [gradle]: 'x\n', 'lib/main.dart': 'void main() {}\n' }), { ...NO_NPM, osvBin: osv.bin });
+    assert.deepEqual(advisoryNotes(res, 'notRun'), [], gradle);
+    const byHand = advisoryNotes(res, 'notApplicable').filter((why: string) => why.startsWith(`${gradle}: check by hand`));
+    assert.equal(byHand.length, 1, gradle);
+    assert.ok(byHand[0]?.includes(GRADLE_CMD), gradle);
+    assert.ok(res.scan.checked.includes('config.dependency_advisory'), 'the advisory check still counts as run');
+  }
+});
+
+test('31 deps: an Expo or React Native app android wrapper without gradle.lockfile is a by-hand note, not a blocker', { skip: win }, () => {
+  for (const dep of ['expo', 'react-native']) {
+    const osv = recordingOsv();
+    const res = scan(repo({ 'package.json': JSON.stringify({ name: 'a', dependencies: { [dep]: '1.0.0' } }), 'package-lock.json': '{}\n', 'android/app/build.gradle': 'x\n', 'App.tsx': 'export {};\n' }), { audit: true, history: false, npmBin: '/nonexistent/npm', osvBin: osv.bin });
+    assert.deepEqual(advisoryNotes(res, 'notRun').filter((why: string) => why.includes('build.gradle')), [], dep);
+    const byHand = advisoryNotes(res, 'notApplicable').filter((why: string) => why.startsWith('android/app/build.gradle: check by hand'));
+    assert.equal(byHand.length, 1, dep);
+    assert.ok(byHand[0]?.includes(GRADLE_CMD), dep);
+  }
+});
+
+test('31 deps: the strict rule stays for a plain Gradle app, a Gradle file outside android/, and a Flutter app with no pubspec.lock', { skip: win }, () => {
+  const spring = scan(repo({ 'build.gradle': 'x\n', 'src/main/java/A.java': 'class A {}\n' }), { ...NO_NPM, osvBin: recordingOsv().bin });
+  assert.match(advisoryNotes(spring, 'notRun').join('\n'), /build\.gradle: not checked: no lockfile \(gradle\.lockfile\)/);
+  assert.deepEqual(advisoryNotes(spring, 'notApplicable').filter((why: string) => why.includes('check by hand')), []);
+  const flutter = { 'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'pubspec.lock': 'x\n', 'lib/main.dart': 'void main() {}\n' };
+  const outside = scan(repo({ ...flutter, 'tools/build.gradle': 'x\n', 'android-notes/build.gradle': 'x\n' }), { ...NO_NPM, osvBin: recordingOsv().bin });
+  const outsideWhy = advisoryNotes(outside, 'notRun').join('\n');
+  assert.match(outsideWhy, /tools\/build\.gradle: not checked/);
+  assert.match(outsideWhy, /android-notes\/build\.gradle: not checked/);
+  const other = scan(repo({ ...flutter, 'other/android/build.gradle': 'x\n' }), { ...NO_NPM, osvBin: recordingOsv().bin });
+  assert.match(advisoryNotes(other, 'notRun').join('\n'), /other\/android\/build\.gradle: not checked/);
+  const noLock = { 'pubspec.yaml': flutter['pubspec.yaml'], 'lib/main.dart': flutter['lib/main.dart'] };
+  const missing = scan(repo({ ...noLock, 'android/app/build.gradle': 'x\n' }), { ...NO_NPM, osvBin: recordingOsv().bin });
+  assert.match(advisoryNotes(missing, 'notRun').join('\n'), /pubspec\.yaml: not checked: no lockfile \(pubspec\.lock\)/);
+});
+
 test('F6 deps: every alias osv-scanner gives is in the evidence, so a CVE search finds the finding', { skip: win }, () => {
   const bin = fakeBin('fake-osv-aliases', `if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
 console.log(JSON.stringify({ results: [{ packages: [

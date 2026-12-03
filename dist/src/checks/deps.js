@@ -5,6 +5,7 @@ import { isRecord, parseJson } from '../parse.js';
 import { auditSnapshotPath, npmAuditFindings } from './deps-npm.js';
 import { NPM_LOCKFILE, BUN_LOCKFILE, OSV_VERSION_TIMEOUT_MS, OSV_SCAN_TIMEOUT_MS, OSV_MAX_BUFFER, OSV_IDS_SHOWN, ADVISORY_EVIDENCE_MAX_LENGTH, AUDIT_SEVERITY } from '../config.js';
 import { emptyToUndefined } from '../text.js';
+import { collectMobile } from './mobile.js';
 const CHECK = 'config.dependency_advisory';
 // Every file osv-scanner documents, one call each. go.mod is the Go file (osv-scanner does not read go.sum). requirements.txt and pom.xml are manifests, so their versions are best effort.
 const LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock', 'go.mod', 'requirements.txt', 'poetry.lock', 'Pipfile.lock', 'pdm.lock', 'pylock.toml', 'uv.lock', 'Cargo.lock', 'Gemfile.lock', 'composer.lock',
@@ -36,8 +37,28 @@ const MANIFEST_LOCKS = new Map([
 ]);
 const folderOf = (rel) => rel.split('/').slice(0, -1).join('/');
 const orList = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`);
-/** Manifests whose lockfile is missing from their folder and every parent folder, with the note for each. */
-function unlockedManifests(paths) {
+const WRAPPER_GRADLE = /^(.*\/)?android\/(app\/)?build\.gradle(\.kts)?$/;
+const BY_HAND_CHECK = 'dependency_advisory_by_hand';
+/**
+ * The Android wrapper Gradle file of a Flutter, React Native or Expo app: android/build.gradle or android/app/build.gradle (or .kts)
+ * in the folder that holds the app's pubspec.yaml (Flutter) or package.json (React Native or Expo). The platforms come from
+ * collectMobile, the detection mobile.ts already has (pubspec.yaml with flutter, package.json with react-native or expo), not a new guess.
+ * The app's own dependencies are in pubspec.lock or the JS lockfile, which are checked, so this file is a note to check by hand, not a blocker.
+ */
+function wrapperGradle(ctx) {
+    const platforms = new Set(collectMobile(ctx).platforms);
+    const present = new Set(ctx.allPaths);
+    return (rel) => {
+        const match = WRAPPER_GRADLE.exec(rel);
+        if (!match)
+            return false;
+        const home = match[1] ?? '';
+        return (platforms.has('flutter') && present.has(`${home}pubspec.yaml`)) || ((platforms.has('react-native') || platforms.has('expo')) && present.has(`${home}package.json`));
+    };
+}
+const BY_HAND_NOTE = (rel) => `${rel}: check by hand: this Android wrapper has no gradle.lockfile, so its Gradle dependencies were not checked (the app's own dependencies are in its pubspec.lock or JS lockfile, which were). Run "cd android && ./gradlew dependencies --write-locks" and scan again`;
+/** Manifests whose lockfile is missing from their folder and every parent folder, with the note for each. A wrapper Gradle file goes to byHand. */
+function unlockedManifests(paths, isWrapper = () => false) {
     const present = new Set(paths);
     const out = [];
     for (const rel of paths) {
@@ -50,7 +71,9 @@ function unlockedManifests(paths) {
             const dir = parts.slice(0, depth).join('/');
             pinned = locks.some((lock) => present.has(dir ? `${dir}/${lock}` : lock));
         }
-        if (!pinned)
+        if (!pinned && isWrapper(rel))
+            out.push({ rel, why: BY_HAND_NOTE(rel), byHand: true });
+        else if (!pinned)
             out.push({ rel, why: `${rel}: not checked: no lockfile (${orList(locks)}), so its dependency versions were not checked for advisories` });
     }
     return out;
@@ -208,7 +231,8 @@ function markNotApplicable(ctx) {
 }
 export function advisories(ctx) {
     // No package.json means there is no dependency list to audit: not applicable, which is different from skipped.
-    const unlocked = unlockedManifests(ctx.allPaths);
+    const all = unlockedManifests(ctx.allPaths, wrapperGradle(ctx));
+    const unlocked = all.filter((entry) => !entry.byHand);
     if (!ctx.byRel.has('package.json') && !unlocked.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)))) {
         markNotApplicable(ctx);
         return [];
@@ -221,6 +245,8 @@ export function advisories(ctx) {
         ctx.notRun.push({ check: CHECK, why: 'dependency advisories disabled (--no-audit)' });
         return [];
     }
+    for (const { why } of all.filter((entry) => entry.byHand))
+        (ctx.notApplicable ??= []).push({ check: BY_HAND_CHECK, why });
     const lockfiles = ctx.allPaths.filter((rel) => LOCKFILES.has(base(rel)));
     const trivyFiles = ctx.allPaths.filter((rel) => TRIVY_FILES.has(base(rel)));
     const snapshot = auditSnapshotPath(ctx);

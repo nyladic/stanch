@@ -15,6 +15,8 @@ const MOBILE_LANGUAGES: Readonly<Record<string, readonly string[]>> = {
 function dependencyStatus(ctx: Ctx, rel: string): string {
   if (ctx.opts.audit === false) return `${rel}: not checked (advisory lookup disabled)`;
   const note = ctx.notRun.find((n) => n.check === ADVISORY_CHECK && n.why.startsWith(`${rel}: `));
+  const byHand = (ctx.notApplicable ?? []).find((n) => n.check === 'dependency_advisory_by_hand' && n.why.startsWith(`${rel}: `));
+  if (byHand && !note) return `${rel}: check by hand (run "cd android && ./gradlew dependencies --write-locks" and scan again)`;
   if (!note) return `${rel}: checked`;
   const reason = note.why.slice(rel.length + 2).replace(/^not checked: /, '');
   return `${rel}: not checked (${reason.slice(0, REASON_MAX)})`;
