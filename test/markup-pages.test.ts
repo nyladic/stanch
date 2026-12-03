@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { scan } from '../src/scan.js';
+import { repo, type Raw } from './helpers.js';
+
+const LANDING = '<!doctype html>\n<html><body>\n<h1>Slotly</h1>\n<a href="/app/login">Sign in</a>\n<a href="/terms.html">Terms</a>\n<a href="/privacy.html">Privacy</a>\n</body></html>\n';
+const files = (): Record<string, string> => ({
+  'package.json': '{"name":"x"}',
+  'src/main/resources/static/index.html': LANDING,
+  'web/Pricing.vue': '<template>\n  <section>\n    <h2>Pricing</h2>\n    <router-link to="/checkout">Buy now</router-link>\n  </section>\n</template>\n',
+  'web/Icon.svelte': '<svg viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>\n',
+  'web/Spacer.vue': '<template><div class="sp"></div></template>\n',
+  'api/server.py': 'from flask import Flask\napp = Flask(__name__)\n@app.route("/pay", methods=["POST"])\ndef pay():\n    return "ok"\n',
+});
+const planOf = (): { passes: Raw; notRead: { file: string; why: string }[] } => {
+  const res = scan(repo(files()), { audit: false, history: false });
+  return res.map.scopePlan as Raw;
+};
+
+test('markup pages: html, vue and svelte pages with links or text go to the flows pass', () => {
+  const plan = planOf();
+  const flows: string[] = plan.passes.flows.files;
+  assert.ok(flows.includes('src/main/resources/static/index.html'), 'the landing page is read by flows');
+  assert.ok(flows.includes('web/Pricing.vue'), 'a vue page with a link is read by flows');
+});
+
+test('markup pages: they are not added to passes where they add nothing', () => {
+  const plan = planOf();
+  for (const pass of ['access', 'money-data', 'logic', 'general']) {
+    const list: string[] = plan.passes[pass].files;
+    assert.ok(!list.some((f) => /\.(?:html|vue|svelte)$/.test(f)), `${pass} reads no markup page`);
+  }
+});
+
+test('markup pages: a file with no link and no text stays unread, with its reason', () => {
+  const plan = planOf();
+  const flows: string[] = plan.passes.flows.files;
+  assert.ok(!flows.includes('web/Icon.svelte') && !flows.includes('web/Spacer.vue'));
+  const why = (f: string) => plan.notRead.find((n) => n.file === f)?.why;
+  assert.match(why('web/Icon.svelte') ?? '', /no link and no visible text/);
+  assert.match(why('web/Spacer.vue') ?? '', /no link and no visible text/);
+  assert.equal(why('src/main/resources/static/index.html'), undefined, 'a page the flows pass reads is not listed as unread');
+});
+
+test('markup pages: a light check skips flows, so a page with links is listed unread with that reason', () => {
+  const res = scan(repo(files()), { audit: false, history: false, light: true });
+  const plan = res.map.scopePlan as Raw;
+  const why = plan.notRead.find((n: { file: string }) => n.file === 'src/main/resources/static/index.html')?.why;
+  assert.match(why ?? '', /light check skips/);
+});
+
+test('markup pages: a promise on the landing page reaches the claims pass', () => {
+  const f = files();
+  f['src/main/resources/static/index.html'] = LANDING.replace('<h1>Slotly</h1>', '<h1>Slotly</h1>\n<p>We never store your card details.</p>');
+  const res = scan(repo(f), { audit: false, history: false });
+  assert.ok((res.map.scopePlan as Raw).passes.claims.files.includes('src/main/resources/static/index.html'));
+  assert.ok(res.map.claims.some((c) => c.file === 'src/main/resources/static/index.html' && c.text.includes('card details')));
+});

@@ -74,6 +74,9 @@ export function buildScopePlan(ctx: Ctx, claims: Pick<Claim, 'claim_id' | 'file'
   const entryFiles = new Set(ctx.entries.map((e) => e.file));
   const plannable = (rel: string): boolean => isJs(rel) || isReviewable(rel) || isRulesFile(rel) || mobileFiles.has(rel);
   const code = ctx.files.filter((f) => !isTestPath(f.rel) && plannable(f.rel));
+  // Pages written as markup (html, vue, svelte) hold the links and words a user sees. Only the flows pass reads them, and only when
+  // they hold a link, a form or enough visible text; the other passes have nothing to look for in markup.
+  const pageFiles = ctx.files.filter((f) => !isTestPath(f.rel) && !plannable(f.rel) && isMarkupPage(f));
   const scores = new Map(code.filter((f) => !isJs(f.rel)).map((f) => [f.rel, riskScore(f.text)]));
   const scored = (rel: string): boolean => (scores.get(rel) ?? 0) > 0;
   const tier = (f: SrcFile): number => {
@@ -94,7 +97,7 @@ export function buildScopePlan(ctx: Ctx, claims: Pick<Claim, 'claim_id' | 'file'
     const read = new Set(Object.values(plan.passes).flatMap((pass) => pass.files));
     return { ...plan, notRead: notRead(ctx, plannable, [...access, ...money, ...general], read) };
   }
-  const flows = order(notSql.filter((f) => pages.has(f.rel) || api.has(f.rel) || entryFiles.has(f.rel) || FLOW.test(f.text) || (!isJs(f.rel) && FLOW_ANY.test(f.text))));
+  const flows = order([...pageFiles, ...notSql.filter((f) => pages.has(f.rel) || api.has(f.rel) || entryFiles.has(f.rel) || FLOW.test(f.text) || (!isJs(f.rel) && FLOW_ANY.test(f.text)))]);
   const logic = order(notSql.filter((f) => api.has(f.rel) || tier(f) <= TIER.server || LOGIC_DIR.test(f.rel) || (HOOK_DIR.test(f.rel) && DATA_LOGIC.test(f.text))));
   const inAnyPass = new Set([...access, ...money, ...flows, ...logic]);
   // Outside Next.js or Vite with Supabase no ranking rule is deep, so a full run reads every reviewable source file rather than leaving unranked ones out.
@@ -111,6 +114,16 @@ export function buildScopePlan(ctx: Ctx, claims: Pick<Claim, 'claim_id' | 'file'
 
 const NOT_RANKED = 'no entry point or risk word matched';
 
+const MARKUP_PAGE = /\.(?:html?|vue|svelte)$/i;
+const MARKUP_LINK = /<a\b[^>]*\bhref\s*=|<(?:router-link|RouterLink|NuxtLink|Link|form|button)\b|\b(?:href|to|action)\s*=\s*["'{]/i;
+const MIN_PAGE_WORDS = 12;
+
+/** The words a user sees: the text between tags, without scripts and styles. */
+const visibleWords = (text: string): number => text.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').split(/\s+/).filter((w) => /[A-Za-z]{2,}/.test(w)).length;
+
+/** An html, vue or svelte file with a link, a form or a button, or at least a dozen visible words. Not a mark-up icon or an empty wrapper. */
+export const isMarkupPage = (f: SrcFile): boolean => MARKUP_PAGE.test(f.rel) && (MARKUP_LINK.test(f.text) || visibleWords(f.text) >= MIN_PAGE_WORDS);
+
 /**
  * Every source file no AI pass will read, with the reason. `ranked` is every file the plan would list before any light-mode cut;
  * the final lists decide what is read. Nothing a pass skips is dropped silently.
@@ -120,7 +133,7 @@ function notRead(ctx: Ctx, plannable: (rel: string) => boolean, ranked: string[]
   const rankedSet = new Set(ranked);
   return ctx.files
     .filter((f) => (isCode(f.rel) || isRulesFile(f.rel)) && !listed.has(f.rel))
-    .map((f) => ({ file: f.rel, why: isTestPath(f.rel) ? 'test file' : !plannable(f.rel) ? 'html, vue and svelte files are not part of the AI review' : rankedSet.has(f.rel) ? 'below the light-check cut' : NOT_RANKED }))
+    .map((f) => ({ file: f.rel, why: isTestPath(f.rel) ? 'test file' : !plannable(f.rel) ? (MARKUP_PAGE.test(f.rel) ? (isMarkupPage(f) ? 'a page the flows pass reads, and a light check skips that pass' : 'html, vue and svelte file with no link and no visible text') : 'not a source language the AI passes review') : rankedSet.has(f.rel) ? 'below the light-check cut' : NOT_RANKED }))
     .sort((a, b) => a.file.localeCompare(b.file));
 }
 

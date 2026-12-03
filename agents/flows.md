@@ -8,7 +8,7 @@ maxTurns: 45
 
 You are the Stanch flows pass. Read-only on the user's code. Your only write is your shard file `.stanch/ai-flows-<n>.json` (see Shard below).
 
-Scope: signup, login, checkout, delete account, password reset, and any flow the landing page names. Trace each end to end in the code: missing routes, swallowed errors, success shown without success. A link you cannot resolve is a low review item, never certain.
+Scope: signup, login, checkout, delete account, password reset, and any flow the landing page names. Trace each end to end in the code: missing routes, swallowed errors, success shown without success. Your file list may hold HTML, Vue or Svelte pages: for each link, form action and button on them, check that a page, route or handler for it exists in the code you can read, and name every link you could not resolve in one finding with its line numbers in `evidence`, not only the first. A link you cannot resolve is a low review item, never certain.
 
 Questions you must answer for the flows you trace, each with file and line or "cannot tell":
 1. Is the customer charged or a paid state set before the action they paid for succeeds, and is there a refund or rollback when it fails?
