@@ -14,6 +14,7 @@ const KEY_ASSIGNMENT_EVIDENCE = /^([A-Z][A-Z0-9_]{2,})\s*=/;
 const KEY_NAME = /^[A-Z][A-Z0-9_]{2,}$/;
 const PUBLIC_SCHEMA_PREFIX = /^public\./;
 const SINGLETON_PREFIX = 'one:';
+const ENV_PREFIX = 'env:';
 /** same_as never joins two problems of these kinds when their keys differ. */
 const UNJOINABLE_KINDS = ['table', 'route'];
 // Phase 3 moves these patterns into config.ts.
@@ -61,6 +62,15 @@ export function keyNames(items) {
     }
     return [...new Set(names)];
 }
+const isAi = (g) => g.check.startsWith('ai.') || g.sources.some((x) => x.startsWith('ai:'));
+/** Two findings at one place: same cause, or different problems that merely share the place. */
+function sameProblem(a, b) {
+    if (a.key.startsWith(ENV_PREFIX))
+        return true;
+    if (a.finding.check === b.finding.check)
+        return true;
+    return isAi(a.finding) !== isAi(b.finding) && a.finding.class === b.finding.class;
+}
 /** Whether a same_as link may join two findings: never across two tables or two routes. */
 function mayJoinBySameAs(from, to) {
     const kind = (node) => node.key.split(':').at(0) ?? '';
@@ -83,13 +93,19 @@ function clusterByRootCause(findings) {
         return root;
     };
     const join = (a, b) => { parent[find(a)] = find(b); };
-    const firstWithKey = new Map();
+    // Same place is not enough: different problems at one place stay separate entries, each with its
+    // own title, why and fix. Findings at one place are one problem only when they come from the same
+    // check, when an AI finding corroborates a rule check of the same class, or when the AI says same_as.
+    // Secrets in one env file are one cause (rotate the file), so they join.
+    const firstAt = new Map();
     for (const node of nodes) {
-        const earlier = firstWithKey.get(node.key);
-        if (earlier !== undefined && !node.key.startsWith(SINGLETON_PREFIX))
-            join(node.index, earlier);
-        else
-            firstWithKey.set(node.key, node.index);
+        const earlier = firstAt.get(node.key) ?? [];
+        if (!node.key.startsWith(SINGLETON_PREFIX)) {
+            for (const other of earlier)
+                if (sameProblem(node, nodes[other]))
+                    join(node.index, other);
+        }
+        firstAt.set(node.key, [...earlier, node.index]);
     }
     const byId = new Map(nodes.map((node) => [node.finding.id, node]));
     for (const node of nodes) {

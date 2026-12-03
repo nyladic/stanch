@@ -23,6 +23,7 @@
 18. `/stanch:check full yes` starts a full run at once. Why: a full run waits for an answer to its plan-use warning, so in `claude -p`, scripts and CI it ended before the scan began and wrote no report. The word `yes` is the answer given up front.
 19. A finding whose class is the pass name `access` is read as `auth` and the report notes it. Why: the logic pass wrote `access` for 11 real findings across 8 bench apps, so each was dropped and the pass counted as unfinished, which made a go impossible. The logic prompt now names the exact class values.
 20. A dependency manifest with no lockfile, such as `composer.json` without `composer.lock` or `build.gradle` without `gradle.lockfile`, is reported as not checked. Why: a PHP app with only `composer.json` was treated as having no dependencies, so its versions went unchecked and the report said nothing.
+21. The report groups only findings that are the same problem. Two different checks on one table, route or file are two entries, each with its own heading, why and fix. A rule check and an AI finding of one class at one place, an explicit `same_as`, and secrets in one env file still group. Why: a bench run showed a second and third problem on one resource losing their title, why and fix under one "Found in N places" entry.
 
 ## 0.2.1 (2026-12-01)
 

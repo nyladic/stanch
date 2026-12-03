@@ -60,7 +60,7 @@ test('page one ranks by severity then reach', () => {
   const r = run([
     f({ id: 'LOW', resource: 'public.low', severity: 'high' }),
     f({ id: 'BIG', resource: 'public.big', severity: 'high', line: 20 }),
-    f({ id: 'BIG2', resource: 'public.big', severity: 'high', line: 21, check: 'db.policy_true_hint' }),
+    f({ id: 'BIG2', resource: 'big', severity: 'high', line: 21 }),
     f({ id: 'CRIT', resource: 'public.crit', severity: 'critical', line: 30 }),
   ]);
   const md = r.markdown;
@@ -203,4 +203,26 @@ test('top problems carry a rough effort, secrets carry the leak framing', () => 
   assert.match(md, /Rough effort: about 15 to 30 minutes/);
   assert.match(md, /check the provider's logs for use you do not recognise/);
   assert.match(md, /tell the people affected/);
+});
+
+test('F1 grouping: different checks on one resource stay separate entries in md and html', () => {
+  const a = f({ id: 'A', check: 'db.rls_missing', resource: 'public.orders', title: 'RLS is off on orders', fix: 'enable rls', file: 'a.sql', line: 1 });
+  const b = f({ id: 'B', check: 'db.policy_true_hint', resource: 'public.orders', title: 'Policy allows everyone on orders', fix: 'tighten the policy', file: 'a.sql', line: 9 });
+  const c = f({ id: 'C', check: 'db.rls_missing', resource: 'public.orders', title: 'RLS is off on orders', fix: 'enable rls', file: 'a.sql', line: 30 });
+  assert.equal(groupFindings([a, b]).length, 2);
+  const grouped = groupFindings([a, b, c]);
+  assert.equal(grouped.length, 2, 'the same check twice is one problem, a different check is another');
+  assert.equal(grouped.find((p: Raw) => p.items.length === 2)?.items.every((x: Raw) => x.check === 'db.rls_missing'), true);
+  const dir = tmpProject({ 'scan.json': scanEnv([a, b]), ...allAi() });
+  buildReport(dir);
+  const md = fs.readFileSync(path.join(dir, '.stanch', 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
+  assert.equal((md.match(/^### \d+\. /gm) ?? []).length, 2);
+  assert.equal((md.match(/^- Why it matters: /gm) ?? []).length, 2, 'each problem keeps its own why');
+  assert.match(md, /Finding: RLS is off on orders/);
+  assert.match(md, /Finding: Policy allows everyone on orders/);
+  assert.match(md, /Fix: tighten the policy/);
+  assert.equal((html.match(/class="item"/g) ?? []).length, 2);
+  assert.match(html, /tighten the policy/);
+  for (const text of [md, html]) assert.doesNotMatch(text, /Found in 2 places/);
 });

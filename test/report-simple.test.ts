@@ -17,7 +17,7 @@ const pageOf = (findings: Raw[], options?: Raw): string => {
 const sections = (html: string): Record<string, string> => Object.fromEntries([...html.matchAll(/<section[^>]*>\s*<h2>([^<]+?)(?: <span[^>]*>\d+<\/span>)?<\/h2>([\s\S]*?)<\/section>/g)].map((m) => [m[1]!, m[2]!]));
 const spread = () => [
   f({ id: 'T-1', resource: 'public.orders', severity: 'critical', file: 'a.sql', line: 1 }),
-  f({ id: 'T-2', resource: 'public.orders', severity: 'critical', file: 'a.sql', line: 9, check: 'db.policy_true_hint' }),
+  f({ id: 'T-2', resource: 'orders', severity: 'critical', file: 'a.sql', line: 9 }),
   f({ id: 'T-3', resource: 'public.users', severity: 'high', file: 'b.sql', line: 2 }),
   f({ id: 'T-4', resource: 'public.logs', severity: 'medium', file: 'c.sql', line: 3 }),
   f({ id: 'T-5', resource: 'public.notes', severity: 'low', file: 'd.sql', line: 4 }),
