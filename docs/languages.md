@@ -9,11 +9,11 @@ Stanch does not claim to cover every language. It says, per language, what it di
 Full support is a measured bar. On the language's sealed test app, Stanch must give the right verdict, catch at least 75 percent of the planted problems and raise no hard false alarm. Only a language that passes is marked Full. The method is in [results](results.md).
 
 1. Full means the language passed on a sealed app. These are JavaScript and TypeScript (web, Node and React Native), Python, Go, Java, PHP, Ruby, Rust and Dart with Flutter.
-2. Read, not tested means Stanch reads and reviews the files but has no scored test app for the language yet. Treat these rows as a first pass.
+2. Read, not tested means files in the language can be selected for AI review, but the language has no scored test app yet. Treat these rows as a first pass.
 
 ## Table
 
-The dependency files in the Rule-checked column are checked for advisories by osv-scanner, so those checks need it installed. Without it they are recorded as not run. The exceptions are the root package-lock.json, which npm audit checks first with osv-scanner as the fallback if it fails (nested package-lock.json files go to osv-scanner), and Package.resolved and Podfile.lock, which need Trivy.
+Advisory checks use npm audit, osv-scanner or Trivy, depending on the file. Missing tools and failed or disabled checks are recorded. See [dependency advisories](reference.md#dependency-advisories).
 
 | Language | Full support | Rule-checked | AI-reviewed | Deep framework rules |
 | --- | --- | --- | --- | --- |
@@ -32,4 +32,4 @@ The dependency files in the Rule-checked column are checked for advisories by os
 | Scala | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile | Yes | None |
 | C/C++ | Read, not tested | Secrets, settings, conan.lock | Yes | None |
 
-Vendored, generated and build output folders are left out and listed as not checked. In a light check the planner picks files by factors such as entry points, route markers, mobile files, scan flags, SQL files, payment terms and risk words. A file none of these picks is not sent to an AI review, and is listed as not read.
+Stanch excludes vendored, generated and build output from its review scope. A light check plans a limited selection of files for AI review. See [language coverage](reference.md#language-coverage) and [light mode](reference.md#light-and-full-modes).

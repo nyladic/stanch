@@ -10,7 +10,7 @@
 <a href="https://github.com/nyladic/stanch/actions/workflows/test.yml"><img alt="CI" src="https://github.com/nyladic/stanch/actions/workflows/test.yml/badge.svg"></a>
 </p>
 
-Stanch checks an app before you launch it. It finds leaked keys, open databases, unchecked admin routes and broken customer flows, and explains each in plain words. It is a free, open source plugin for Claude Code, and still early.
+Stanch checks an app before you launch it. It looks for leaked keys, open databases, unchecked admin routes and broken customer flows. It explains findings in plain words. Stanch is a free, open source Claude Code plugin and is still early.
 
 We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A separate agent scored them. Stanch alone caught 92.5 percent, Codex alone 88 percent, and both together 97 percent. See [the full results and method](docs/results.md).
 
@@ -18,7 +18,7 @@ We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A
 
 ## Install
 
-Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get Node from [nodejs.org](https://nodejs.org) if it is missing. Type these in Claude Code.
+Needs Claude Code and Node 20 or newer. Run `node --version` to check. Get Node from [nodejs.org](https://nodejs.org) if needed. Enter these commands in Claude Code.
 
 ```text
 /plugin marketplace add nyladic/stanch
@@ -37,13 +37,13 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get N
    /stanch:check
    ```
 
-3. Read the verdict and the "Fix these first" list. Replace `S-005` with an id from your report. Fix refuses secrets, protected files and files with uncommitted changes, so rotate keys by hand. A fix goes on its own branch, and lowercase ids work too.
+3. Read the verdict and the "Fix these first" list. Replace `YOUR-ID` with an eligible id from your report. Rotate leaked keys by hand. See the [fix flow](docs/reference.md#the-fix-flow) for what it refuses. Lowercase ids work too.
 
    ```text
-   /stanch:fix S-005
+   /stanch:fix YOUR-ID
    ```
 
-Other modes are `/stanch:check full`, `/stanch:check full yes` and `/stanch:check recheck`. A full run prints an estimate and `stanch progress` lines. A recheck needs an earlier full check. It asks for a full check when over a third of planned files changed. It does the same when the scan plan changed. Modes are in the [reference](docs/reference.md).
+See the [reference](docs/reference.md#re-check-estimate-and-progress) for `estimate`, `stanch progress`, `/stanch:check full yes` and `/stanch:check recheck`.
 
 ## Works with our other tools
 
@@ -58,20 +58,20 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 ## Privacy
 
 1. Stanch reads your project files and git history, on your machine.
-2. It writes `.stanch/` in your project. Delete it to reset. `/stanch:fix` also makes a git branch and a worktree folder.
-3. Claude sends the code it reads to Anthropic, under your own Claude terms. `npm audit` sends package names and versions to your npm registry. With osv-scanner installed, package names and versions from its supported files go to api.osv.dev, and nested package-lock.json files do too. Trivy, if installed, fetches advisories from ghcr.io and mirror.gcr.io. Nothing goes to us.
+2. Stanch stores its findings in `.stanch/`. Delete it to reset that memory. Fixes can also create a branch and a sibling worktree.
+3. Claude sends the code it reads to Anthropic under your Claude terms. Dependency checks can contact your npm registry, registry.npmjs.org by default, and api.osv.dev. Trivy can fetch advisories from ghcr.io and mirror.gcr.io. See [what leaves your computer](docs/reference.md#what-leaves-the-computer). Nothing goes to us.
 4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 
 ## Status and limits
 
-1. Stanch reads code only. It cannot see your dashboards, hosting settings or live variables, and it does not run or attack your app.
+1. Stanch reads project files and git history. It cannot see live settings or variables. It does not run or attack your app.
 2. It reads 14 languages and 8 are tested. See the [language table](docs/languages.md) for which pass the bar.
 3. The benchmark apps are our own, and planted bugs are blunter than real ones. We have no study on real apps yet.
-4. A clean result means Stanch found nothing in what it could see. AI review can miss things and can be wrong.
+4. A go means the check finished without a blocker. AI review can miss things and can be wrong.
 
 ## Updating
 
-Turn on auto-update once. Run `/plugin`, open the Marketplaces tab, choose the `stanch` marketplace and turn it on. Or update by hand, then restart Claude Code.
+Turn on auto-update once. Run `/plugin` and open the Marketplaces tab. Choose the `stanch` marketplace and turn it on. Or update by hand, then restart Claude Code.
 
 ```sh
 claude plugin update stanch@stanch
@@ -81,12 +81,12 @@ The About section of the report says which version ran. Changes are in [CHANGELO
 
 ## Docs
 
-1. [Reference](docs/reference.md) for every command and file.
-2. [Architecture](docs/architecture.md) for how a run works.
-3. [What it checks](docs/checks.md) for the kinds of problems it finds.
-4. [Results](docs/results.md) for the benchmark tables and method.
-5. [Languages](docs/languages.md) for what each language gets.
-6. [FAQ](docs/faq.md) and the [security policy](SECURITY.md).
+1. The [reference](docs/reference.md) covers commands and files.
+2. The [architecture](docs/architecture.md) explains how a run works.
+3. [What it checks](docs/checks.md) describes the problems Stanch looks for.
+4. [Results](docs/results.md) gives the benchmark tables and method.
+5. [Languages](docs/languages.md) describes coverage by language.
+6. Read the [FAQ](docs/faq.md) and [security policy](SECURITY.md).
 
 ## Help and license
 
@@ -94,6 +94,6 @@ Stanch is free and runs on your own Claude. Most of this you can fix yourself, a
 Stuck on anything, a key to rotate, a dashboard setting, a fix that will not pass? Write to hello@nyladic.com. A person reads every message and replies within two days.
 Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the repository link and we will run the check for you.
 
-We welcome help, see [CONTRIBUTING.md](CONTRIBUTING.md). Stanch is Apache-2.0, see [LICENSE](LICENSE).
+We welcome help. See [CONTRIBUTING.md](CONTRIBUTING.md). Stanch is Apache-2.0. See [LICENSE](LICENSE).
 
 Built by [Yateesh R](https://github.com/yatysh), founder of [Nyladic Labs](https://nyladic.com).

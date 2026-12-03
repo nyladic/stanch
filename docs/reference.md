@@ -11,7 +11,7 @@ Four commands run inside Claude Code. The rest are terminal commands that those 
 | `/stanch:check` | Runs a light check by default. It tells you what leaves your computer, runs the full free scan, launches at most 3 AI subagents as foreground subagents, checks that every shard finished, writes the report and shows the verdict. See [Light and full modes](#light-and-full-modes). |
 | `/stanch:check full` | Runs the whole audit, every AI pass over every planned file. It warns you first that it uses much more of your plan. |
 | `/stanch:check full yes` | The same full audit, started at once. The word `yes` says you already agree to the plan use, so it does not wait for an answer. Use it in `claude -p`, scripts and CI, where nobody is there to answer the warning. |
-| `/stanch:check recheck` | Reviews only what changed since the last complete full check, and says which files kept the earlier review. See Re-check, estimate and progress below. |
+| `/stanch:check recheck` | Reviews changes and selected importing files against an earlier full check. See Re-check, estimate and progress below. |
 | `/stanch:status` | Runs `node dist/bin/stanch.js status .` and shows the counts and the next open problem. |
 | `/stanch:report` | Rebuilds the report from the stored state and shows the verdict and the report path. |
 | `/stanch:fix S-001` | Fixes one finding on its own branch in a separate worktree, re-checks it, and tells you how to review and merge it. Only you can run it, Claude never starts it alone. |
@@ -81,7 +81,7 @@ The fingerprint hashes every file a scan may read. These are tracked files and u
 
 Promises and findings. The claims pass cannot see what the other passes find, so after the merge the report links a README promise judged kept or cannot_tell to a medium or higher finding of another pass when both name the same subject (password hashing, rate limiting, encryption in transit, row-level security, admin-only access, secrets kept out of code, webhook verification). The promise is then shown as broken in the claims list, with the existing finding cited. The link never creates a finding, never changes a severity or the verdict, and skips a claim that is only a tagline or headline (no verb or never, always, only, all). This link is a heuristic on words, not a parser, and a subject outside that list is left to the claims pass.
 
-A missing or broken step never counts as zero findings. A clean `go` means Stanch found nothing in what it could see, not that the app is safe.
+A missing or broken step never counts as zero findings. A `go` means no blocker was found and the required coverage finished. It is not a promise that the app is safe.
 
 The markdown report starts with the verdict and one sentence of why, then "Fix these first": at most five critical or high problems, most urgent first, one line each with the plain title, the file and the first action (the HTML report has the same list above its groups; with no critical or high problem both say so in one sentence), then "The most urgent problems in detail" with at most five items, then findings grouped by cause, what was checked, what could not run, and a "Need a hand?" section. `report.html` is a simpler page for a person to read. It has no script and no network calls, uses native folds, follows the light or dark setting, and opens every fold when printed. In order it shows a small table (Client, Repository and commit, Checked on with the check type, Objective, Code copy), the verdict with one sentence on what is open today and the counts, then the problems in four groups by urgency (Do today, Before launch, Soon, When you can), then "About this check". Each problem shows its title, a "Do this" first step and one grey line with severity, first place (and N more), effort and id. Why it matters, who fixes it, the steps, every place and what Stanch saw are folded in Details.
 
@@ -144,7 +144,7 @@ A finding is marked `gone` only when the run was complete and read the finding's
 
 The `.stanch` folder is mode 0700 and its files 0600 (also `.stanch-fix` in a fix worktree). Stanch creates them that way and corrects older ones on every run. On Windows modes do not apply. Add `.stanch/` to your `.gitignore`.
 
-Secret values are masked in everything Stanch writes. That covers `scan.json`, `map.json` (claims included), `state.json`, `events.jsonl`, `report.md`, `report.html` and what the commands print. Masking covers the known key formats, `password`, `token` and `secret` assignments of any length, and the whole user part of a URL (`scheme://user:password@host`, except a bare `git@`). Only Stanch's own tokens, such as `[credential secret, 12 chars]` or `sk_l[masked]`, count as already masked. `...` inside a value does not. AI agents write their envelopes themselves, so the report masks every string of every envelope and verify file on read, before using or storing it.
+Stanch masks known secret formats and credential-shaped values in its scan, map, state, event and report output. Masking is pattern-based and can miss other secrets. That covers `scan.json`, `map.json` (claims included), `state.json`, `events.jsonl`, `report.md`, `report.html` and what the commands print. Masking covers the known key formats, `password`, `token` and `secret` assignments of any length, and the whole user part of a URL (`scheme://user:password@host`, except a bare `git@`). Only Stanch's own tokens, such as `[credential secret, 12 chars]` or `sk_l[masked]`, count as already masked. `...` inside a value does not. AI agents write their envelopes themselves, so the report masks every string of every envelope and verify file on read, before using or storing it.
 
 Paths in a fix scope are compared as the file system does. They are case-sensitive on Linux, so allowing `src/foo.ts` does not allow a tracked `src/FOO.ts`. On macOS and Windows a path is first mapped to the spelling git tracks.
 
@@ -153,18 +153,18 @@ Paths in a fix scope are compared as the file system does. They are case-sensiti
 Stanch never says "supports every language". It says what it did, per language, at three levels, in [languages.md](languages.md), in `map.json` `coverage.languages` and in every report ("What was read, by language").
 
 1. Rule-checked. Plain code rules, no AI: secrets in any text file, settings files, the dependency files below, and the mobile source checks below.
-2. AI-reviewed. An AI pass may read the file. This covers JavaScript and TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C and C++, and SQL. There is no parser behind it, so quality varies with the language. HTML, Vue and Svelte pages that hold a link, a form, a button or at least a dozen visible words are planned for the flows pass only, in a full check and subject to the pass finishing (and a landing page's promises for the claims pass); the other passes do not read markup. A markup file with no link and no visible text is listed as not read, and so is a page in a light check, with the reason.
+2. AI-reviewed. An AI pass may read the file. This covers JavaScript and TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C and C++, and SQL. There is no parser behind it, so quality varies with the language. In a full check, eligible non-test HTML, Vue and Svelte pages can be planned for the flows pass. Landing-page promises can also be planned for the claims pass. The plan records source files excluded from AI review and their reasons.
 3. Deep. Route and sign-in rules for a named framework: Next.js or Vite with Supabase, Express, FastAPI, Flask, Django, Go net/http, gin, echo, chi, Rails, Laravel, Spring, Ktor, ASP.NET, axum, actix, Phoenix and Vapor.
 
 Vendored, generated and build output stays out: the folders `vendor`, `Pods`, `.gradle`, `.dart_tool`, `_build`, `DerivedData` and `.build`, and `target`, `deps`, `obj` and `bin` when a `Cargo.toml`, `pom.xml`, `mix.exs` or `.csproj` beside them shows they are build output, and generated names such as `*.pb.go`, `*_pb2.py`, `*.g.dart`, `*.freezed.dart` and `*.Designer.cs`. They are listed as not checked.
 
 ### Ranking files for the AI passes
 
-`map.json` `entryPoints` lists the routes and handlers a small pattern table finds, each with its framework, file, line and `guard`. `guard` is `seen` when an auth marker (a decorator, attribute, middleware or filter name) sits near the route and `none-seen` when it does not. It is a heuristic and a lead for the AI pass, never a verdict. Entry files are read first, then files that mention sign-in or permission words in a language without route rules, then the rest by risk words (sign-in, secrets, SQL, command execution, money). A file that cannot be ranked is never dropped silently: `scopePlan.notRead` lists every source file no pass reads, with the reason (`test file`, `no entry point or risk word matched`, `below the light-check cut`), and the report prints it.
+`map.json` `entryPoints` lists the routes and handlers a small pattern table finds, each with its framework, file, line and `guard`. `guard` is `seen` when an auth marker (a decorator, attribute, middleware or filter name) sits near the route and `none-seen` when it does not. It is a heuristic and a lead for the AI pass, never a verdict. Entry files are read first, then files that mention sign-in or permission words in a language without route rules, then the rest by risk words (sign-in, secrets, SQL, command execution, money). A file that cannot be ranked is never dropped silently: `scopePlan.notRead` lists source files excluded from the AI plan with their reasons (`test file`, `no entry point or risk word matched`, `below the light-check cut`). The report shows up to 40 paths and counts the rest.
 
 ### Dependency advisories
 
-osv-scanner is called once for each of these files: package-lock.json (npm audit first), yarn.lock, pnpm-lock.yaml, bun.lock, go.mod, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock, Cargo.lock, Gemfile.lock, composer.lock, pom.xml, gradle.lockfile, packages.lock.json, packages.config, pubspec.lock, mix.lock and conan.lock. Go is read from `go.mod`, because osv-scanner does not read `go.sum`. `requirements.txt` and `pom.xml` are manifests, so their versions are best effort. A Gradle build with no `gradle.lockfile` gives nothing to check.
+When dependency checks are enabled and osv-scanner is available, Stanch calls it for each supported file that npm audit did not successfully cover. Those files are: package-lock.json (npm audit first), yarn.lock, pnpm-lock.yaml, bun.lock, go.mod, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock, Cargo.lock, Gemfile.lock, composer.lock, pom.xml, gradle.lockfile, packages.lock.json, packages.config, pubspec.lock, mix.lock and conan.lock. Go is read from `go.mod`, because osv-scanner does not read `go.sum`. `requirements.txt` and `pom.xml` are manifests, so their versions are best effort. A Gradle build with no `gradle.lockfile` gives nothing to check.
 
 A dependency manifest with no lockfile in its own folder or a parent folder is reported as not checked, which makes the verdict inconclusive. That covers `package.json`, `composer.json`, `Gemfile`, `Cargo.toml`, `pubspec.yaml`, `pyproject.toml` (a `requirements.txt` counts), `Pipfile`, `mix.exs`, `build.gradle` and `build.gradle.kts`. Commit the lockfile, or for Gradle turn on dependency locking (`./gradlew dependencies --write-locks`), and scan again. One exception: in a Flutter, React Native or Expo app (the platform detection of the mobile checks), the Android wrapper files `android/build.gradle` and `android/app/build.gradle` (and `.kts`) beside the app's `pubspec.yaml` or `package.json` are not blockers. They are listed in `scan.json` `notApplicable` and in the report's "Check by hand" section (after "Not checked", left out when empty, never part of the verdict) with the command `cd android && ./gradlew dependencies --write-locks`, because the app's real dependencies are in `pubspec.lock` or the JS lockfile, which are checked. A plain Java or Kotlin app, or a Gradle file anywhere else, stays not checked.
 
@@ -174,7 +174,7 @@ Each dependency finding lists its advisories in the evidence with every alias os
 
 ### Mobile source checks
 
-These read committed source and config files only: Android (`AndroidManifest.xml`, `res/xml` network configs, `res/values` strings, `build.gradle` and `build.gradle.kts`), iOS (`Info.plist`), Expo (`app.json`, `app.config.*`, `.env` files), Flutter and native source, and Firebase rules. They skip test paths and Android `src/debug`. They never read a built app.
+These checks read source and config files in the scan scope, including eligible uncommitted files: Android (`AndroidManifest.xml`, `res/xml` network configs, `res/values` strings, `build.gradle` and `build.gradle.kts`), iOS (`Info.plist`), Expo (`app.json`, `app.config.*`, `.env` files), Flutter and native source, and Firebase rules. They skip test paths and Android `src/debug`. They never read a built app.
 
 | Check id | Finds |
 | --- | --- |
@@ -199,7 +199,7 @@ Two things need judgement, so Stanch hands them to the AI passes through `map.js
 
 ## Limits
 
-1. Stanch reads code only. It cannot see your Supabase dashboard, hosting settings or live environment values, and marks what depends on them as unknown.
+1. Stanch reads project files and git history. It cannot see your Supabase dashboard, hosting settings or live environment values, and marks what depends on them as unknown.
 2. It does not run your app or attack it.
 3. AI passes can miss things and can be wrong. Likely findings are a prompt to look.
 4. A pass file list is at most 25 files for each shard, ordered by risk.
@@ -210,7 +210,7 @@ Two things need judgement, so Stanch hands them to the AI passes through `map.js
 
 ## Supported stacks
 
-Next.js or Vite with Supabase gets every check. Any other stack gets the generic checks, the AI review and the route rules listed under [Language coverage](#language-coverage), such as leaked keys, CI settings, Docker settings, dependency advisories and promises. The report notes that only generic checks ran, but the verdict does not depend on the stack. It depends on what was covered. In a full run outside Next.js or Vite with Supabase every reviewable source file is planned for the general AI pass, so an unread file or an unchecked lockfile makes the run `inconclusive` and a clean full run can be a `go`. The report says so and the verdict is `inconclusive` unless a blocker is found.
+Next.js or Vite with Supabase gets the deepest stack-specific checks. Other stacks get the applicable generic checks and language-specific rules. The verdict depends on coverage and findings, not the stack name. A complete full run on another stack can receive `go`.
 
 ## Ids and help
 
