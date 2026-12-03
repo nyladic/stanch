@@ -352,3 +352,74 @@ test('full: a finding a complete run neither answers nor re-raises stays open an
   assert.match(r.markdown, new RegExp(`${id}[^\\n]*was not confirmed this run`));
   assert.doesNotMatch(r.markdown, new RegExp(`${id}[^\\n]*fixed`));
 });
+
+// ---- same_as binds a re-raise to its checklist id; reports are idempotent; stale shard files go
+test('same_as: a finding that names a checklist id for the same file keeps that id, whatever check slug it uses', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  const id = sidOf(first.r, 'lib/m01.ts');
+  const again = aiFinding('lib/m01.ts', 3, { check: 'ai.logic.another_slug', resource: 'another resource', evidence: 'quoted differently', same_as: id });
+  const { r } = secondFull(dir, { 'lib/m01.ts': [again] }, openAnswer);
+  assert.equal(r.verdict, 'go');
+  assert.equal(r.findings.filter((g) => g.file === 'lib/m01.ts').length, 1);
+  assert.equal(sidOf(r, 'lib/m01.ts'), id);
+  const s = open(dir, { readonly: true });
+  assert.equal(s.list().length, 1);
+  s.close();
+  assert.match(r.markdown, /re-raised with same_as: 1/);
+});
+
+test('same_as: a checklist id for another file is rejected, and an exact re-raise without same_as is counted', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)], 'lib/m02.ts': [aiFinding('lib/m02.ts', 2)] });
+  const id1 = sidOf(first.r, 'lib/m01.ts');
+  const wrong = aiFinding('lib/m02.ts', 2, { check: 'ai.logic.elsewhere', same_as: id1 });
+  const bad = secondFull(dir, { 'lib/m01.ts': [], 'lib/m02.ts': [wrong] }, openAnswer);
+  assert.equal(bad.r.verdict, 'inconclusive');
+  assert.match(bad.r.markdown, new RegExp(`same_as ${id1}[^\\n]*another file`));
+  const dir2 = repo(app(), { git: true });
+  fullRun(dir2, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  const exact = secondFull(dir2, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] }, openAnswer);
+  assert.match(exact.r.markdown, /re-raised without same_as: 1/);
+});
+
+test('report: building the report twice is idempotent', () => {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2), aiFinding('lib/m01.ts', 3, { check: 'ai.logic.near_twin', evidence: 'close by' })], 'lib/m02.ts': [aiFinding('lib/m02.ts', 2)] });
+  const id1 = sidOf(first.r, 'lib/m01.ts');
+  secondFull(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 3, { check: 'ai.logic.third_slug', evidence: 'worded again', same_as: id1 })], 'lib/m02.ts': [aiFinding('lib/m02.ts', 2, { evidence: 'worded again too' })] }, openAnswer);
+  const ids = (): string[] => { const s = open(dir, { readonly: true }); const out = s.list().map((x) => `${x.id}:${x.status}`); s.close(); return out; };
+  const once = ids();
+  const a = buildReport(dir); const b = buildReport(dir);
+  assert.deepEqual(ids(), once, 'building again adds and retires nothing');
+  assert.deepEqual(b.findings.map((g) => g.sid), a.findings.map((g) => g.sid));
+  const s = open(dir, { readonly: true }); const runs = s.lastRun(); s.close();
+  assert.equal(runs?.added, 0);
+});
+
+test('scan: shard files left by an earlier run are removed by the next scan', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir, {});
+  fs.writeFileSync(path.join(dir, '.stanch/ai-general.json'), JSON.stringify(aiEnv('general', [aiFinding('lib/m01.ts', 2)])));
+  fs.writeFileSync(path.join(dir, '.stanch/ai-access-7.json'), '{}');
+  writeOutputs(dir, scan(dir, scanOpts));
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.stanch')).filter((n) => /^ai-.*\.json$/.test(n)), []);
+});
+
+test('claims: a promise finding keeps its id when the note around it changes', () => {
+  const files = { ...app(), 'README.md': 'All data is encrypted at rest.\n' };
+  const dir = repo(files, { git: true });
+  const run = (note: string) => {
+    const res = scan(dir, scanOpts); writeOutputs(dir, res);
+    const id = res.map.claims[0]!.claim_id;
+    aiRun(dir, res, {}, (pass) => (pass === 'claims' ? { claims: [{ claim_id: id, outcome: 'broken', evidence: [{ file: 'lib/m01.ts', line: 1 }], note }], ...(res.checklist ? { checklist: res.checklist.items.map((i) => openAnswer(i)) } : {}) } : { ...(res.checklist ? { checklist: res.checklist.items.map((i) => openAnswer(i)) } : {}) }));
+    return buildReport(dir);
+  };
+  const a = run('nothing encrypts the data');
+  const b = run('no encryption call exists anywhere');
+  assert.deepEqual(b.findings.filter((g) => g.class === 'claims').map((g) => g.sid), a.findings.filter((g) => g.class === 'claims').map((g) => g.sid));
+  assert.ok(a.findings.some((g) => g.class === 'claims'));
+  const s = open(dir, { readonly: true });
+  assert.equal(s.list().filter((x) => x.status === 'gone').length, 0);
+  s.close();
+});

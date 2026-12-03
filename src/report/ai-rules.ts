@@ -74,7 +74,7 @@ function chooseJudgments(byId: ReadonlyMap<string, MapClaim>, judged: Judged[]):
 function findingForJudgment(claim: MapClaim, { pass, o }: Judged): AiFinding | null {
   const category = claim.category ?? claimCategory(claim.text);
   const quote = asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
-  const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims' as const, confidence: 'likely' as const, file: claim.file, line: claim.line, claim_id: claim.claim_id, sources: [`ai:${pass}`] };
+  const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims' as const, confidence: 'likely' as const, file: claim.file, line: claim.line, claim_id: claim.claim_id, anchor: quote, sources: [`ai:${pass}`] };
   if (o.outcome === 'broken') {
     const code = (o.evidence ?? []).map(codeRef).join(', ');
     return {
@@ -94,6 +94,9 @@ function findingForJudgment(claim: MapClaim, { pass, o }: Judged): AiFinding | n
 }
 
 /** judged holds an entry per outcome from every finished pass. */
+/** What names a claim across runs: its own words, whatever a pass wrote about it. */
+const quote = (claim: MapClaim): string => asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
+
 export function synthesizeClaims(mapClaims: MapClaim[], judged: Judged[], aiFindings: AiFinding[]): AiFinding[] {
   const byId = new Map(mapClaims.map((claim) => [claim.claim_id, claim]));
   const claimsWithFinding = new Set<string>();
@@ -101,8 +104,8 @@ export function synthesizeClaims(mapClaims: MapClaim[], judged: Judged[], aiFind
     const claim = g.claim_id ? byId.get(g.claim_id) : undefined;
     if (!claim || g.class !== 'claims') return g;
     claimsWithFinding.add(claim.claim_id);
-    if (g.file === claim.file && g.line === claim.line) return g;
-    return { ...g, file: claim.file, line: claim.line, evidence: `${g.evidence} (code: ${g.file}:${g.line})`.trim() };
+    if (g.file === claim.file && g.line === claim.line) return { ...g, anchor: g.anchor ?? quote(claim) };
+    return { ...g, anchor: g.anchor ?? quote(claim), file: claim.file, line: claim.line, evidence: `${g.evidence} (code: ${g.file}:${g.line})`.trim() };
   });
   const extra: AiFinding[] = [];
   for (const [id, judgment] of chooseJudgments(byId, judged)) {

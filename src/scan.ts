@@ -23,7 +23,7 @@ import * as buildcfg from './checks/buildcfg.js';
 import * as deploy from './checks/deploy.js';
 import * as mobile from './checks/mobile.js';
 import { errorMessage } from './text.js';
-import type { Carried, CheckModule, Ctx, Finding, ScanEnvelope, ScanOptions, ScanResult, Map as StanchMap, FindingClass, StoredFinding, ChecklistFile } from './types.js';
+import type { Carried, CheckModule, Ctx, Finding, ScanEnvelope, ScanOptions, ScanResult, Map as StanchMap, FindingClass, StoredFinding, ChecklistFile, FullRunBaseline } from './types.js';
 import { CHECK_IDS, CRASH_MESSAGE_MAX_LENGTH, FINDING_NUMBER_WIDTH } from './config.js';
 
 /** Findings are listed in this class order, then by file and line. */
@@ -110,7 +110,7 @@ export function scan(rootArg: string, opts: ScanOptions = {}): ScanResult {
   const mask = (text: string): string => ctx.masker.text(text);
   redactInPlace(envelope, mask);
   redactInPlace(map, mask);
-  return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}) };
+  return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}), ...(baseline ? { earlier: baseline } : {}) };
 }
 
 /** The findings memory's records, for a re-check. An absent memory is no records. */
@@ -119,11 +119,14 @@ function storedRecords(root: string): StoredFinding[] {
   try { return store.list(); } finally { store.close(); }
 }
 
-export function writeOutputs(rootArg: string, res: { scan: ScanEnvelope; map: StanchMap; carried?: Carried; checklist?: ChecklistFile }): string {
+export function writeOutputs(rootArg: string, res: { scan: ScanEnvelope; map: StanchMap; carried?: Carried; checklist?: ChecklistFile; earlier?: FullRunBaseline }): string {
   const dir = path.join(path.resolve(rootArg), STANCH_DIR);
   privateDir(dir);
   writeJsonFile(path.join(dir, FILES.scan), res.scan);
   writeJsonFile(path.join(dir, FILES.map), res.map);
+  // Shard files of an earlier run belong to another plan: they are removed, so none can be read as this run's.
+  for (const name of fs.readdirSync(dir)) if (/^ai-.*\.json$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
+  if (res.earlier) writeJsonFile(path.join(dir, FILES.earlier), { fingerprint: res.scan.fingerprint, baseline: res.earlier }); else fs.rmSync(path.join(dir, FILES.earlier), { force: true });
   // Re-check material belongs to this scan only: a later scan must never read an older one's.
   for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]] as const) {
     if (value) writeJsonFile(path.join(dir, name), value); else fs.rmSync(path.join(dir, name), { force: true });

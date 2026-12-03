@@ -238,7 +238,7 @@ export interface Map {
   estimate?: EstimateRecord;
 }
 
-export interface ScanResult { scan: ScanEnvelope; map: Map; ctx: { fileCount: number }; carried?: Carried; checklist?: ChecklistFile }
+export interface ScanResult { scan: ScanEnvelope; map: Map; ctx: { fileCount: number }; carried?: Carried; checklist?: ChecklistFile; earlier?: FullRunBaseline }
 
 /** The id the findings memory gives a finding: S-001, S-002, ... */
 export type StoredFindingId = `S-${string}`;
@@ -386,7 +386,9 @@ export interface RecheckView {
 
 export interface RunView {
   estimate: EstimateRecord | null;
-  used: { files: number; subagents: number; minutes: number };
+  used: { files: number; subagents: number; minutes: number } | null;
+  /** How the passes handled the checklist: items given, re-raised with same_as, re-raised without it. */
+  checklist?: { items: number; withSameAs: number; withoutSameAs: number };
 }
 
 /** What a known key format means for severity: live keys are the worst, test keys the mildest. */
