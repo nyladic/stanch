@@ -152,6 +152,34 @@ function settle(merged) {
         merged.anchor = earlier.anchor;
     delete merged.merged;
 }
+const linked = (a, b) => (a.merged ?? []).some((x) => (b.merged ?? []).some((y) => same(x, y)));
+/**
+ * An explicit same_as binds whatever order the passes were read in. The first sweep folds a finding into the first entry it
+ * matches, so a repeat read before the finding it names, whose target then joined another entry, stayed alone. This joins any
+ * two entries that an explicit link (or the same check and resource) ties together, until none is left. Nothing is matched by words.
+ */
+function joinLinked(kept) {
+    const out = [...kept];
+    for (let again = true; again;) {
+        again = false;
+        for (let i = 0; i < out.length && !again; i++) {
+            for (let j = i + 1; j < out.length && !again; j++) {
+                const a = out[i];
+                const b = out[j];
+                if (!a || !b || !linked(a, b))
+                    continue;
+                // The scan finding's own entry stays the one that keeps its title.
+                const [into, from] = isScan(b) && !isScan(a) ? [b, a] : [a, b];
+                for (const copy of from.merged ?? [])
+                    absorb(into, copy);
+                out[i] = into;
+                out.splice(j, 1);
+                again = true;
+            }
+        }
+    }
+    return out;
+}
 export function mergeFindings(findings) {
     const scanFirst = (g) => (isScan(g) ? 0 : 1);
     const kept = [];
@@ -163,14 +191,15 @@ export function mergeFindings(findings) {
             kept.push({ ...finding, sources: [...finding.sources], evidences: finding.evidence ? [finding.evidence] : [], merged: [finding] });
     }
     const seenIds = new Map();
-    for (const merged of kept) {
+    const joined = joinLinked(kept);
+    for (const merged of joined) {
         settle(merged);
         const count = (seenIds.get(merged.id) ?? 0) + 1;
         seenIds.set(merged.id, count);
         if (count > 1)
             merged.id = `${merged.id}-${count}`;
     }
-    return kept.sort((a, b) => SEV[b.severity] - SEV[a.severity] || a.file.localeCompare(b.file) || a.line - b.line);
+    return joined.sort((a, b) => SEV[b.severity] - SEV[a.severity] || a.file.localeCompare(b.file) || a.line - b.line);
 }
 const isCriticalDoubt = (g, cannotTell) => g.severity === 'critical' && g.confidence === 'likely' && !!g.claim_id && cannotTell.has(g.claim_id);
 // Spec R1. Any critical or high blocks, certain or likely. A likely critical
