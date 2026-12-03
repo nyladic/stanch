@@ -99,7 +99,7 @@ In a script, CI or `claude -p`, run `/stanch:check full yes`. The word `yes` say
 
 ## Memory
 
-Stanch keeps its notes in `.stanch/` inside your project. That includes each finding with its id and status, and a log of every change. Ids stay the same between runs, so a problem you fixed stays fixed and a problem you skipped stays on the list.
+Stanch keeps its notes in `.stanch/` inside your project. That includes each finding with its id and status, and a log of every change. Ids stay the same between runs, so a problem you fixed stays fixed and a problem you skipped stays on the list. A problem is marked fixed only when a review answered that it is fixed and showed the code line, or its file is gone. One that no review looked at stays open, and the report says it was not confirmed that run.
 
 The folder is gitignored because it holds paths and evidence from your code, which does not belong in your history. To reset, delete the folder. The next check starts fresh.
 
