@@ -76,16 +76,23 @@ test('whole-branch round 1: a Firebase marker does not make a Gemini key in the 
   assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'));
 });
 
-test('round 3: a Google key is public only in a named client file or an object literal with its own Firebase keys', () => {
-  const loud = (src: string): void => {
-    const r: Raw = scan(repo({ 'package.json': PKG, 'src/ai.ts': src }), { audit: false, history: false });
-    const hits = r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
-    assert.ok(hits.some((x: Raw) => !x.noted && x.severity === 'high'), src + JSON.stringify(hits));
-    assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'), src);
+test('round 3 and 4: a Google key is public only as the Firebase key field of a named file, or the apiKey of an object with a firebaseapp.com authDomain', () => {
+  const scanHits = (files: Record<string, string>): Raw[] => {
+    const r: Raw = scan(repo({ 'package.json': PKG, ...files }), { audit: false, history: false });
+    return r.scan.findings.filter((x: Raw) => /secret|firebase|credential|key/i.test(x.check));
   };
-  loud(`const firebaseConfig = {};\nconst apiKey = "${GKEY}";\nconst model = 'gemini-pro';\n`);
-  loud(`function init() {\n  const firebaseConfig = {};\n  const apiKey = "${GKEY}";\n  const model = "gemini-pro";\n}\n`);
-  loud(`const cfg = { apiKey: "${GKEY}", region: "us" };\nconst other = { authDomain: "x.firebaseapp.com" };\n`);
-  const inside: Raw = scan(repo({ 'package.json': PKG, 'src/firebase.ts': web }), { audit: false, history: false });
-  assert.ok(inside.scan.findings.some((x: Raw) => x.check === 'config.firebase_public_key' && x.noted));
+  const loud = (files: Record<string, string>): void => {
+    const hits = scanHits(files);
+    assert.ok(hits.some((x: Raw) => !x.noted && x.severity === 'high'), JSON.stringify(files) + JSON.stringify(hits));
+    assert.ok(!hits.some((x: Raw) => x.check === 'config.firebase_public_key'), JSON.stringify(files));
+  };
+  loud({ 'src/ai.ts': `const firebaseConfig = {};\nconst apiKey = "${GKEY}";\nconst model = 'gemini-pro';\n` });
+  loud({ 'src/ai.ts': `function init() {\n  const firebaseConfig = {};\n  const apiKey = "${GKEY}";\n}\n` });
+  loud({ 'src/vertex.ts': `const vertex = {\n  projectId: "my-cloud-project",\n  apiKey: "${GKEY}"\n};\n` });
+  loud({ 'src/cfg.ts': `const cfg = { apiKey: "${GKEY}", authDomain: "example.com" };\n` });
+  loud({ 'lib/firebase_options.dart': `static const o = FirebaseOptions(\n  projectId: 'demo',\n  geminiApiKey: '${GKEY}',\n);\n` });
+  // a quoted JSON name is outside the credential-name rule (pre-existing), but the key must never be called public
+  assert.ok(!scanHits({ 'android/app/google-services.json': `{"client":[{"serverApiKey":"${GKEY}"}]}\n` }).some((x: Raw) => x.check === 'config.firebase_public_key'));
+  const inside = scanHits({ 'src/firebase.ts': web });
+  assert.ok(inside.some((x: Raw) => x.check === 'config.firebase_public_key' && x.noted));
 });

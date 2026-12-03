@@ -112,7 +112,10 @@ const isFirebaseNamedFile = (file) => FIREBASE_CLIENT_FILE.test(file.rel);
 const NOT_FIREBASE_KEY_LINE = /gemini|generativ|palm|openai|vertex|maps|vision|translate|server|secret|private|admin|token/i;
 const OPENERS = '({[';
 const CLOSERS = ')}]';
-const OWN_FIREBASE_KEY = /\b(?:authDomain|messagingSenderId|projectId|appId)['"]?\s*:/;
+const OWN_AUTH_DOMAIN = /\bauthDomain['"]?\s*:\s*['"][^'"]*\.firebaseapp\.com['"]/;
+const OWN_API_KEY = /\bapiKey['"]?\s*:/;
+const FIREBASE_KEY_FIELD = /^(?:api_?key|current_key)$/i;
+const ASSIGNED_NAME = /["']?([A-Za-z_][\w-]*)["']?\s*[:=]\s*["']?AIza/;
 /** An object literal (or a FirebaseOptions( call) around a position: its own text with nested groups removed, or null at the top level or inside a function body or block. */
 function enclosingObject(text, pos) {
     let depth = 0;
@@ -149,19 +152,26 @@ function enclosingObject(text, pos) {
     return own;
 }
 /**
- * Whether the Google key on this line is a public Firebase client key: the file is named like a Firebase client file, or the key sits directly in an object literal
- * whose own keys include a Firebase config key (projectId, authDomain, appId, messagingSenderId) and its line names no other use. A function body or marker elsewhere proves nothing.
+ * Whether the Google key on this line is a public Firebase client key. In a named client file (firebase_options.dart, google-services.json, GoogleService-Info.plist) only the
+ * Firebase key field is (apiKey, API_KEY, current_key); any other name stays a finding. Elsewhere only a key named apiKey in an object literal that also has an authDomain
+ * own key whose value is a string literal ending in .firebaseapp.com. projectId, appId or a marker elsewhere in the file prove nothing.
  */
 export function isPublicFirebaseKey(file, lineIndex) {
-    if (isFirebaseNamedFile(file))
-        return true;
     const line = file.lines[lineIndex] ?? '';
     const at = line.search(/AIza/);
-    if (at < 0 || NOT_FIREBASE_KEY_LINE.test(line))
+    if (at < 0)
+        return false;
+    const name = ASSIGNED_NAME.exec(line)?.[1];
+    if (isFirebaseNamedFile(file)) {
+        if (name !== undefined)
+            return FIREBASE_KEY_FIELD.test(name);
+        return `${file.lines[lineIndex - 1] ?? ''}\n${line}`.includes('<key>API_KEY</key>'); // a plist value sits on the line after its key
+    }
+    if (name === undefined || !FIREBASE_KEY_FIELD.test(name) || NOT_FIREBASE_KEY_LINE.test(line))
         return false;
     const start = file.lines.slice(0, lineIndex).reduce((n, l) => n + l.length + 1, 0);
     const own = enclosingObject(file.lines.join('\n'), start + at);
-    return own !== null && OWN_FIREBASE_KEY.test(own);
+    return own !== null && OWN_API_KEY.test(own) && OWN_AUTH_DOMAIN.test(own);
 }
 export const isGoogleApiKey = (value) => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
 function firebaseKeyFindings(ctx, file) {
