@@ -10,7 +10,7 @@ export function isRecheckPlan(v: unknown): v is RecheckPlan {
   if (!isRecord(v)) return false;
   if (v['state'] === 'fallback') return typeof v['reason'] === 'string';
   if (v['state'] === 'needs-full') return typeof v['reason'] === 'string' && typeof v['changed'] === 'number' && typeof v['planned'] === 'number';
-  const lists = ['changed', 'added', 'deleted', 'findingFiles', 'importers', 'reviewed'];
+  const lists = ['changed', 'added', 'deleted', 'importers', 'reviewed'];
   return v['state'] === 'active' && typeof v['baselineDate'] === 'string' && lists.every((k) => Array.isArray(v[k])) && isPathHashes(v['carriedFiles']);
 }
 

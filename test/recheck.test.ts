@@ -71,7 +71,7 @@ test('recheck: a full run stores a hash for every planned file', () => {
   assert.ok('commit' in base);
 });
 
-test('recheck: only changed, new, finding-named and importing files are planned for the AI passes', () => {
+test('recheck: only changed, new and importing files are planned for the AI passes, never a file only a finding names', () => {
   const dir = repo(app(), { git: true });
   fullRun(dir, { 'app/api/a/route.ts': [aiFinding('app/api/a/route.ts', 1)] });
   edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
@@ -83,9 +83,9 @@ test('recheck: only changed, new, finding-named and importing files are planned 
   assert.equal(rc.state, 'active');
   assert.deepEqual([...rc.changed].sort(), ['lib/m01.ts', 'lib/new.ts']);
   assert.deepEqual(rc.deleted, ['lib/m02.ts']);
-  assert.deepEqual(rc.findingFiles, ['app/api/a/route.ts']);
   assert.deepEqual([...rc.importers].sort(), ['lib/m05.ts', 'lib/m06.ts']);
-  assert.deepEqual(union(res), ['app/api/a/route.ts', 'lib/m01.ts', 'lib/m05.ts', 'lib/m06.ts', 'lib/new.ts']);
+  assert.deepEqual(union(res), ['lib/m01.ts', 'lib/m05.ts', 'lib/m06.ts', 'lib/new.ts']);
+  assert.ok(!union(res).includes('app/api/a/route.ts'), 'an unchanged file with an open finding is not read again');
   assert.ok(!union(res).includes('lib/m09.ts'));
 });
 
@@ -94,8 +94,7 @@ test("recheck: unchanged files carry their findings with the full run's date", (
   const first = fullRun(dir, { 'lib/m09.ts': [aiFinding('lib/m09.ts', 2)] });
   const id = sidOf(first.r, 'lib/m09.ts');
   assert.ok(id);
-  // a file an open finding names is read again; a finding the user left as wont_fix in an unchanged file is carried
-  const st = open(dir); st.setStatus(id, 'wont_fix', 'accepted'); st.close();
+  // the finding is open and its file is unchanged: it is carried, with no AI read of that file
   edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
   const { r } = recheck(dir);
   const carried = r.findings.find((g) => g.file === 'lib/m09.ts');
@@ -241,4 +240,56 @@ test('recheck: a finding the user marked not a problem is not raised again unles
     assert.equal(st.get(id)?.status, edited === 'far' ? 'wont_fix' : 'wont_fix', edited);
     st.close();
   }
+});
+
+// ---- an unchanged file is never re-read, and nothing in it is marked fixed
+const SQL_OPEN = 'create table public.orders (id int);\n';
+const SQL_LOCKED = 'create table public.orders (id int);\nalter table public.orders enable row level security;\n';
+const withSql = (sql = SQL_OPEN): Record<string, string> => ({ ...app(), 'supabase/migrations/0001.sql': sql });
+const sidsOf = (r: { findings: { sid?: string; check: string; file: string }[] }): Record<string, string | undefined> => Object.fromEntries(r.findings.map((g) => [`${g.check}@${g.file}`, g.sid]));
+
+test('recheck: one new file with unchanged files carrying scan and AI findings marks none fixed and keeps every id', () => {
+  const dir = repo(withSql(), { git: true });
+  const first = fullRun(dir, { 'lib/m09.ts': [aiFinding('lib/m09.ts', 2)], 'app/api/a/route.ts': [aiFinding('app/api/a/route.ts', 1)] });
+  const before = sidsOf(first.r);
+  assert.ok(Object.keys(before).some((k) => k.startsWith('db.')), 'the fixture has a scan finding');
+  assert.ok(Object.keys(before).filter((k) => k.startsWith('ai.')).length === 2);
+  fs.writeFileSync(path.join(dir, 'lib/new.ts'), ten(77) + 'export const nw = 1;\n');
+  const { res, r } = recheck(dir);
+  assert.deepEqual((res.map.scopePlan.recheck as Raw).reviewed, ['lib/new.ts']);
+  assert.deepEqual(sidsOf(r), before, 'every finding is still reported under its own id');
+  assert.doesNotMatch(r.markdown, /marked gone|fixed\)/);
+  const s = open(dir, { readonly: true });
+  assert.equal(s.list().filter((x) => x.status === 'gone').length, 0);
+  s.close();
+});
+
+test('recheck: a scan finding in a changed file that the scan no longer reports is marked fixed', () => {
+  const dir = repo(withSql(), { git: true });
+  const first = fullRun(dir, { 'lib/m09.ts': [aiFinding('lib/m09.ts', 2)] });
+  const scanId = sidOf(first.r, 'supabase/migrations/0001.sql');
+  const aiId = sidOf(first.r, 'lib/m09.ts');
+  fs.writeFileSync(path.join(dir, 'supabase/migrations/0001.sql'), SQL_LOCKED);
+  const { r } = recheck(dir);
+  const s = open(dir, { readonly: true });
+  assert.equal(s.get(scanId)?.status, 'gone');
+  assert.equal(s.get(aiId)?.status, 'open');
+  s.close();
+  assert.ok(!r.findings.some((g) => g.file === 'supabase/migrations/0001.sql' && g.check.startsWith('db.')));
+  assert.match(r.markdown, new RegExp(`${scanId}[^\\n]*fixed`));
+  assert.ok(r.findings.some((g) => g.sid === aiId));
+});
+
+test('recheck: ids of scan findings stay stable across a re-check, and a re-raised finding keeps the id the checklist confirmed', () => {
+  const dir = repo(withSql(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  const before = sidsOf(first.r);
+  edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
+  // the pass confirms the finding and, quoting other words, raises it again: the old id must win
+  const res = scan(dir, { ...scanOpts, recheck: true }); writeOutputs(dir, res);
+  const item = res.checklist!.items[0]!;
+  aiRun(dir, res, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2, { evidence: 'a different quote of the same problem' })] }, () => ({ checklist: [{ id: item.id, answer: 'still_open', evidence: [{ file: item.file, line: item.line }] }] }));
+  const r = buildReport(dir);
+  assert.deepEqual(sidsOf(r), before);
+  assert.equal(r.findings.filter((g) => g.file === 'lib/m01.ts').length, 1);
 });

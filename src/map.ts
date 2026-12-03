@@ -62,14 +62,14 @@ function collectEnv(ctx: Ctx): EnvEntry[] {
   return [...env.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export interface RecheckInput { baseline: FullRunBaseline | null; openFiles: string[] }
+export interface RecheckInput { baseline: FullRunBaseline | null }
 
 /** The plan for this run: light as asked; otherwise full, narrowed to what changed when a re-check was asked for. */
 function planFor(ctx: Ctx, claims: ReturnType<typeof extractClaims>, opts: { light: boolean; findings: Finding[]; recheck?: RecheckInput | undefined }, out: { carried?: Carried }): ScopePlan {
   const full = buildScopePlan(ctx, claims, { light: opts.light, findings: opts.findings });
   if (opts.light) return full;
   if (opts.recheck === undefined) return withHashes(ctx, full);
-  const result = applyRecheck({ ctx, full, claims, baseline: opts.recheck.baseline, openFiles: opts.recheck.openFiles });
+  const result = applyRecheck({ ctx, full, claims, baseline: opts.recheck.baseline });
   if (result.carried) out.carried = result.carried;
   return result.plan;
 }

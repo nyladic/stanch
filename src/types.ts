@@ -170,7 +170,7 @@ export type RecheckPlan =
   | {
       state: 'active'; baselineDate: string; baselineCommit: string | null;
       /** Planned files whose bytes differ from the full run, or that are new. */
-      changed: string[]; added: string[]; deleted: string[]; findingFiles: string[];
+      changed: string[]; added: string[]; deleted: string[];
       /** Heuristic: files whose import lines name a changed or deleted file. */
       importers: string[];
       reviewed: string[];
@@ -379,7 +379,7 @@ export interface RecheckView {
   deletedCount: number;
   unchangedCount: number;
   /** Files reviewed now, with why. */
-  reviewed: { file: string; why: 'changed' | 'new' | 'named by an earlier finding' | 'imports a changed file, a heuristic' }[];
+  reviewed: { file: string; why: 'changed' | 'new' | 'imports a changed file, a heuristic' }[];
   fixed: string[];
   carriedFindings: number;
 }

@@ -95,10 +95,8 @@ export function scan(rootArg: string, opts: ScanOptions = {}): ScanResult {
   const light = opts.light === true;
   const baseline = opts.recheck === true && !light ? readBaseline(root) : null;
   const records = opts.recheck === true && !light ? storedRecords(root) : [];
-  const OPEN = new Set(['open', 'in_progress', 'failed', 'unverified', 'fixed']);
-  const openFiles = records.filter((r) => OPEN.has(r.status)).flatMap((r) => (r.file === undefined ? [] : [r.file]));
   const out: { carried?: Carried } = {};
-  const map = buildMap(ctx, { light, findings, fingerprint, ...(opts.recheck === true && !light ? { recheck: { baseline, openFiles } } : {}), out });
+  const map = buildMap(ctx, { light, findings, fingerprint, ...(opts.recheck === true && !light ? { recheck: { baseline } } : {}), out });
   const totals = planTotals(map.scopePlan);
   if (!light && totals.subagents > 0) map.estimate = estimateFor(totals, opts.model);
   const carried = out.carried ? { ...out.carried, fingerprint } : undefined;
