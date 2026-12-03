@@ -62,7 +62,7 @@ The fingerprint hashes every file a scan may read. These are tracked files and u
 3. Without a blocker, a critical but only likely finding about a promise the claims pass could not judge also gives `inconclusive`.
 4. Otherwise the verdict is `go`.
 
-Promises and findings. The claims pass cannot see what the other passes find, so after the merge the report links a README promise judged kept or cannot_tell to a medium or higher finding of another pass when both name the same subject (password hashing, rate limiting, encryption in transit, row-level security, admin-only access, secrets kept out of code, webhook verification). The promise is then shown as broken, with the finding cited in the broken-promise finding. This link is a heuristic on words, not a parser, and a subject outside that list is left to the claims pass.
+Promises and findings. The claims pass cannot see what the other passes find, so after the merge the report links a README promise judged kept or cannot_tell to a medium or higher finding of another pass when both name the same subject (password hashing, rate limiting, encryption in transit, row-level security, admin-only access, secrets kept out of code, webhook verification). The promise is then shown as broken in the claims list, with the existing finding cited. The link never creates a finding, never changes a severity or the verdict, and skips a claim that is only a tagline or headline (no verb or never, always, only, all). This link is a heuristic on words, not a parser, and a subject outside that list is left to the claims pass.
 
 A missing or broken step never counts as zero findings. A clean `go` means Stanch found nothing in what it could see, not that the app is safe.
 

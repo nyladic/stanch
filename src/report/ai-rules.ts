@@ -137,6 +137,9 @@ const PROMISE_SUBJECTS: readonly Subject[] = [
   { id: 'webhook verification', promise: /webhooks?\b[^.]{0,60}(?:verif\w*|signature|signed)|(?:verif\w*|signature)\b[^.]{0,60}webhooks?/i, finding: (_g, t) => t.includes('webhook') && /signature|verif|unsigned|unauthenticated/.test(t) },
 ];
 
+/** A sentence that asserts something (a verb or a never/always/only), as opposed to a headline such as "Fast password hashing for teams". */
+const STATES_A_FACT = /\b(?:is|are|was|were|be|use[sd]?|using|never|always|must|will|do(?:es)? not|don'?t|doesn'?t|not|no|only|every|all|enforce[sd]?|verif(?:y|ies)|require[sd]?)\b/i;
+
 const SERIOUS_ENOUGH: ReadonlySet<string> = new Set(['medium', 'high', 'critical']);
 
 /** The finding that contradicts each promise judged kept or cannot_tell, by claim id. */
@@ -148,16 +151,9 @@ export function contradictions(mapClaims: MapClaim[], judged: Judged[], findings
     const outcome = chosen.get(claim.claim_id)?.o.outcome;
     if (outcome !== 'kept' && outcome !== 'cannot_tell') continue;
     const text = asText(claim.text);
+    if (!STATES_A_FACT.test(text)) continue; // a tagline or headline states no technical fact, so it is no promise to contradict
     const hit = candidates.find((g) => PROMISE_SUBJECTS.some((subject) => subject.promise.test(text) && subject.finding(g, textOf(g))));
     if (hit) links.set(claim.claim_id, hit);
   }
   return links;
-}
-
-/** The judgments with every contradicted promise changed to broken, citing the finding's title, check and place. */
-export function judgeBroken(judged: Judged[], links: ReadonlyMap<string, Finding>): Judged[] {
-  return judged.map((entry) => {
-    const g = links.get(entry.o.claim_id);
-    return g ? { pass: entry.pass, o: { ...entry.o, outcome: 'broken' as const, evidence: [{ file: g.file, line: g.line }], note: `Contradicted by a finding: "${g.title}" (${g.check})` } } : entry;
-  });
 }

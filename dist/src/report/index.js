@@ -15,7 +15,7 @@ import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { asText } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
-import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions, judgeBroken } from './ai-rules.js';
+import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 const DEFAULT_CHECKED = 'Deterministic scan';
@@ -299,15 +299,17 @@ export function buildReport(dir = '.', options = {}) {
     const passes = readAiPasses(stanchDir, map, currentFingerprint);
     const gaps = joinGaps(scan.gaps, checkPlan(map, currentFingerprint), checkClaimsCoverage(map), passes.gaps);
     const found = [...scan.findings, ...passes.findings];
+    // A promise link only cites an existing finding and marks the claim in the list. It never creates a finding, never changes a
+    // severity and never changes the verdict: the verdict reads the claims as the claims pass judged them.
     const links = map.mapClaims ? contradictions(map.mapClaims, passes.judged, found) : new Map();
-    const allFindings = map.mapClaims ? synthesizeClaims(map.mapClaims, judgeBroken(passes.judged, links), found) : found;
+    const allFindings = map.mapClaims ? synthesizeClaims(map.mapClaims, passes.judged, found) : found;
+    const cannotTell = new Set([...passes.claims, ...passes.answers].filter((claim) => claim.outcome === 'cannot_tell').map((claim) => claim.claim_id));
     if (links.size > 0)
         passes.claims = passes.claims.map((claim) => {
             const g = links.get(claim.claim_id);
             return g ? { ...claim, outcome: 'broken', evidence: [{ file: g.file, line: g.line }], note: `Contradicted by a finding: "${g.title}" (${g.check})` } : claim;
         });
     const findings = mergeFindings(allFindings);
-    const cannotTell = new Set([...passes.claims, ...passes.answers].filter((claim) => claim.outcome === 'cannot_tell').map((claim) => claim.claim_id));
     const verdictInfo = verdictFor(findings, { unfinished: [...new Set(gaps.unfinished)], cannotTell, light: map.light });
     const coverage = new Set([...scan.scope.map(normalizePath), ...passes.scope]);
     const stuck = recordRun(dir, findings, { isComplete: gaps.unfinished.length === 0 && !!scan.fingerprint && !map.light, fingerprint: scan.fingerprint, coverage: [...coverage] });
