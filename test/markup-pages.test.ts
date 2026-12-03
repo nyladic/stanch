@@ -75,3 +75,13 @@ test('markup pages: the coverage row says no in a light check, none qualified wi
   delete bare['web/Pricing.vue'];
   assert.equal(row(scan(repo(bare), { audit: false, history: false })), 'none qualified');
 });
+
+test('markup pages: a markup page that is a test file does not make the coverage row flows only', () => {
+  const only = files();
+  delete only['src/main/resources/static/index.html'];
+  delete only['web/Pricing.vue'];
+  only['tests/fixtures/page.html'] = LANDING;
+  const res = scan(repo(only), { audit: false, history: false });
+  const row = (res.map.coverage as Raw).languages.find((l: Raw) => l.language === 'HTML, Vue and Svelte');
+  assert.ok(row === undefined || row.aiReviewed !== 'flows only');
+});

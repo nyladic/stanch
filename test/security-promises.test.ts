@@ -61,3 +61,10 @@ test('security promises: an install command beside a promise leaves the promise,
   assert.ok(later.length > 400);
   assert.equal(claimsOf([later]).length, 1);
 });
+
+test('security promises: a long sentence keeps the promise in the stored claim text', () => {
+  const later = `${'Many words here keep the first sentence long, '.repeat(12)}so passwords are hashed with argon2.`;
+  const [text] = claimsOf([later]);
+  assert.match(text ?? '', /passwords are hashed with argon2/);
+  assert.equal(claimCategory(text ?? ''), 'security');
+});

@@ -182,6 +182,16 @@ function landingLineTexts(raw: string, file: SrcFile): string[] {
   return isPlainSentence ? [raw] : [];
 }
 
+const PASSWORD_WORD_AT = /\b(?:passwords?|passcodes?|credentials?|pins?)\b/i;
+
+/** The stored text of a claim: its start, or for a long hashing promise the stretch around the password word, so the promise is in the text. */
+function excerpt(sentence: string): string {
+  if (sentence.length <= MAX_CLAIM_LENGTH || !isHashPromise(sentence)) return sentence.slice(0, MAX_CLAIM_LENGTH);
+  const at = PASSWORD_WORD_AT.exec(sentence)?.index ?? 0;
+  return sentence.slice(Math.max(0, at - EXCERPT_LEAD), Math.max(0, at - EXCERPT_LEAD) + MAX_CLAIM_LENGTH);
+}
+const EXCERPT_LEAD = 60;
+
 interface RawClaim { text: string; file: string; line: number }
 
 function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] {
@@ -196,7 +206,7 @@ function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] 
     } else texts = landingLineTexts(raw, file);
     for (const text of texts) {
       for (const sentence of splitSentences(text.replace(/&amp;/g, '&').replace(HTML_ENTITY, ' '))) {
-        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) out.push({ text: ctx.masker.text(sentence.slice(0, MAX_CLAIM_LENGTH)), file: file.rel, line: i + 1 });
+        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) out.push({ text: ctx.masker.text(excerpt(sentence)), file: file.rel, line: i + 1 });
       }
     }
   });

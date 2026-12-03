@@ -3,6 +3,7 @@ import { LANGUAGES, DEPENDENCY_LANGUAGES, languageOf } from './langs.js';
 import { frameworksFor } from './entrypoints.js';
 import { collectMobile } from './checks/mobile.js';
 import { isMarkupPage } from './plan.js';
+import { isTestPath } from './finding.js';
 const ADVISORY_CHECK = 'config.dependency_advisory';
 const REASON_MAX = 140;
 const MOBILE_LANGUAGES = {
@@ -36,7 +37,7 @@ export function buildCoverage(ctx, light = false) {
     const mobileLanguages = new Set(collectMobile(ctx).platforms.flatMap((platform) => MOBILE_LANGUAGES[platform] ?? []));
     const dependencyFiles = ctx.allPaths.filter((rel) => Object.hasOwn(DEPENDENCY_LANGUAGES, path.posix.basename(rel)));
     // Markup pages are read by the flows pass only, which a light check skips; with no page holding a link or text, none is read.
-    const markupReview = light ? 'no' : ctx.files.some(isMarkupPage) ? 'flows only' : 'none qualified';
+    const markupReview = light ? 'no' : ctx.files.some((f) => !isTestPath(f.rel) && isMarkupPage(f)) ? 'flows only' : 'none qualified';
     const languages = LANGUAGES.filter((language) => counts.has(language.name)).map((language) => {
         const rules = [
             'secrets',
