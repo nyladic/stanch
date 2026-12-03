@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0] - Unreleased
+
+1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, the files an earlier open finding names, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
+2. A complete full run leaves `.stanch/baseline.json` and stores a sha256 of every planned file in `map.json` (`scopePlan.fileHashes`). Why: the hashes are of the file bytes, not of git, so an edit you have not committed still counts as a change.
+3. Unchanged files keep the full run's findings with their original ids, marked `carried` with the full run's date, and the report's first lines say how many files changed, how many kept their review, and which files were reviewed again and why. Why: a re-check must never claim more than it read.
+4. Files that import a changed file are found by its name or path in import lines. It is a heuristic, labelled in code and report. Why: a changed function can break a caller that did not change, and no parser covers every language.
+5. A re-check says a full check is needed, and plans no AI pass, when more than a third of the planned files changed or the scan plan changed. Without a complete full run it says so and runs a full check. Why: a re-check of most of the app is a full check with less proof. The third is a judgement.
+6. A re-check can give a go only when the earlier full run was complete, every carried file still has its hash, and every pass that ran finished. Why: a carried review of a file that changed since is not a review.
+7. Each re-check pass gets the last run's open findings for its files as a checklist and must answer `still_open` or `fixed` with a code line before looking for new problems. The report rejects an answer with no code line. A finding the user left as `wont_fix` is not raised again unless the lines around it changed. The prompt says a listed finding may be wrong. Why: confirming known findings costs fewer tokens than rediscovering them and keeps their ids stable, and the code, not the old report, decides. Stanch has no "not a problem" status, so `wont_fix` is used.
+8. `stanch scan` prints one `estimate:` line before the AI passes of a full check or a re-check: files, subagents, minutes and a cost range at API list prices, from 26 measured runs of 1 and 3 December 2026 (`--model=` prices Sonnet and Haiku). The report's About section shows it beside what the run used. Why: users should know what a run costs before it starts. It is always a range and never a percentage of a plan, because plan limits are not published.
+9. `stanch progress` prints one line per review batch, such as "Review batch 2 of 3 done, 14 findings so far.", counted from the shard files already written, and the check skill prints it between batches. Why: a full run takes minutes in silence, and a count of files on disk is a fact where a model's own message is not.
+10. A full check now runs the scan first and gives the estimate and the plan warning after it. Why: the estimate needs the plan.
+
 ## [Unreleased]
 
 1. `report.html` is a simpler page. It has a small table, the verdict, the problems in four groups by urgency (Do today, Before launch, Soon, When you can) each with a "Do this" step, and an "About this check" section. Details are folded and it needs no script.

@@ -11,13 +11,16 @@ Four commands run inside Claude Code. The rest are terminal commands that those 
 | `/stanch:check` | Runs a light check by default. It tells you what leaves your computer, runs the full free scan, launches at most 3 AI subagents as foreground subagents, checks that every shard finished, writes the report and shows the verdict. See [Light and full modes](#light-and-full-modes). |
 | `/stanch:check full` | Runs the whole audit, every AI pass over every planned file. It warns you first that it uses much more of your plan. |
 | `/stanch:check full yes` | The same full audit, started at once. The word `yes` says you already agree to the plan use, so it does not wait for an answer. Use it in `claude -p`, scripts and CI, where nobody is there to answer the warning. |
+| `/stanch:check recheck` | Reviews only what changed since the last complete full check, and says which files kept the earlier review. See Re-check, estimate and progress below. |
 | `/stanch:status` | Runs `node dist/bin/stanch.js status .` and shows the counts and the next open problem. |
 | `/stanch:report` | Rebuilds the report from the stored state and shows the verdict and the report path. |
 | `/stanch:fix S-001` | Fixes one finding on its own branch in a separate worktree, re-checks it, and tells you how to review and merge it. Only you can run it, Claude never starts it alone. |
-| `node dist/bin/stanch.js scan [dir] [--light] [--no-audit] [--no-history] [--audit-snapshot=FILE]` | The deterministic stage. Reads the project, runs every check, and writes `.stanch/scan.json` and `.stanch/map.json`. `--light` makes the shard plan a light plan (see below). `--no-audit` skips the dependency advisory lookup, `--no-history` skips the git history scan for keys, and `--audit-snapshot` reads advisories from a saved file so a run can be repeated offline. |
+| `node dist/bin/stanch.js scan [dir] [--light] [--recheck] [--model=NAME] [--no-audit] [--no-history] [--audit-snapshot=FILE]` | The deterministic stage. Reads the project, runs every check, and writes `.stanch/scan.json` and `.stanch/map.json`. `--light` makes the shard plan a light plan (see below). `--recheck` plans the AI passes over what changed since the last complete full check. A full or re-check scan prints an `estimate:` line. `--no-audit` skips the dependency advisory lookup, `--no-history` skips the git history scan for keys, and `--audit-snapshot` reads advisories from a saved file so a run can be repeated offline. |
 | `node dist/bin/stanch.js report [dir] [--client=NAME] [--objective=TEXT] [--code-deleted-on=DATE]` | Merges the scan and the AI pass files, decides the verdict, syncs the findings memory, and writes `.stanch/report.md` and `.stanch/report.html`. It prints the verdict and up to five blockers. |
 | `node dist/bin/stanch.js status [dir]` | Prints how many findings are in each status and the next open one. It only reads the memory. |
 | `node dist/bin/stanch.js shards [dir]` | Lists planned AI shard files that are missing. It exits 0 when all are present and 1 when some are not. |
+| `node dist/bin/stanch.js progress [dir] started|done N` | Prints one line for review batch N from the shard files already written. |
+| `node dist/bin/stanch.js checklist [dir] --pass=NAME --shard=N` | Prints the re-check checklist for one shard, to put in that subagent's prompt. |
 | `node dist/bin/stanch.js fix-prepare <dir> <id>` | Makes the fix worktree and branch for one finding and records the allowed paths. It refuses secrets, dirty files and protected files. |
 | `node dist/bin/stanch.js fix-finish <dir> <id>` | Checks the diff against the allowed paths, commits it, scans again, and compares with the scan taken before. |
 | `node dist/bin/stanch.js fix-verify <dir> <id>` | Reads the fresh-context check file and marks the finding verified only if that file proves it. |
@@ -42,6 +45,16 @@ The `access` shard takes the first 25 files of the access plan, which is ordered
 Light mode is a declared scope. `map.json` carries `scopePlan.mode` as `light` and marks the skipped passes (`flows`, `claims` and `logic`) as skipped. The report treats a skipped pass as not run by choice and not as a failure, so it does not turn the verdict into a false inconclusive for that reason. It still lists them under not checked, and says at the top "Light check. It looked at the riskiest files only. Run /stanch:check full for everything." A light run never marks a stored finding as gone, because it did not read every file. A pass that light mode did run and that fails to finish still makes the verdict inconclusive.
 
 To compute a light plan yourself, run `node dist/bin/stanch.js scan . --light`.
+
+## Re-check, estimate and progress
+
+1. `/stanch:check recheck` reviews only what changed since your last complete full check. The free scan still runs in full. The AI passes read the planned files whose bytes changed (a hash of the file, so an edit you have not committed counts), new files, the files an earlier open finding names, and the files that import a changed file. Unchanged files keep the full check's review, and the report says which, with that check's date. It needs an earlier complete full check. Without one it says so and runs a full check.
+2. Importing files are found by the changed file's name or path in import lines. That is a heuristic. It can miss an import written another way, and the report says so.
+3. When more than a third of the planned files changed, or the scan plan itself changed (new passes or new entry points), a re-check says a full check is needed, plans no AI pass and tells you to run `/stanch:check full`. A third is a judgement, not a measurement.
+4. Each pass in a re-check gets the last run's open findings for its files as a checklist (id, file, line, cause, fix) and must answer each one `still_open` or `fixed` with the code line that shows it, before it looks for new problems. The prompt says a listed finding may be wrong and is judged from the code. An answer with no code line is rejected, and the pass counts as unfinished. A finding you left as `wont_fix` is passed as "do not raise again unless the code changed there": the lines around it are compared with the full check's. Stanch has no separate "not a problem" status, so `wont_fix` is the one used.
+5. A re-check can give a go only when the earlier full check was complete, every carried file still has the hash it had then, and every pass that ran finished. A finding in a changed file that the new review does not find again is marked gone (fixed). A carried finding keeps its original id and is marked with the full check's date.
+6. Before the AI passes of a full check or a re-check, `scan` prints one `estimate:` line: files, AI subagents, minutes and a cost range at Anthropic API list prices for the model (`--model=sonnet` or `--model=haiku` prices those). The range is fitted to measured runs, the line names how many and when, and it never gives one number or a percentage of a plan, because plan limits are not published. The report's About section shows the estimate next to the files, subagents and minutes the run used. Stanch cannot see the cost itself.
+7. `stanch progress` (run as `node dist/bin/stanch.js progress . started N` and `done N`) prints one line per review batch, such as "Review batch 2 of 3 done, 14 findings so far." The count comes from the shard files already written.
 
 ## The report
 
@@ -110,6 +123,8 @@ A finding is marked `gone` only when the run was complete and read the finding's
 | --- | --- | --- |
 | `.stanch/scan.json` | scan | Checks, findings, scope, tool versions and the project fingerprint. |
 | `.stanch/map.json` | scan | Routes, claims, the scope plan with its shards and the files it did not read (`scopePlan.notRead`), the route and handler entry points of any language (`entryPoints`), the mobile hand-offs (`mobile`) and the coverage table (`coverage`). |
+| `.stanch/baseline.json` | report | Left by a complete full check: the date, commit, file hashes and AI findings a re-check compares with. |
+| `.stanch/carried.json`, `.stanch/checklist.json` | scan --recheck | The earlier review a re-check keeps, and the checklist the passes answer. Removed by every other scan. |
 | `.stanch/ai-<pass>.json` or `ai-<pass>-<n>.json` | AI passes | One envelope for each shard. |
 | `.stanch/report.md` and `.stanch/report.html` | report | The report, mode 0600. |
 | `.stanch/state.json` | report and fix | The findings memory. |
