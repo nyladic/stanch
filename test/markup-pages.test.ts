@@ -83,5 +83,6 @@ test('markup pages: a markup page that is a test file does not make the coverage
   only['tests/fixtures/page.html'] = LANDING;
   const res = scan(repo(only), { audit: false, history: false });
   const row = (res.map.coverage as Raw).languages.find((l: Raw) => l.language === 'HTML, Vue and Svelte');
-  assert.ok(row === undefined || row.aiReviewed !== 'flows only');
+  assert.ok(row !== undefined, 'the row exists because non-test markup files remain');
+  assert.equal(row.aiReviewed, 'none qualified');
 });

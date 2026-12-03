@@ -19,22 +19,28 @@ const HASH_NOT_BEFORE = /^(?:router|routing|map|maps|table|tables|tags?|set|sets
 const INSTALL_COMMAND = /\b(?:npm|yarn|pnpm|pip|gem|cargo|go)\s+(?:install|add|get)\b[^,;]*?(?=\s(?:and|then|but)\s|[,;]|$)/gi;
 const PROMISE_WINDOW = 8;
 
-function isHashPromise(sentence: string): boolean {
-  const words = sentence.replace(INSTALL_COMMAND, ' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Where a hashing promise starts (the character offset of the earlier word of the matched pair), or null when there is none. */
+function hashPromiseAt(sentence: string): number | null {
+  // An install command is blanked out with spaces, so the offsets stay those of the sentence.
+  const text = sentence.replace(INSTALL_COMMAND, (m) => ' '.repeat(m.length));
+  const tokens = [...text.matchAll(/[A-Za-z0-9]+/g)].map((m) => ({ w: m[0].toLowerCase(), at: m.index }));
+  const words = tokens.map((t) => t.w);
   const places = (test: (w: string, i: number) => boolean): number[] => words.flatMap((w, i) => (test(w, i) ? [i] : []));
   const hash = places((w, i) => HASH_WORDS.test(w) && !(w.startsWith('hash') && (HASH_NOT_AFTER.has(words[i - 1] ?? '') || HASH_NOT_BEFORE.test(words[i + 1] ?? ''))));
   // Both lists are in ascending order, so one pass finds a pair within the window.
-  const near = (a: number[], b: number[]): boolean => {
+  const nearPair = (a: number[], b: number[]): number | null => {
     let k = 0;
     for (const i of a) {
       while (k < b.length && (b[k] ?? 0) < i - PROMISE_WINDOW) k++;
-      for (let m = k; m < b.length && (b[m] ?? 0) <= i + PROMISE_WINDOW; m++) if (b[m] !== i) return true;
+      for (let m = k; m < b.length && (b[m] ?? 0) <= i + PROMISE_WINDOW; m++) if (b[m] !== i) return Math.min(i, b[m] ?? i);
     }
-    return false;
+    return null;
   };
-  const secrets = places((w) => PASSWORD_WORDS.has(w));
-  return near(secrets, hash) || near(places((w) => ALGORITHMS.test(w)), hash);
+  const found = nearPair(places((w) => PASSWORD_WORDS.has(w)), hash) ?? nearPair(places((w) => ALGORITHMS.test(w)), hash);
+  return found === null ? null : tokens[found]?.at ?? 0;
 }
+
+const isHashPromise = (sentence: string): boolean => hashPromiseAt(sentence) !== null;
 
 const MARKETING_SEGMENT = /^(?:[Pp]ricing|[Pp]lans?|FAQ|[Ff]aqs?|[Ff]eatures?|[Ss]ecurity|[Tt]rust|[Aa]bout|[Tt]erms|[Pp]rivacy|[Cc]ompliance|[Ll]anding|[Mm]arketing|[Hh]ero|[Hh]ome)(?![a-z])/;
 
@@ -182,15 +188,15 @@ function landingLineTexts(raw: string, file: SrcFile): string[] {
   return isPlainSentence ? [raw] : [];
 }
 
-const PASSWORD_WORD_AT = /\b(?:passwords?|passcodes?|credentials?|pins?)\b/i;
-
-/** The stored text of a claim: its start, or for a long hashing promise the stretch around the password word, so the promise is in the text. */
-function excerpt(sentence: string): string {
-  if (sentence.length <= MAX_CLAIM_LENGTH || !isHashPromise(sentence)) return sentence.slice(0, MAX_CLAIM_LENGTH);
-  const at = PASSWORD_WORD_AT.exec(sentence)?.index ?? 0;
-  return sentence.slice(Math.max(0, at - EXCERPT_LEAD), Math.max(0, at - EXCERPT_LEAD) + MAX_CLAIM_LENGTH);
-}
 const EXCERPT_LEAD = 60;
+
+/** The stored text of a claim: its start, or for a long hashing promise the stretch around the promise itself, so the promise is in the text. */
+function excerpt(sentence: string): string {
+  const at = sentence.length > MAX_CLAIM_LENGTH ? hashPromiseAt(sentence) : null;
+  if (at === null) return sentence.slice(0, MAX_CLAIM_LENGTH);
+  const start = Math.max(0, at - EXCERPT_LEAD);
+  return sentence.slice(start, start + MAX_CLAIM_LENGTH);
+}
 
 interface RawClaim { text: string; file: string; line: number }
 

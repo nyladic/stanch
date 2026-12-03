@@ -68,3 +68,10 @@ test('security promises: a long sentence keeps the promise in the stored claim t
   assert.match(text ?? '', /passwords are hashed with argon2/);
   assert.equal(claimCategory(text ?? ''), 'security');
 });
+
+test('security promises: an unrelated password word far before the promise does not decide the stored text', () => {
+  const filler = 'Many words here keep the first sentence long, '.repeat(14);
+  const [text] = claimsOf([`Our reset flow runs by email and a password form, ${filler}so passwords are hashed with argon2.`]);
+  assert.match(text ?? '', /passwords are hashed with argon2/);
+  assert.equal(claimCategory(text ?? ''), 'security');
+});
