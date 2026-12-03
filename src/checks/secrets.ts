@@ -123,9 +123,8 @@ function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | nu
 
 /**
  * A Google API key (AIza...) in a Firebase client config ships in every app and website by design: Google's
- * guidance is to restrict it and rely on Firebase rules, not to hide it. HEURISTIC: a file counts as a Firebase
- * client config by its name (firebase_options.dart, google-services.json, GoogleService-Info.plist) or when it
- * has a Firebase config marker in the same bracket group (a marker elsewhere in the file proves nothing). The same key shape elsewhere (a server file, a Gemini key) is still a secret.
+ * guidance is to restrict it and rely on Firebase rules, not to hide it. HEURISTIC: only a named
+ * client config file counts (firebase_options.dart, google-services.json, GoogleService-Info.plist), and only its own Firebase key field (apiKey, API_KEY, current_key); a marker in any other file proves nothing. The same key shape elsewhere (a server file, a Gemini key) is still a secret.
  */
 const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g;
 const FIREBASE_CLIENT_FILE = /(?:^|\/)(?:firebase_options\.dart|google-services\.json|GoogleService-Info\.plist)$/;
