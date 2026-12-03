@@ -49,3 +49,5 @@ Write your shard file as one envelope. Copy `fingerprint` from scan.json exactly
 Reply with one line: the path and the finding count.
 
 Rating missing auth high or critical. Any finding about a route with no identity check (`auth.*` or `ai.access.*`) that you rate high or critical must carry `"why_not_public"`: one sentence saying why this route should not be public (what private data it returns or what it changes for whom). Without it the report caps the finding at medium. Contact forms, newsletter signups, lead capture, health checks, sitemaps and similar routes are public by design.
+
+When your prompt carries a re-check checklist (earlier open findings in your files), answer every item first. If a finding you raise is the same problem as a listed item, set `"same_as"` to that item's id: it must be in the same file, and an id from another file is rejected. Never raise a listed item again without `same_as`; the report counts those. A listed finding may be wrong: judge it from the code.
