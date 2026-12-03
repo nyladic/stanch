@@ -1,6 +1,6 @@
 # Languages
 
-Stanch reads 14 languages and has tested 8 of them on sealed benchmark apps. SQL files are also AI-reviewed and are not counted as a language. Back to the [README](../README.md).
+Stanch can review files in 14 languages and has tested 8 of them on sealed benchmark apps. SQL files can also be planned for AI review and are not counted as a language. Back to the [README](../README.md).
 
 Stanch does not claim to cover every language. It says, per language, what it did, at three levels. Rule-checked means plain code rules ran, with no AI. AI-reviewed means an AI pass may read the files, with no parser behind it, so the quality varies with the language. Deep means Stanch has route and sign-in rules for a named framework. When coverage data exists and source files were found, the report shows a coverage table for your project, without the Full support column. It lists the first 40 source files no AI pass was planned to read, then a count of the rest. The full planned list is `scopePlan.notRead` in `.stanch/map.json`, and the report has a separate section for planned files an incomplete pass did not read.
 
@@ -17,7 +17,7 @@ Advisory checks use npm audit, osv-scanner or Trivy, depending on the file. Miss
 
 | Language | Full support | Rule-checked | AI-reviewed | Deep framework rules |
 | --- | --- | --- | --- | --- |
-| JavaScript/TypeScript | Full | Secrets, settings, package-lock.json by npm audit, yarn.lock, pnpm-lock.yaml and bun.lock by osv-scanner (bun.lockb is not read) | Yes | Next.js or Vite with Supabase, Express routes |
+| JavaScript/TypeScript | Full | Secrets, settings, and dependency advisories (see [dependency advisories](reference.md#dependency-advisories)). bun.lockb is not read | Yes | Next.js or Vite with Supabase, Express routes |
 | Python | Full | Secrets, settings, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock | Yes | FastAPI, Flask, Django |
 | Go | Full | Secrets, settings, go.mod | Yes | net/http, gin, echo, chi |
 | Java | Full | Secrets, settings, pom.xml, gradle.lockfile, Android checks | Yes | Spring |
@@ -32,4 +32,4 @@ Advisory checks use npm audit, osv-scanner or Trivy, depending on the file. Miss
 | Scala | Read, not tested | Secrets, settings, pom.xml, gradle.lockfile | Yes | None |
 | C/C++ | Read, not tested | Secrets, settings, conan.lock | Yes | None |
 
-Stanch excludes vendored, generated and build output from its review scope. A light check plans a limited selection of files for AI review. See [language coverage](reference.md#language-coverage) and [light mode](reference.md#light-and-full-modes).
+Stanch excludes recognized vendored, generated and build output. A light check plans a limited selection of files for AI review. See [language coverage](reference.md#language-coverage) and [light mode](reference.md#light-and-full-modes).

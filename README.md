@@ -10,7 +10,7 @@
 <a href="https://github.com/nyladic/stanch/actions/workflows/test.yml"><img alt="CI" src="https://github.com/nyladic/stanch/actions/workflows/test.yml/badge.svg"></a>
 </p>
 
-Stanch checks an app before you launch it. It looks for leaked keys, open databases, unchecked admin routes and broken customer flows. It explains findings in plain words. Stanch is a free, open source Claude Code plugin and is still early.
+Stanch checks an app before you launch it. It looks for leaked keys, open databases, unchecked admin routes and broken customer flows, then explains findings plainly. Stanch is a free, open source Claude Code plugin and is still early.
 
 We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A separate agent scored them. Stanch alone caught 92.5 percent, Codex alone 88 percent, and both together 97 percent. See [the full results and method](docs/results.md).
 
@@ -31,7 +31,7 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check. Get Node 
 ## First run
 
 1. Open Claude Code inside the project you want to check.
-2. Run the check. It is light by default, so it reads the riskiest files and never gives a go.
+2. Run the check. It is light by default and never gives a go. See [light and full modes](docs/reference.md#light-and-full-modes).
 
    ```text
    /stanch:check
@@ -59,13 +59,13 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 
 1. Stanch reads your project files and git history, on your machine.
 2. Stanch stores its findings in `.stanch/`. Delete it to reset that memory. Fixes can also create a branch and a sibling worktree.
-3. Claude sends the code it reads to Anthropic under your Claude terms. Dependency checks can contact your npm registry, registry.npmjs.org by default, and api.osv.dev. Trivy can fetch advisories from ghcr.io and mirror.gcr.io. See [what leaves your computer](docs/reference.md#what-leaves-the-computer). Nothing goes to us.
+3. Claude sends the project content it reads to Anthropic under your Claude terms. Dependency checks can contact your npm registry, registry.npmjs.org by default, and api.osv.dev. Trivy can fetch advisories from ghcr.io and mirror.gcr.io. See [what leaves your computer](docs/reference.md#what-leaves-the-computer). Nothing goes to us.
 4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 
 ## Status and limits
 
-1. Stanch reads project files and git history. It cannot see live settings or variables. It does not run or attack your app.
-2. It reads 14 languages and 8 are tested. See the [language table](docs/languages.md) for which pass the bar.
+1. Stanch reads project files and git history. It cannot inspect your running app's settings or environment. It does not run or attack your app.
+2. Stanch can review 14 languages, and 8 are tested. See the [language table](docs/languages.md) for coverage.
 3. The benchmark apps are our own, and planted bugs are blunter than real ones. We have no study on real apps yet.
 4. A go means the check finished without a blocker. AI review can miss things and can be wrong.
 
@@ -85,8 +85,7 @@ The About section of the report says which version ran. Changes are in [CHANGELO
 2. The [architecture](docs/architecture.md) explains how a run works.
 3. [What it checks](docs/checks.md) describes the problems Stanch looks for.
 4. [Results](docs/results.md) gives the benchmark tables and method.
-5. [Languages](docs/languages.md) describes coverage by language.
-6. Read the [FAQ](docs/faq.md) and [security policy](SECURITY.md).
+5. Read the [FAQ](docs/faq.md) and [security policy](SECURITY.md).
 
 ## Help and license
 
