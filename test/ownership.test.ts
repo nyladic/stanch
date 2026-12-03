@@ -53,9 +53,30 @@ test('ownership: a specialist pass is not shown the owned list', () => {
   assert.doesNotMatch(cli('reported', dir, '--pass=logic', '--shard=1').stdout, /Owned by another pass/);
 });
 
-test('ownership: the owned list names only files in the shard, and the cap says what was left out', () => {
+test('ownership: a pass that owns nothing but is not the general pass is not shown the list', () => {
+  const { dir } = setup();
+  assert.doesNotMatch(cli('reported', dir, '--pass=money-data', '--shard=1').stdout, /Owned by another pass/);
+});
+
+test('ownership: the owned list names only files in the shard', () => {
   const { dir, plan } = setup();
   const out = cli('reported', dir, '--pass=general', '--shard=1').stdout;
   const inShard = new Set<string>(plan.general.shards[0].files);
-  for (const m of out.matchAll(/(?:lib|app)\/[\w/.]+\.ts/g)) assert.ok(inShard.has(m[0]), `${m[0]} is in the shard`);
+  const listed = [...out.matchAll(/(?:lib|app)\/[\w/.]+\.ts/g)].map((m) => m[0]);
+  assert.ok(listed.length > 0);
+  for (const file of listed) assert.ok(inShard.has(file), `${file} is in the shard`);
+});
+
+test('ownership: a general file no specialist reads is not listed, so it stays open', () => {
+  const files = app();
+  files['tools/odd.py'] = 'import os\nsecret = os.environ.get("JWT_SECRET")\nprint(secret)\n';
+  const dir = repo(files, { git: true });
+  const res = scan(dir, { audit: false, history: false });
+  writeOutputs(dir, res);
+  const plan = (res.map.scopePlan as Raw).passes;
+  const readBySpecialist = new Set<string>(['access', 'flows', 'logic', 'claims'].flatMap((p) => plan[p].files as string[]));
+  const open = (plan.general.files as string[]).filter((f) => !readBySpecialist.has(f));
+  assert.ok(open.length > 0, 'the fixture has a general file no specialist reads');
+  const out = cli('reported', dir, '--pass=general', '--shard=1').stdout;
+  for (const file of open) assert.ok(!out.includes(file), `${file} is not owned`);
 });

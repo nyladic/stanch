@@ -108,7 +108,7 @@ export function buildScopePlan(ctx: Ctx, claims: Pick<Claim, 'claim_id' | 'file'
     mode: 'full',
     shardMax: SHARD_MAX,
     passes: { access: plannedPass(access), 'money-data': plannedPass(money), flows: plannedPass(flows), claims: { files: claimFiles, shards: claimShards }, logic: plannedPass(logic), general: plannedPass(general) },
-    notRead: notRead(ctx, plannable, [...access, ...money, ...flows, ...logic, ...general]),
+    notRead: notRead(ctx, plannable, [...access, ...money, ...flows, ...logic, ...general, ...claimFiles]),
   };
 }
 
@@ -133,7 +133,7 @@ function notRead(ctx: Ctx, plannable: (rel: string) => boolean, ranked: string[]
   const rankedSet = new Set(ranked);
   return ctx.files
     .filter((f) => (isCode(f.rel) || isRulesFile(f.rel)) && !listed.has(f.rel))
-    .map((f) => ({ file: f.rel, why: isTestPath(f.rel) ? 'test file' : !plannable(f.rel) ? (MARKUP_PAGE.test(f.rel) ? (isMarkupPage(f) ? 'a page the flows pass reads, and a light check skips that pass' : 'html, vue and svelte file with no link and no visible text') : 'not a source language the AI passes review') : rankedSet.has(f.rel) ? 'below the light-check cut' : NOT_RANKED }))
+    .map((f) => ({ file: f.rel, why: isTestPath(f.rel) ? 'test file' : !plannable(f.rel) ? (MARKUP_PAGE.test(f.rel) ? (isMarkupPage(f) ? 'a page the flows pass reads, and a light check skips that pass' : 'html, vue and svelte file with no link, form or button and fewer than a dozen visible words') : 'not a source language the AI passes review') : rankedSet.has(f.rel) ? 'below the light-check cut' : NOT_RANKED }))
     .sort((a, b) => a.file.localeCompare(b.file));
 }
 

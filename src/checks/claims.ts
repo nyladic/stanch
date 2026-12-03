@@ -6,13 +6,27 @@ import { UTILITY_SHARE_LIMIT, MIN_NODELESS_WORDS, MIN_STRING_WORDS, MIN_SENTENCE
 const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see|keep|retain|save)|at rest|in transit|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
 
 /**
- * A password-hashing promise: a password or credential with a hashing word or algorithm, or an algorithm with a hashing word.
- * The word hash alone is not one (hash router, hashtag, commit hash, hash map), and neither is an algorithm named in an install line.
+ * A password-hashing promise: a password, passcode or credential word near a hashing word or algorithm, or an algorithm near a
+ * hashing word. Read word by word, so a long line costs linear time. A hash word that is really something else does not count:
+ * hash router, hash map, hashtag, commit hash, file hash, "to hash files". The word hash alone is never a promise.
  */
-const HASH_WORD = '(?:hash\\w*|salted|bcrypt|argon2\\w*|scrypt|pbkdf2)';
-const HASH_PROMISE = new RegExp(`\\b(?:passwords?|passcodes?|credentials?|pins?)\\b[^.!?]*\\b${HASH_WORD}\\b|\\b${HASH_WORD}\\b[^.!?]*\\b(?:passwords?|passcodes?|credentials?)\\b|\\b(?:bcrypt|argon2\\w*|scrypt|pbkdf2)\\b[^.!?]*\\b(?:hash\\w*|salt\\w*|protect\\w*)`, 'i');
-const NOT_HASH_PROMISE = /\bhash[- ]?(?:router|routing|map|table|tags?|set)\b|\b(?:commit|git|file|content|url) hash\b|\b(?:npm|yarn|pnpm|pip|gem|cargo|go) (?:install|add|get)\b/i;
-const isHashPromise = (sentence: string): boolean => HASH_PROMISE.test(sentence) && !NOT_HASH_PROMISE.test(sentence);
+const PASSWORD_WORDS: ReadonlySet<string> = new Set(['password', 'passwords', 'passcode', 'passcodes', 'credential', 'credentials', 'pin', 'pins']);
+const ALGORITHMS = /^(?:bcrypt|argon2\w*|scrypt|pbkdf2)$/;
+const HASH_WORDS = /^(?:hash\w*|salted|salt|salts|bcrypt|argon2\w*|scrypt|pbkdf2)$/;
+const HASH_NOT_AFTER: ReadonlySet<string> = new Set(['commit', 'git', 'file', 'files', 'content', 'url', 'to', 'location', 'window']);
+const HASH_NOT_BEFORE = /^(?:router|routing|map|maps|table|tables|tags?|set|sets|files?|strings?|values?|function|functions)$/;
+const INSTALL_LINE = /\b(?:npm|yarn|pnpm|pip|gem|cargo|go) (?:install|add|get)\b/i;
+const PROMISE_WINDOW = 8;
+
+function isHashPromise(sentence: string): boolean {
+  if (INSTALL_LINE.test(sentence.slice(0, 400))) return false;
+  const words = sentence.slice(0, 400).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const places = (test: (w: string, i: number) => boolean): number[] => words.flatMap((w, i) => (test(w, i) ? [i] : []));
+  const hash = places((w, i) => HASH_WORDS.test(w) && !(w.startsWith('hash') && (HASH_NOT_AFTER.has(words[i - 1] ?? '') || HASH_NOT_BEFORE.test(words[i + 1] ?? ''))));
+  const near = (a: number[], b: number[]): boolean => a.some((i) => b.some((j) => i !== j && Math.abs(i - j) <= PROMISE_WINDOW));
+  const secrets = places((w) => PASSWORD_WORDS.has(w));
+  return near(secrets, hash) || near(places((w) => ALGORITHMS.test(w)), hash);
+}
 
 const MARKETING_SEGMENT = /^(?:[Pp]ricing|[Pp]lans?|FAQ|[Ff]aqs?|[Ff]eatures?|[Ss]ecurity|[Tt]rust|[Aa]bout|[Tt]erms|[Pp]rivacy|[Cc]ompliance|[Ll]anding|[Mm]arketing|[Hh]ero|[Hh]ome)(?![a-z])/;
 

@@ -37,8 +37,8 @@ test('markup pages: a file with no link and no text stays unread, with its reaso
   const flows: string[] = plan.passes.flows.files;
   assert.ok(!flows.includes('web/Icon.svelte') && !flows.includes('web/Spacer.vue'));
   const why = (f: string) => plan.notRead.find((n) => n.file === f)?.why;
-  assert.match(why('web/Icon.svelte') ?? '', /no link and no visible text/);
-  assert.match(why('web/Spacer.vue') ?? '', /no link and no visible text/);
+  assert.match(why('web/Icon.svelte') ?? '', /no link, form or button/);
+  assert.match(why('web/Spacer.vue') ?? '', /no link, form or button/);
   assert.equal(why('src/main/resources/static/index.html'), undefined, 'a page the flows pass reads is not listed as unread');
 });
 
@@ -55,4 +55,13 @@ test('markup pages: a promise on the landing page reaches the claims pass', () =
   const res = scan(repo(f), { audit: false, history: false });
   assert.ok((res.map.scopePlan as Raw).passes.claims.files.includes('src/main/resources/static/index.html'));
   assert.ok(res.map.claims.some((c) => c.file === 'src/main/resources/static/index.html' && c.text.includes('card details')));
+});
+
+test('markup pages: a text-only svelte page and the coverage row say flows only', () => {
+  const f = files();
+  f['web/About.svelte'] = '<main><h1>About us</h1><p>We build small tools for teams that ship every week and keep their promises to customers.</p></main>\n';
+  const res = scan(repo(f), { audit: false, history: false });
+  assert.ok((res.map.scopePlan as Raw).passes.flows.files.includes('web/About.svelte'));
+  const row = (res.map.coverage as Raw).languages.find((l: Raw) => l.language === 'HTML, Vue and Svelte');
+  assert.equal(row.aiReviewed, 'flows only');
 });

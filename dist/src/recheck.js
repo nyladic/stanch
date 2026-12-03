@@ -36,7 +36,7 @@ export function windowHash(root, file, line) {
 }
 /** What defines the scan's plan: the passes and the entry-point files. A change here means the plan itself changed. */
 export function planSignature(ctx) {
-    return sha256(JSON.stringify({ passes: AI_PASSES, entries: [...new Set(ctx.entries.map((e) => e.file))].sort() }));
+    return sha256(JSON.stringify({ passes: AI_PASSES, markupPages: 'flows', entries: [...new Set(ctx.entries.map((e) => e.file))].sort() }));
 }
 const isBaseline = (d) => isRecord(d) && d['version'] === 1 && typeof d['date'] === 'string' && isPathHashes(d['fileHashes']) && typeof d['planSignature'] === 'string' && Array.isArray(d['findings']) && Array.isArray(d['judged']) && Array.isArray(d['claims']) && isRecord(d['windows']);
 export function readBaseline(dir) {

@@ -29,6 +29,7 @@ const LOOKALIKES = [
   'Run npm install bcrypt to add the package.',
   'The settings page has a Passwords section.',
   'A hash map caches each lookup in memory.',
+  'The password reset page explains how to hash files.',
 ];
 
 test('security promises: every true promise is extracted as a claim', () => {
@@ -43,4 +44,11 @@ test('security promises: lookalikes are not claims', () => {
 
 test('security promises: a hashing promise is a security claim', () => {
   for (const p of PROMISES.slice(0, 6)) assert.equal(claimCategory(p), 'security', p);
+});
+
+test('security promises: a promise next to a lookalike is still a promise, and a long line stays fast', () => {
+  assert.equal(claimsOf(['Passwords are hashed with bcrypt and a hash map caches profiles.']).length, 1);
+  const started = Date.now();
+  assert.equal(claimCategory('password '.repeat(20000)), 'other');
+  assert.ok(Date.now() - started < 500, 'linear on a long line');
 });

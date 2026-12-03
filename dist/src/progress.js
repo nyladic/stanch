@@ -109,14 +109,13 @@ export function reportedText(dir, pass, shard) {
         return '';
     return [reportedItemsText(dir, plan, pass, shard, files), ownedText(plan, pass, files)].filter((part) => part !== '').join('\n\n');
 }
-const MAX_OWNED_FILES = 40;
 /**
  * For a pass that owns no class (the general pass): which specialist pass reads which of its files, and the classes that pass owns
  * there. Built from the plan alone. A file no specialist reads is not listed, so the general pass still raises anything in it.
  */
 function ownedText(plan, pass, files) {
     const named = passNameOf(pass);
-    if (named === undefined || PASS_OWNS[named].length > 0)
+    if (named !== 'general')
         return '';
     const lines = AI_PASSES.flatMap((owner) => {
         const classes = PASS_OWNS[owner];
@@ -126,8 +125,7 @@ function ownedText(plan, pass, files) {
         const covered = planned.files.filter((file) => files.has(file)).sort();
         if (covered.length === 0)
             return [];
-        const shown = covered.slice(0, MAX_OWNED_FILES);
-        return [`- ${owner} pass reads and owns ${classes.join(', ')} in: ${shown.join(', ')}${covered.length > shown.length ? ` and ${covered.length - shown.length} more (not listed, so raise what you find there)` : ''}`];
+        return [`- ${owner} pass reads and owns ${classes.join(', ')} in: ${covered.join(', ')}`];
     });
     if (lines.length === 0)
         return '';

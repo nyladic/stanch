@@ -49,7 +49,7 @@ export function buildCoverage(ctx: Ctx): { languages: CoverageRow[] } {
       language: language.name,
       files: counts.get(language.name) ?? 0,
       ruleChecked: rules,
-      aiReviewed: language.reviewable ? 'yes' : 'no',
+      aiReviewed: language.reviewable ? 'yes' : language.exts.includes('html') ? 'flows only' : 'no',
       deep: isJs ? [...stack, ...matched] : matched,
       deepRules: isJs ? ['Next.js + Supabase', 'Vite + Supabase', ...known] : known,
     };
