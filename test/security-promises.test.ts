@@ -95,11 +95,19 @@ test('security promises: the category is decided from the whole sentence and sto
   assert.equal(categoryOf(`Our reset flow runs by email and a password form, ${'Many words here keep the first sentence long, '.repeat(14)}so passwords are hashed with argon2.`), 'security');
 });
 
-test('security promises: a stored claim with no category still reads, from its text', async () => {
+test('security promises: a secret value in a sentence does not decide its category', () => {
+  const fake = ['token', '=', 'mal', 'ware'].join('');
+  assert.notEqual(categoryOf(`Your data is secure with ${fake} and protected access.`), 'scanning');
+});
+
+test('security promises: a stored claim with no category is read from its text, and a stored category wins', async () => {
   const { buildReport } = await import('../src/report/index.js');
-  const { f, scanEnv, aiEnv, allAi, tmpProject } = await import('./helpers.js');
-  const claim = { claim_id: 'C-001', text: 'Passwords are hashed with bcrypt.', file: 'README.md', line: 3 };
-  const dir = tmpProject({ 'scan.json': scanEnv([]), 'map.json': { stanch: '0.1', claims: [claim] }, ...allAi({ claims: aiEnv('claims', [f({ id: 'A-9', class: 'claims', check: 'ai.claims.x', resource: 'README.md', sources: ['ai:claims'], file: 'README.md', line: 3, claim_id: 'C-001' })], { claims: [{ claim_id: 'C-001', outcome: 'broken', evidence: [] }] }) }) });
-  const r = buildReport(dir);
-  assert.match(r.markdown, /Passwords are hashed with bcrypt/);
+  const { scanEnv, aiEnv, allAi, tmpProject } = await import('./helpers.js');
+  const severityWith = (extra: Record<string, unknown>): string | undefined => {
+    const claim = { claim_id: 'C-001', text: 'Passwords are hashed with bcrypt.', file: 'README.md', line: 3, ...extra };
+    const dir = tmpProject({ 'scan.json': scanEnv([]), 'map.json': { stanch: '0.1', claims: [claim] }, ...allAi({ claims: aiEnv('claims', [], { claims: [{ claim_id: 'C-001', outcome: 'broken', evidence: [] }] }) }) });
+    return buildReport(dir).findings.find((x) => x.class === 'claims')?.severity;
+  };
+  assert.equal(severityWith({}), 'high', 'no stored category: read from the text, a security promise');
+  assert.equal(severityWith({ category: 'other' }), 'medium', 'a stored category is used as it is');
 });

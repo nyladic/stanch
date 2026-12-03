@@ -216,7 +216,11 @@ function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] 
     } else texts = landingLineTexts(raw, file);
     for (const text of texts) {
       for (const sentence of splitSentences(text.replace(/&amp;/g, '&').replace(HTML_ENTITY, ' '))) {
-        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) out.push({ text: ctx.masker.text(excerpt(sentence)), file: file.rel, line: i + 1, category: claimCategory(sentence), full: sentence });
+        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) {
+          // Masked first: a secret value in the sentence must not decide the category or the signal.
+          const masked = ctx.masker.text(sentence);
+          out.push({ text: excerpt(masked), file: file.rel, line: i + 1, category: claimCategory(masked), full: masked });
+        }
       }
     }
   });
