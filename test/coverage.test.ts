@@ -85,11 +85,12 @@ test('report: a long not-read list is cut with a count, never dropped', () => {
 });
 
 test('docs: README, reference and CHANGELOG carry the three-level table and never claim all languages without it', () => {
-  const readme = read('README.md');
-  assert.match(readme, /\| Language \| Rule-checked \| AI-reviewed \| Deep framework rules \|/);
-  for (const n of NAMES) assert.ok(readme.includes(n), `README names ${n}`);
-  assert.match(readme, /does not claim to cover every language/i);
-  for (const rel of ['README.md', 'docs/reference.md', 'docs/faq.md', 'CHANGELOG.md', 'skills/check/SKILL.md', ...['access', 'money-data', 'flows', 'logic', 'general', 'claims'].map((p) => `agents/${p}.md`)]) {
+  // The table moved from the README to docs/languages.md when the README was rewritten.
+  const languages = read('docs/languages.md');
+  assert.match(languages, /\| Language \| Full support \| Rule-checked \| AI-reviewed \| Deep framework rules \|/);
+  for (const n of NAMES) assert.ok(languages.includes(n), `docs/languages.md names ${n}`);
+  assert.match(languages, /does not claim to cover every language/i);
+  for (const rel of ['README.md', 'docs/languages.md', 'docs/reference.md', 'docs/faq.md', 'CHANGELOG.md', 'skills/check/SKILL.md', ...['access', 'money-data', 'flows', 'logic', 'general', 'claims'].map((p) => `agents/${p}.md`)]) {
     for (const line of read(rel).split('\n')) if (/\ball (?:common |major )?(?:programming )?languages\b/i.test(line)) assert.match(line, /\b(?:not|never|no)\b/i, `${rel}: "${line.slice(0, 80)}"`);
   }
   const ref = read('docs/reference.md');
