@@ -237,6 +237,26 @@ test('the store key of a merged entry is the same in both orders and across file
   assert.equal(keys.size, 1, [...keys].join(' ; '));
   assert.equal([...keys][0], `${canonicalBase({ check: 'ai.x.a', resource: 'one', anchor: 'anchor-text' }, '2')}|old.ts`);
 });
+test('the earliest stored copy is chosen by the number in its sid, in both orders (S-999 before S-1000)', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', line: 10, severity: 'low' as const, title: 'Copy' };
+  const s999 = a({ ...base, id: 'S-999', sid: 'S-999', anchor: 'anchor-999', file: 'a.ts', sources: ['ai:access'] });
+  const s1000 = a({ ...base, id: 'S-1000', sid: 'S-1000', anchor: 'anchor-1000', file: 'b.ts', sources: ['ai:logic'], severity: 'critical' });
+  for (const order of [[s999, s1000], [s1000, s999]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.id, e.sid, e.file, e.anchor], ['S-999', 'S-999', 'a.ts', 'anchor-999']);
+  }
+});
+test('a claims copy without claim_id never lends identity; one with claim_id lends all of it', () => {
+  const lead = a({ id: 'A-2', anchor: 'lead-anchor', sources: ['ai:logic'], check: 'ai.x.a', resource: 'one', class: 'database', file: 'src/a.ts', line: 4, severity: 'critical', title: 'Lead' });
+  const claim = (extra: Raw) => a({ id: 'CL-1', class: 'claims', anchor: 'claim-anchor', sources: ['ai:claims'], check: 'ai.x.a', resource: 'one', file: 'README.md', line: 3, severity: 'low', title: 'Claim', ...extra });
+  for (const order of [0, 1]) {
+    const pair = (c: Raw) => (order ? [lead, c] : [c, lead]).map((x) => ({ ...x }));
+    const without = mergeFindings(pair(claim({})))[0]!;
+    assert.deepEqual([without.id, without.file, without.anchor, without.class, without.title], ['A-2', 'src/a.ts', 'lead-anchor', 'database', 'Lead']);
+    const withId = mergeFindings(pair(claim({ claim_id: 'cl1' })))[0]!;
+    assert.deepEqual([withId.id, withId.file, withId.anchor, withId.class, withId.title], ['CL-1', 'README.md', 'claim-anchor', 'claims', 'Lead']);
+  }
+});
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };
   const sep = (o: Raw) => { assert.equal(mergeFindings([a(base), a({ ...base, id: 'A-2', check: 'ai.y.b', ...o })]).length, 2, JSON.stringify(o)); };

@@ -138,7 +138,13 @@ function settle(merged) {
     const copies = merged.merged ?? [];
     // The entry's title, why, fix and first action all come from one member: the highest severity one (a scan finding, then the
     // clearest phrasing, among equals). A field that member leaves empty stays empty: text from another member would describe another problem.
-    const earlier = [...copies].filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => (x.sid ?? '').localeCompare(y.sid ?? '')).at(0) ?? copies.find((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor);
+    // Whose identity the entry has, wholly one member (fields are never mixed): (a) the earliest stored copy, the lowest numeric sid (S-999 before S-1000)
+    // among copies that carry an anchor; (b) else a claims copy with a claim_id and an anchor, whose anchor is the only stable key of a promise finding
+    // before it is stored; (c) else the lead.
+    const sidNumber = (copy) => Number(/\d+/.exec(copy.sid ?? '')?.[0] ?? Infinity);
+    const stored = copies.filter((copy) => copy.sid !== undefined && !!copy.anchor).sort((x, y) => sidNumber(x) - sidNumber(y) || (x.sid ?? '').localeCompare(y.sid ?? '')).at(0);
+    const claimCopy = copies.filter((copy) => copy.class === 'claims' && !!copy.claim_id && !!copy.anchor).sort((x, y) => (x.claim_id ?? '').localeCompare(y.claim_id ?? '')).at(0);
+    const earlier = stored ?? claimCopy;
     let lead;
     if (copies.length > 1) {
         const top = Math.max(...copies.map((copy) => SEV[copy.severity]));
@@ -200,6 +206,8 @@ function settle(merged) {
     // An identity an earlier run already gave (a finding carried from it, which has an id) is kept, so merging again never moves it.
     if (earlier?.anchor)
         merged.anchor = earlier.anchor;
+    else if (lead?.anchor)
+        merged.anchor = lead.anchor;
     delete merged.merged;
 }
 const linked = (a, b) => (a.merged ?? []).some((x) => (b.merged ?? []).some((y) => same(x, y)));
