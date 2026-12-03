@@ -49,4 +49,3 @@ Recall is the share of planted problems caught. Decoys are code that looks risky
 5. Stanch was tuned between rounds, and each app stopped being unseen once it guided the next round. The numbers above are each app's first scored run.
 
 These are our own test apps, and planted problems are blunter than real ones. A study on real apps is planned after a trial with consenting users. It has no date yet, and we will publish it with the method.
-
