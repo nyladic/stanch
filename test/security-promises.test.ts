@@ -75,3 +75,11 @@ test('security promises: an unrelated password word far before the promise does 
   assert.match(text ?? '', /passwords are hashed with argon2/);
   assert.equal(claimCategory(text ?? ''), 'security');
 });
+
+test('security promises: a long install command between the password word and the hashing word keeps both in the stored text', () => {
+  const install = `npm install ${'some-package-name '.repeat(30)}`;
+  const [text] = claimsOf([`Passwords after ${install}, are hashed with bcrypt.`]);
+  assert.match(text ?? '', /Passwords/);
+  assert.match(text ?? '', /hashed with bcrypt/);
+  assert.equal(claimCategory(text ?? ''), 'security');
+});

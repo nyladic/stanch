@@ -192,10 +192,13 @@ const EXCERPT_LEAD = 60;
 
 /** The stored text of a claim: its start, or for a long hashing promise the stretch around the promise itself, so the promise is in the text. */
 function excerpt(sentence: string): string {
-  const at = sentence.length > MAX_CLAIM_LENGTH ? hashPromiseAt(sentence) : null;
+  if (sentence.length <= MAX_CLAIM_LENGTH) return sentence;
+  // A long install command between the two words would push them apart, so it is dropped from the stored text.
+  const clean = sentence.replace(INSTALL_COMMAND, ' ').replace(/\s+/g, ' ');
+  const at = hashPromiseAt(clean);
   if (at === null) return sentence.slice(0, MAX_CLAIM_LENGTH);
   const start = Math.max(0, at - EXCERPT_LEAD);
-  return sentence.slice(start, start + MAX_CLAIM_LENGTH);
+  return clean.slice(start, start + MAX_CLAIM_LENGTH);
 }
 
 interface RawClaim { text: string; file: string; line: number }
