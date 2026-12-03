@@ -50,7 +50,7 @@ function replayFinding(ctx: Ctx, statement: Statement, key: string, createdLater
     title: createdLater
       ? `Migration uses ${key} before it is created (created later), so a fresh database fails to replay`
       : `Cannot tell: migration uses ${key} but no migration creates it (it may have been made in the dashboard), so a fresh database may fail`,
-    evidence: statement.sql.slice(0, EVIDENCE_LENGTH),
+    evidence: statement.sql, evidenceMax: EVIDENCE_LENGTH,
     fix: createdLater
       ? 'Move the create table statement into an earlier migration, or rename the migration files so the table is created first.'
       : 'Add a migration that creates the table, so an empty database can be rebuilt from the migrations alone.' });

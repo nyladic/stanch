@@ -4,6 +4,7 @@ import { frameworksFor } from './entrypoints.js';
 import { collectMobile } from './checks/mobile.js';
 import { isMarkupPage } from './plan.js';
 import { isTestPath } from './finding.js';
+import { maskThenCut } from './secret.js';
 const ADVISORY_CHECK = 'config.dependency_advisory';
 const REASON_MAX = 140;
 const MOBILE_LANGUAGES = {
@@ -20,7 +21,7 @@ function dependencyStatus(ctx, rel) {
     if (!note)
         return `${rel}: checked`;
     const reason = note.why.slice(rel.length + 2).replace(/^not checked: /, '');
-    return `${rel}: not checked (${reason.slice(0, REASON_MAX)})`;
+    return `${rel}: not checked (${maskThenCut(reason, REASON_MAX)})`;
 }
 /**
  * What was read, by language, at three levels: rule-checked (secrets, dependencies, config, mobile source checks),

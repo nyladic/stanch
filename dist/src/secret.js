@@ -94,6 +94,8 @@ export function sweepSecrets(text, onHit) {
     return res + out.slice(at);
 }
 export const maskSecrets = (text) => sweepSecrets(text);
+/** Mask first, then cut: a cut inside a secret would leave a piece no masker can recognise. */
+export const maskThenCut = (text, max) => sweepSecrets(text).slice(0, max);
 /** What looks like a credential in text, as readable labels (never the value). */
 export function secretLabels(text) { const l = []; sweepSecrets(text, (x) => l.push(x)); return l; }
 /** Mask the string value of a credential-named key in parsed data; null when the key is not a credential key or the value is fine. */

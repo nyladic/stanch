@@ -2,6 +2,7 @@
 // AI findings carry their own `why` and `who_acts`; the class fallback covers a pass that left them out.
 import { collapse } from '../text.js';
 import { WHO } from '../config.js';
+import { maskThenCut } from '../secret.js';
 // Rough effort for the founder's planning, by who acts. Honest ranges, not promises.
 const EFFORT = { provider: 'about 30 minutes per key', supabase: 'about 15 to 30 minutes', payments: 'about 1 hour', hosting: 'about 30 minutes', code: 'about 1 to 2 hours' };
 // "Is data exposed right now?" Certain findings of these kinds are open to any stranger today.
@@ -98,7 +99,7 @@ export const isAiFinding = (g) => g.sources.some((s) => s.startsWith('ai:'));
 // A secret-like value the scan itself marked as a test, example or fixture value.
 export const isTestValue = (g) => isSecret(g) && g.severity === 'low' && /\(test value\)|test key|fixture|example/i.test(g.title);
 export const isSecret = (g) => g.class === 'secrets' || g.check.startsWith('secrets.');
-const oneLine = (s, n) => collapse(s).slice(0, n);
+const oneLine = (s, n) => maskThenCut(collapse(s), n);
 // Returns { head, why, who, whoLabel, first, known } for any finding (never throws).
 export function plainFor(g) {
     if (isTestValue(g)) {

@@ -5,6 +5,7 @@ import { frameworksFor } from './entrypoints.js';
 import { collectMobile } from './checks/mobile.js';
 import { isMarkupPage } from './plan.js';
 import { isTestPath } from './finding.js';
+import { maskThenCut } from './secret.js';
 
 const ADVISORY_CHECK = 'config.dependency_advisory';
 const REASON_MAX = 140;
@@ -21,7 +22,7 @@ function dependencyStatus(ctx: Ctx, rel: string): string {
   if (byHand && !note) return `${rel}: check by hand (run "cd android && ./gradlew dependencies --write-locks" and scan again)`;
   if (!note) return `${rel}: checked`;
   const reason = note.why.slice(rel.length + 2).replace(/^not checked: /, '');
-  return `${rel}: not checked (${reason.slice(0, REASON_MAX)})`;
+  return `${rel}: not checked (${maskThenCut(reason, REASON_MAX)})`;
 }
 
 /**

@@ -24,6 +24,7 @@ import * as deploy from './checks/deploy.js';
 import * as mobile from './checks/mobile.js';
 import { errorMessage } from './text.js';
 import { CHECK_IDS, CRASH_MESSAGE_MAX_LENGTH, FINDING_NUMBER_WIDTH } from './config.js';
+import { maskThenCut } from './secret.js';
 /** Findings are listed in this class order, then by file and line. */
 const CLASS_ORDER = ['secrets', 'database', 'auth', 'flows', 'config', 'claims', 'logic'];
 const UNSUPPORTED_STACK_REASON = (name) => `stack "${name}" is outside Next.js or Vite with Supabase, so only generic checks apply`;
@@ -38,7 +39,7 @@ function runChecks(ctx) {
             findings.push(...check.run(ctx));
         }
         catch (cause) {
-            ctx.errors.push(`check ${check.id} crashed: ${errorMessage(cause).slice(0, CRASH_MESSAGE_MAX_LENGTH)}`);
+            ctx.errors.push(`check ${check.id} crashed: ${maskThenCut(errorMessage(cause), CRASH_MESSAGE_MAX_LENGTH)}`);
             ctx.notRun.push({ check: check.id, why: 'crashed' });
         }
     }

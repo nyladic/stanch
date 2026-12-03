@@ -1,6 +1,7 @@
 import { asText, codeRef } from '../text.js';
 import { claimCategory } from '../checks/claims.js';
 import { MIN_WHY_NOT_PUBLIC_LENGTH, MIN_SCENARIO_LENGTH, MAX_SCENARIO_LENGTH, MAX_QUOTE_LENGTH, MAX_LISTED_CLAIMS } from '../config.js';
+import { maskThenCut } from '../secret.js';
 /** Categories where an unprovable promise is a finding. */
 export const UNVERIFIABLE = new Set(['compliance', 'uptime', 'scanning', 'encryption', 'backups', 'limit', 'security', 'privacy']);
 /** Categories where a broken promise is high. */
@@ -27,7 +28,7 @@ export function capUnscenarioedLogic(g) {
         return g;
     const scenario = typeof g.scenario === 'string' ? g.scenario.replace(/\s+/g, ' ').trim() : '';
     if (scenario.length >= MIN_SCENARIO_LENGTH)
-        return { ...g, evidence: `${g.evidence} Scenario: ${scenario.slice(0, MAX_SCENARIO_LENGTH)}`.trim() };
+        return { ...g, evidence: `${g.evidence} Scenario: ${maskThenCut(scenario, MAX_SCENARIO_LENGTH)}`.trim() };
     const isHigh = g.severity === 'high' || g.severity === 'critical';
     return { ...g, ...(isHigh ? { severity: 'medium' } : {}), confidence: 'likely', evidence: `${g.evidence} (${isHigh ? 'capped at medium: ' : ''}no failing scenario given)`.trim() };
 }
@@ -66,7 +67,7 @@ function chooseJudgments(byId, judged) {
 function findingForJudgment(claim, { pass, o }) {
     // A map written before categories were stored has none: it is derived from the claim text as before, which may be a cut excerpt.
     const category = claim.category ?? claimCategory(claim.text);
-    const quote = asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
+    const quote = maskThenCut(asText(claim.text).replace(/\s+/g, ' '), MAX_QUOTE_LENGTH);
     const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims', confidence: 'likely', file: claim.file, line: claim.line, claim_id: claim.claim_id, anchor: quote, sources: [`ai:${pass}`] };
     if (o.outcome === 'broken') {
         const code = (o.evidence ?? []).map(codeRef).join(', ');
@@ -87,7 +88,7 @@ function findingForJudgment(claim, { pass, o }) {
 }
 /** judged holds an entry per outcome from every finished pass. */
 /** What names a claim across runs: its own words, whatever a pass wrote about it. */
-const quote = (claim) => asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
+const quote = (claim) => maskThenCut(asText(claim.text).replace(/\s+/g, ' '), MAX_QUOTE_LENGTH);
 export function synthesizeClaims(mapClaims, judged, aiFindings) {
     const byId = new Map(mapClaims.map((claim) => [claim.claim_id, claim]));
     const claimsWithFinding = new Set();

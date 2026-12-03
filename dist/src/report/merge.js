@@ -3,6 +3,7 @@ import { collapse } from '../text.js';
 import { normalizePath } from '../paths.js';
 import { isTableName } from './rank.js';
 import { NEAR_LINE_GAP, NEARBY_LINE_GAP, SAME_PROBLEM_LINE_GAP, CROSS_CLASS_LINE_GAP, SHARED_WORDS_SAME_CLASS, SHARED_WORDS_CROSS_CLASS, STEM_LENGTH, MIN_SIGNIFICANT_WORD_LENGTH, MAX_EVIDENCE_LENGTH, MAX_EVIDENCES, CONFIDENCE_RANK as CONF, REPORT_SEVERITY_RANK as SEV } from '../config.js';
+import { maskThenCut } from '../secret.js';
 const IDENTIFIER = /^[a-z_][a-z0-9_]{2,}$/;
 const QUALIFIED_NAME = /^[\w$"]+\.[\w$"]+$/;
 const FAMILY_OF_CHECK = /^(?:ai\.[a-z-]+\.)?(secrets|db|auth)(?:[._]|$)/;
@@ -92,7 +93,7 @@ function sameProblem(a, b) {
         return sharedCount(causeWords(a), causeWords(b)) >= SHARED_WORDS_CROSS_CLASS;
     return sharedCount(significantWords(a), significantWords(b)) >= SHARED_WORDS_SAME_CLASS;
 }
-const trimEvidence = (evidence) => collapse(collapse(evidence).slice(0, MAX_EVIDENCE_LENGTH)); // cut, then collapse again so trimming twice changes nothing
+const trimEvidence = (evidence) => collapse(maskThenCut(collapse(evidence), MAX_EVIDENCE_LENGTH)); // cut, then collapse again so trimming twice changes nothing
 /** Fold a duplicate into the finding that already stands for it: the higher rating wins, empty fields are filled. */
 function absorb(into, duplicate) {
     (into.merged ??= []).push(duplicate);

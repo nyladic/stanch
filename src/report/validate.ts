@@ -3,6 +3,7 @@ import { CLASS_VALUES, CONFIDENCE_VALUES, ENVELOPE_STATUS_VALUES, OUTCOME_VALUES
 import type { ClaimAnswer, EnvelopeSpec, EnvelopeStatus, Finding } from '../types.js';
 import { MAX_PROBLEMS_PER_DROP, MAX_SHOWN_OUTCOME_LENGTH } from '../config.js';
 import { isRecord } from '../parse.js';
+import { maskThenCut } from '../secret.js';
 
 // Phase 3 moves these into config.ts.
 const ENVELOPE_VERSION = '0.1';
@@ -47,7 +48,7 @@ export function normalizeOutcome(value: unknown): unknown {
   return isOneOf(OUTCOME_VALUES, normalized) ? normalized : value;
 }
 
-const shownOutcome = (outcome: unknown): string => (outcome === undefined ? 'undefined' : JSON.stringify(outcome).slice(0, MAX_SHOWN_OUTCOME_LENGTH));
+const shownOutcome = (outcome: unknown): string => (outcome === undefined ? 'undefined' : maskThenCut(JSON.stringify(outcome), MAX_SHOWN_OUTCOME_LENGTH));
 
 /** What is wrong with one claim answer in an envelope. Empty when the answer is usable. */
 export function validateClaim(candidate: unknown, index: number): string[] {

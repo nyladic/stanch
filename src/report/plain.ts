@@ -3,6 +3,7 @@
 import { collapse } from '../text.js';
 import type { Finding, FindingClass, Plain, WhoKey } from '../types.js';
 import { WHO } from '../config.js';
+import { maskThenCut } from '../secret.js';
 
 // Rough effort for the founder's planning, by who acts. Honest ranges, not promises.
 const EFFORT = { provider: 'about 30 minutes per key', supabase: 'about 15 to 30 minutes', payments: 'about 1 hour', hosting: 'about 30 minutes', code: 'about 1 to 2 hours' } satisfies Record<WhoKey, string>;
@@ -107,7 +108,7 @@ export const isAiFinding = (g: Finding): boolean => g.sources.some((s) => s.star
 // A secret-like value the scan itself marked as a test, example or fixture value.
 export const isTestValue = (g: Finding): boolean => isSecret(g) && g.severity === 'low' && /\(test value\)|test key|fixture|example/i.test(g.title);
 export const isSecret = (g: Finding): boolean => g.class === 'secrets' || g.check.startsWith('secrets.');
-const oneLine = (s: unknown, n: number): string => collapse(s).slice(0, n);
+const oneLine = (s: unknown, n: number): string => maskThenCut(collapse(s), n);
 
 // Returns { head, why, who, whoLabel, first, known } for any finding (never throws).
 export function plainFor(g: Finding): Plain {

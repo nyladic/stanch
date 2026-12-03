@@ -221,11 +221,32 @@ function namedWebhookFindings(ctx, file) {
     });
     return out;
 }
+/** Registers every secret value a file holds, in its lines and in its plist pairs, before any line of it produces evidence, so a finding about one value never carries a piece of another. */
+function registerFileSecrets(ctx, file) {
+    const texts = [...file.lines, ...plistPairs(file).pairs.map((pair) => pair.text)];
+    for (const text of texts) {
+        if (text.length > MAX_SCANNED_LINE_LENGTH)
+            continue;
+        for (const hit of matchLine(text))
+            ctx.masker.register(hit.value, hit.type);
+        for (const match of text.matchAll(GOOGLE_API_KEY))
+            ctx.masker.register(match[0], 'google api key');
+        for (const match of text.matchAll(CREDENTIAL_ASSIGN)) {
+            const value = match[3] ?? '';
+            if (!isPlaceholder(value) && !/\s/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value))
+                ctx.masker.register(value, 'credential');
+        }
+        const webhook = NAMED_WEBHOOK_SECRET.exec(text)?.[3];
+        if (webhook && !isPlaceholder(webhook))
+            ctx.masker.register(webhook, 'webhook secret');
+    }
+}
 function scanFile(state, file) {
     const inTestPath = isTestPath(file.rel);
     const isTestFile = inTestPath || isExampleFile(file.rel);
     const isDocFile = DOC_FILE.test(file.rel);
     registerPrivateKeys(state.ctx, file);
+    registerFileSecrets(state.ctx, file);
     const out = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
     // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
     const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));

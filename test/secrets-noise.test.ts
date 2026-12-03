@@ -116,3 +116,24 @@ test('secrets noise L4: server keys in a client bundle are loud, whatever the fo
   const by = Object.fromEntries(counted(r).map((g) => [g.resource, g.severity]));
   assert.deepEqual(by, { stripe_live_secret: 'critical', openai_key: 'high', anthropic_key: 'high' });
 });
+
+// Mask before cutting: whatever the padding, no 8 characters in a row of any secret reaches the scan output.
+test('round 9: no evidence or title holds 8 consecutive characters of a secret, at any offset or padding', () => {
+  let seed = 99;
+  const rand = (): number => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const rnd = (n: number): string => Array.from({ length: n }, () => chars[Math.floor(rand() * chars.length)]).join('');
+  const shapes: (() => { text: (pad: string) => string; value: string })[] = [
+    () => { const v = `sk_live_${rnd(24)}`; return { value: v, text: (pad) => `const k = "${v}";${pad}` }; },
+    () => { const v = `AIza${rnd(35)}`; return { value: v, text: (pad) => `const geminiApiKey = "${v}";${pad}` }; },
+    () => { const v = `Q${rnd(7)}9${rnd(14)}`; return { value: v, text: (pad) => `const adminPassword = "${v}";${pad}` }; },
+    () => { const v = `Z${rnd(8)}7${rnd(12)}`; return { value: v, text: (pad) => `<key>SERVER_TOKEN</key><string>${v}</string>${pad}` }; },
+  ];
+  for (let n = 0; n < 120; n++) {
+    const picked = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => shapes[Math.floor(rand() * shapes.length)]!());
+    const pad = (): string => ' '.repeat(Math.floor(rand() * 260)) + '/* ' + rnd(Math.floor(rand() * 40)) + ' */ ';
+    const line = picked.map((p) => `${pad()}${p.text(pad())}`).join(' ') + '\n';
+    const out = JSON.stringify(run({ 'src/x.ts': line }).scan);
+    for (const { value } of picked) for (let i = 0; i + 8 <= value.length; i++) assert.ok(!out.includes(value.slice(i, i + 8)), `${value.slice(i, i + 8)} leaked from ${line.length} chars: ${line.slice(0, 120)}`);
+  }
+});
