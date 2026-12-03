@@ -51,6 +51,8 @@ export interface Finding {
   evidences?: string[];
   /** Set by mergeFindings: the other findings folded into this one, each kept whole so the report can list its own place. */
   merged_from?: Finding[];
+  /** The member that stands as the entry's identity, as it was before merging: with `merged_from` it lets a merged entry be expanded back into its original members. */
+  stood_as?: Finding;
   anchor?: string;
   /** Set on a re-check: the date (YYYY-MM-DD) of the full check whose review this finding keeps. */
   carried?: string;

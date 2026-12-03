@@ -202,6 +202,7 @@ function settle(merged) {
         const place = (g) => exactJson(g); // the whole finding, so two different members are never taken for one
         seen.add(place(stands));
         merged.merged_from = [...folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]), ...(stands.merged_from ?? [])].filter((g) => !seen.has(place(g)) && !!seen.add(place(g)));
+        merged.stood_as = stands;
     }
     merged.evidences = distinctEvidence(merged.evidences);
     // Identity anchor (spec 0.2 R1.3, revised): a fallback for a lone copy, the scan finding's own matched text, else the smallest
@@ -261,7 +262,15 @@ export function mergeFindings(findings) {
     const scanFirst = (g) => (isScan(g) ? 0 : 1);
     // Spec section 11: a canonical input order first, so nothing after this step can depend on the order the passes were read.
     // An empty anchor is an absent anchor (rule 3, shared with the store): both fall back to the member's own evidence. A merged entry (it carries evidences) keeps its explicit anchor, empty or not, so merging it again changes nothing.
-    const sorted = findings.map((g) => (g.anchor === '' && g.evidences === undefined ? withoutAnchor(g) : g)).sort(canonicalOrder);
+    // Idempotence by construction: an entry that carries merged_from is expanded back into its original members (its identity member as it was, then every folded one),
+    // and only then are links computed, so a link never comes from the sources or title another member added to the entry.
+    const originals = findings.flatMap((g) => {
+        if (!g.merged_from?.length)
+            return [g];
+        const { merged_from: folded, stood_as: stood, ...entry } = g;
+        return [stood ?? entry, ...folded];
+    });
+    const sorted = originals.map((g) => (g.anchor === '' && g.evidences === undefined ? withoutAnchor(g) : g)).sort(canonicalOrder);
     const joined = [];
     for (const group of components(sorted)) {
         const [first, ...rest] = [...group].sort((a, b) => scanFirst(a) - scanFirst(b));

@@ -110,11 +110,11 @@ for (const run_ of ['run11', 'run12']) {
 }
 
 // Generated sets: small value pools make links, ties and empty fields collide often. Every set must satisfy every property.
-test('generated sets: permutation invariance and convergence of re-merging', () => {
+test('generated sets: permutation invariance and idempotence', () => {
   const rand = seeded(2026);
   const pick = <T>(xs: T[]): T => xs[Math.floor(rand() * xs.length)] as T;
-  for (let n = 0; n < 300; n++) {
-    const list: Raw[] = Array.from({ length: 2 + Math.floor(rand() * 4) }, (_, i) => {
+  for (let n = 0; n < 1500; n++) {
+    const list: Raw[] = Array.from({ length: 2 + Math.floor(rand() * 6) }, (_, i) => {
       const scan = rand() < 0.2;
       const o: Raw = { id: pick(['A-1', 'A-2', 'S-1', 'M-9']), check: pick(['ai.x.a', 'ai.x.a', 'ai.y.b']), resource: pick(['one', 'one', 'two']), file: pick(['m.sql', 'm.sql', 'n.sql']),
         line: pick([3, 4, 5, 9, 20]), severity: pick(['low', 'medium', 'high', 'critical']), evidence: pick(['', 'e1', 'e2', 'e1']), title: pick(['Card stored', 'Card number kept', 'Other thing']),
@@ -128,11 +128,9 @@ test('generated sets: permutation invariance and convergence of re-merging', () 
     });
     const want = bytes(list);
     for (const order of shuffles(list, 8, n)) assert.equal(bytes(order), want, JSON.stringify(list));
-    // An entry carries the union of its members' sources, so re-merging a merged list may link entries the first pass kept apart
-    // (not a production path: the pipeline merges raw findings once). The property that holds for every set is convergence: a second
-    // re-merge changes nothing.
-    const twice = run(run(list));
-    assert.equal(JSON.stringify(run(twice)), JSON.stringify(twice), JSON.stringify(list));
+    // Idempotence by construction: an entry carrying merged_from is expanded back into its original members first, so merging a merged list changes nothing.
+    const once = run(list);
+    assert.equal(JSON.stringify(run(once)), JSON.stringify(once), JSON.stringify(list));
   }
 });
 
@@ -221,4 +219,13 @@ test('whole-branch round 1: a stored lead with empty evidence keeps its store ke
 test('round 3: canonicalBase gives an absent and an empty anchor the same key', () => {
   const base = { check: 'ai.x', resource: 'one', evidence: 'e1' };
   assert.equal(canonicalBase({ ...base, anchor: '' }), canonicalBase(base));
+});
+
+test('round 7: merging a merged list never links a member through the sources another member added', () => {
+  const C = ai({ id: 'C', check: 'auth.x', resource: 'two', class: 'auth', file: 'a.ts', line: 2, title: 'password issue', severity: 'low', sources: ['scan:x'] });
+  const A = ai({ id: 'A', check: 'ai.x.b', resource: 'two', class: 'auth', file: 'a.ts', line: 3, title: 'token issue', severity: 'low', sources: ['scan:x'] });
+  const B = ai({ id: 'B', check: 'auth.x', resource: 'two', class: 'auth', file: 'b.ts', line: 3, title: 'other', severity: 'low', sources: ['ai:logic'] });
+  const once = run([C, A, B]);
+  assert.equal(once.length, 2);
+  assert.equal(JSON.stringify(run(once)), JSON.stringify(once));
 });
