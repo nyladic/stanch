@@ -1,7 +1,15 @@
 import { isJs, isCode, extOf } from '../context.js';
 import { isTestPath } from '../finding.js';
 import { UTILITY_SHARE_LIMIT, MIN_NODELESS_WORDS, MIN_STRING_WORDS, MIN_SENTENCE_WORDS, MAX_CLAIM_LENGTH, CLAIM_ID_DIGITS } from '../config.js';
-const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see)|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
+const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see|keep|retain|save)|at rest|in transit|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
+/**
+ * A password-hashing promise: a password or credential with a hashing word or algorithm, or an algorithm with a hashing word.
+ * The word hash alone is not one (hash router, hashtag, commit hash, hash map), and neither is an algorithm named in an install line.
+ */
+const HASH_WORD = '(?:hash\\w*|salted|bcrypt|argon2\\w*|scrypt|pbkdf2)';
+const HASH_PROMISE = new RegExp(`\\b(?:passwords?|passcodes?|credentials?|pins?)\\b[^.!?]*\\b${HASH_WORD}\\b|\\b${HASH_WORD}\\b[^.!?]*\\b(?:passwords?|passcodes?|credentials?)\\b|\\b(?:bcrypt|argon2\\w*|scrypt|pbkdf2)\\b[^.!?]*\\b(?:hash\\w*|salt\\w*|protect\\w*)`, 'i');
+const NOT_HASH_PROMISE = /\bhash[- ]?(?:router|routing|map|table|tags?|set)\b|\b(?:commit|git|file|content|url) hash\b|\b(?:npm|yarn|pnpm|pip|gem|cargo|go) (?:install|add|get)\b/i;
+const isHashPromise = (sentence) => HASH_PROMISE.test(sentence) && !NOT_HASH_PROMISE.test(sentence);
 const MARKETING_SEGMENT = /^(?:[Pp]ricing|[Pp]lans?|FAQ|[Ff]aqs?|[Ff]eatures?|[Ss]ecurity|[Tt]rust|[Aa]bout|[Tt]erms|[Pp]rivacy|[Cc]ompliance|[Ll]anding|[Mm]arketing|[Hh]ero|[Hh]ome)(?![a-z])/;
 const MARKETING_EXTENSIONS = /^(?:tsx|jsx|html|mdx|md|js|ts|vue|svelte)$/;
 const API_DIRECTORY = /(^|\/)api\//;
@@ -65,6 +73,8 @@ export function claimCategory(text) {
         return 'encryption';
     if (BACKUPS.test(text))
         return 'backups';
+    if (isHashPromise(text))
+        return 'security';
     if (LIMIT.test(text))
         return 'limit';
     if (PRIVACY.test(text))
@@ -132,7 +142,7 @@ function claimsFromFile(ctx, file, isReadme) {
             texts = landingLineTexts(raw, file);
         for (const text of texts) {
             for (const sentence of splitSentences(text.replace(/&amp;/g, '&').replace(HTML_ENTITY, ' '))) {
-                if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && CLAIM_KEYWORDS.test(sentence))
+                if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence)))
                     out.push({ text: ctx.masker.text(sentence.slice(0, MAX_CLAIM_LENGTH)), file: file.rel, line: i + 1 });
             }
         }

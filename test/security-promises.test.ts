@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { scan } from '../src/scan.js';
+import { claimCategory } from '../src/checks/claims.js';
+import { repo } from './helpers.js';
+
+const claimsOf = (lines: string[]): string[] => {
+  const dir = repo({ 'README.md': `# App\n\n${lines.map((l) => `- ${l}`).join('\n')}\n`, 'package.json': '{"name":"x"}' });
+  return scan(dir, { audit: false, history: false }).map.claims.map((c) => c.text);
+};
+
+const PROMISES = [
+  'Passwords are hashed with bcrypt.',
+  'Passwords are stored as argon2id hashes, never in plain text.',
+  'We hash and salt every password using scrypt.',
+  'User passwords are salted and hashed.',
+  'Credentials are hashed with PBKDF2 before they are saved.',
+  'Sign-in uses bcrypt to protect your password.',
+  'We never keep your card numbers on our servers.',
+  'Card numbers are never stored, Stripe holds them.',
+  'Your data is encrypted at rest and in transit.',
+  'Deleting your account removes all your data within 30 days.',
+  'Every API request is rate limited per user.',
+];
+const LOOKALIKES = [
+  'Uses a hash router for the single page app.',
+  'Tags are shown as hashtags in the feed.',
+  'The commit hash is shown in the footer.',
+  'Run npm install bcrypt to add the package.',
+  'The settings page has a Passwords section.',
+  'A hash map caches each lookup in memory.',
+];
+
+test('security promises: every true promise is extracted as a claim', () => {
+  const got = claimsOf(PROMISES);
+  for (const p of PROMISES) assert.ok(got.includes(p.replace(/\.$/, '.')) || got.some((t) => t === p), `missing: ${p}`);
+});
+
+test('security promises: lookalikes are not claims', () => {
+  const got = claimsOf(LOOKALIKES);
+  assert.deepEqual(got, []);
+});
+
+test('security promises: a hashing promise is a security claim', () => {
+  for (const p of PROMISES.slice(0, 6)) assert.equal(claimCategory(p), 'security', p);
+});
