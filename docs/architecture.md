@@ -38,7 +38,7 @@ Six passes run as foreground subagents, in batches of at most six. Each reads it
 
 ## Merge and grouping
 
-`src/report/merge.ts` combines scan and AI findings that name the same problem, keeps the strongest severity and evidence, and decides the verdict. `src/report/index.ts` applies the caps (public routes need a reason, logic needs a scenario) and turns claim outcomes into findings. `src/report/group.ts` folds findings that are the same problem into one item: the same check at one place, a rule check and an AI finding of one class at one place, an explicit `same_as`, or secrets in one env file. Different checks at one place stay separate items, each with its own heading, why and fix. Leaked keys each need rotating.
+`src/report/merge.ts` combines scan and AI findings that name the same problem (same check and resource, an explicit same_as, or a shared cause beside a shared place), keeps the strongest severity and evidence, keeps every folded finding whole in `merged_from` so the report lists it under "Found in N places", and decides the verdict. A "passed" line is dropped when any finding of that check's class, from the scan or an AI pass, contradicts it. `src/report/index.ts` applies the caps (public routes need a reason, logic needs a scenario) and turns claim outcomes into findings. `src/report/group.ts` folds findings that are the same problem into one item: the same check at one place, a rule check and an AI finding of one class at one place, an explicit `same_as`, or secrets in one env file. Different checks at one place stay separate items, each with its own heading, why and fix. Leaked keys each need rotating.
 
 ## The store
 

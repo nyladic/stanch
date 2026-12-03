@@ -5,6 +5,7 @@ import { buildProblems } from './problems.js';
 import { PASS_VALUES } from '../types.js';
 import { isAiFinding, labelFor } from './plain.js';
 import { HELP, WHO } from '../config.js';
+import { classOf } from '../finding.js';
 export const AI_AREA = { access: 'who can get in', 'money-data': 'payments and customer data', flows: 'customer journeys', claims: 'promises on your site', logic: 'business logic and data rules', general: 'everything else' };
 // The nine questions the money-data pass answers.
 const QUESTIONS = {
@@ -118,9 +119,14 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
         : problems.length ? 'Is your customers\' data exposed right now? Stanch found nothing confirmed that is open to any stranger today, but see the problems below.' : null;
     const why = explainVerdict(verdict, { light, headline, openNow, smaller, unfinished, doubtful });
     const ran = checked.filter((c) => labelFor(c));
-    const fired = new Set(findings.map((g) => labelFor(g.check)).filter(Boolean));
+    // Every finding counts, merged copies too. A finding of a check's class contradicts that check's "passed" line even when
+    // an AI pass wrote it under its own check id (an AI-found permissive CORS setting while the CORS check passed).
+    const every = findings.flatMap((g) => [g, ...(g.merged_from ?? [])]);
+    const fired = new Set(every.map((g) => labelFor(g.check)).filter(Boolean));
+    const aiClasses = new Set(every.filter(isAiFinding).map((g) => g.class));
     const labels = [...new Set(ran.map(labelFor))];
-    const passed = scanDone ? labels.filter((l) => !fired.has(l)) : [];
+    const classesOfLabel = (label) => ran.filter((c) => labelFor(c) === label).map(classOf);
+    const passed = scanDone ? labels.filter((l) => !fired.has(l) && !classesOfLabel(l).some((c) => aiClasses.has(c))) : [];
     const checkedPlain = [...new Set([...labels, ...checked.filter((c) => !labelFor(c) && c.startsWith('AI pass ')).map((c) => `AI review of ${aiAreaOf(c.slice(8))}`)])];
     const notChecked = listNotChecked({ skipped, light, unfinished, notRun, unread });
     const caveat = `A clean result is not a promise that the app is safe. Stanch only reads the code it can see. Live settings in your dashboards, your running servers and anything outside this folder were not looked at.`;

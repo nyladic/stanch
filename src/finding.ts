@@ -6,7 +6,7 @@ const CLASS_BY_PREFIX = { secrets: 'secrets', db: 'database', auth: 'auth', flow
 
 export interface FindingInput { check: string; resource: string; severity: Severity; confidence: Confidence; file: string; line: number; title: string; evidence: string; fix: string; evidenceMax?: number }
 
-function classOf(check: string): FindingClass {
+export function classOf(check: string): FindingClass {
   const prefix = check.split('.')[0];
   return Object.entries(CLASS_BY_PREFIX).find(([known]) => known === prefix)?.[1] ?? 'config';
 }

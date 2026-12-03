@@ -130,7 +130,7 @@ function toProblem(items) {
         return [];
     const isDummy = sorted.every(isTestValue);
     return [{
-            key: rootKey(top), top, items: sorted,
+            key: rootKey(top), top, items: [...sorted, ...sorted.flatMap((g) => g.merged_from ?? [])],
             id: top.sid ?? top.id, class: top.class,
             severity: top.severity,
             confidence: sorted.reduce((best, g) => (CONF[g.confidence] > CONF[best] ? g.confidence : best), 'likely'),

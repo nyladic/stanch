@@ -1,7 +1,7 @@
 import { FINDING_EVIDENCE_MAX_LENGTH } from './config.js';
 /** The class a check id belongs to, by the part before the first dot. A prefix not listed here is a config problem. */
 const CLASS_BY_PREFIX = { secrets: 'secrets', db: 'database', auth: 'auth', flows: 'flows', config: 'config', claims: 'claims' };
-function classOf(check) {
+export function classOf(check) {
     const prefix = check.split('.')[0];
     return Object.entries(CLASS_BY_PREFIX).find(([known]) => known === prefix)?.[1] ?? 'config';
 }

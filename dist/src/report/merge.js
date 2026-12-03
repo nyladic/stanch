@@ -24,6 +24,15 @@ const nounsOf = (g) => new Set(words(`${g.resource} ${g.title}`).filter((word) =
 const isQualified = (resource) => QUALIFIED_NAME.test(resource);
 const tableOf = (resource) => resource.toLowerCase().split('.').at(-1) ?? '';
 const lineGap = (a, b) => Math.max(a.line, b.line) - Math.min(a.end_line ?? a.line, b.end_line ?? b.line);
+// A shared place is not a shared cause. Two findings about one table, one file or a few lines apart are one problem only
+// when they also share a significant word besides the resource itself (an unrelated constraint and a missing RLS rule on
+// one table share nothing, so both stay). Same check and resource, and an explicit same_as, never need this.
+const resourceWords = (g) => new Set(words(g.resource).map(stem));
+function sharesCause(a, b) {
+    const resourceOf = new Set([...resourceWords(a), ...resourceWords(b)]);
+    const shared = [...significantWords(a)].filter((word) => significantWords(b).has(word) && !resourceOf.has(word));
+    return shared.length > 0;
+}
 function near(a, b) {
     if (!isAiFinding(a) || !isAiFinding(b) || a.class !== b.class || a.file !== b.file)
         return false;
@@ -32,7 +41,7 @@ function near(a, b) {
     if (isQualified(a.resource) && isQualified(b.resource) && tableOf(a.resource) !== tableOf(b.resource))
         return false;
     const nounsOfB = nounsOf(b);
-    return [...nounsOf(a)].some((word) => nounsOfB.has(word)) || (tableOf(a.resource) === tableOf(b.resource) && IDENTIFIER.test(tableOf(a.resource)));
+    return [...nounsOf(a)].some((word) => nounsOfB.has(word)) || (tableOf(a.resource) === tableOf(b.resource) && IDENTIFIER.test(tableOf(a.resource)) && sharesCause(a, b));
 }
 // Rule 2 (same family in one place): findings in one file whose line ranges overlap and whose checks
 // are in the same family (secrets.*, db.*, auth.*) are one problem seen twice. A scan and an AI
@@ -46,7 +55,7 @@ function nearby(a, b) {
     if (a.file !== b.file || differentTables(a, b))
         return false;
     const gap = lineGap(a, b);
-    if (a.class === b.class && ((isScan(a) && isAiOnly(b)) || (isScan(b) && isAiOnly(a))) && gap <= NEARBY_LINE_GAP)
+    if (a.class === b.class && ((isScan(a) && isAiOnly(b)) || (isScan(b) && isAiOnly(a))) && gap <= NEARBY_LINE_GAP && sharesCause(a, b))
         return true;
     const family = familyOf(a);
     return !!family && family === familyOf(b) && a.check !== b.check && gap <= 0;
@@ -125,6 +134,9 @@ function settle(merged) {
                 merged.fix = best.fix;
         }
     }
+    const [own, ...folded] = copies;
+    if (own && folded.length > 0)
+        merged.merged_from = folded.flatMap((copy) => [copy, ...(copy.merged_from ?? [])]);
     merged.evidences = distinctEvidence(merged.evidences);
     // Identity anchor (spec 0.2 R1.3): the scan finding's own matched text when a scan source exists, else the
     // smallest evidence line in sorted order. Never the order the passes happened to arrive in.

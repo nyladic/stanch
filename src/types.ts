@@ -47,6 +47,8 @@ export interface Finding {
   who_acts?: string;
   /** Set by mergeFindings. */
   evidences?: string[];
+  /** Set by mergeFindings: the other findings folded into this one, each kept whole so the report can list its own place. */
+  merged_from?: Finding[];
   anchor?: string;
   sid?: string;
   check_version?: string;
