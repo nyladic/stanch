@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { mergeFindings } from '../src/report/merge.js';
 import { f } from './helpers.js';
 
-// Shapes from a real bench run (a PHP app, one pay endpoint): a logic pass raised a repeat with same_as naming a
-// money-data finding, and the passes are read in the order access, claims, flows, general, logic, money-data, so the
-// repeat came before the finding it names. A general finding on the same line then pulled the named finding into its
-// own entry, and the repeat stayed alone.
+// Shapes from real bench runs. The first sweep folds a finding into the first entry it matches, so a repeat whose words
+// match one entry while its same_as names a finding in another entry joined only the first, and the two entries stayed
+// apart. The input orders below cover both a repeat read before the finding it names and one read after it.
 const FILE = 'app/Http/Controllers/PaymentController.php';
 const money = f({ id: 'M-003', check: 'ai.money-data.duplicate_charge', resource: 'POST /invoices/{id}/pay', class: 'flows', severity: 'medium', file: FILE, line: 14, title: 'Already-paid invoices can be charged again', evidence: 'no status check', sources: ['ai:money-data'] });
 const general = f({ id: 'G-005', check: 'ai.general.payer-cannot-pay', resource: 'POST /api/invoices/{id}/pay', class: 'flows', severity: 'medium', file: FILE, line: 14, title: 'Only the freelancer who issued an invoice can pay it', evidence: 'pay route sits inside the auth group', sources: ['ai:general'] });
@@ -33,7 +32,7 @@ test('two unrelated findings with no link stay two', () => {
   assert.equal(mergeFindings([a, b]).length, 2);
 });
 
-test('a joined entry unions sources, evidence and the highest severity, and a scan entry keeps its title', () => {
+test('a joined entry unions sources and the highest severity, and a scan entry keeps its title', () => {
   const scanned = f({ id: 'S-001', check: 'config.debug', resource: 'POST /pay', class: 'flows', severity: 'low', file: FILE, line: 14, title: 'Duplicate charges on the pay route', evidence: 'scan text', sources: ['scan:config.debug'] });
   const repeat = f({ id: 'L-001', check: 'ai.logic.other', resource: 'other', class: 'logic', severity: 'critical', file: FILE, line: 80, title: 'Far away repeat', evidence: 'logic text', sources: ['ai:logic'], same_as: 'M-009' });
   const named = f({ id: 'M-009', check: 'ai.money-data.named', resource: 'POST /named', class: 'flows', severity: 'medium', file: FILE, line: 14, title: 'Duplicate charges can happen on retry', evidence: 'money text', sources: ['ai:money-data'] });
@@ -48,4 +47,14 @@ test('a joined entry unions sources, evidence and the highest severity, and a sc
 test('the same input order gives the same entry and the same ids every time', () => {
   const run = () => idsOf(mergeFindings([logic, general, money].map((g) => ({ ...g, sources: [...g.sources] }))));
   assert.deepEqual(run(), run());
+});
+
+test('a repeat that matches one entry by words and names a finding in another by same_as joins both', () => {
+  const base = { class: 'flows', severity: 'high', file: 'src/PaymentController.java', confidence: 'certain', fix: 'x' };
+  const first = f({ ...base, id: 'M-001', check: 'ai.money-data.card_numbers', resource: 'POST /pay', line: 55, title: 'Booking marked paid when the card charge fails', evidence: 'e1', sources: ['ai:money-data'] });
+  const named = f({ ...base, id: 'M-002', check: 'ai.money-data.webhook_unsigned', resource: 'POST /hook', line: 57, title: 'Webhook accepts unsigned events', evidence: 'e2', sources: ['ai:money-data'] });
+  const repeat = f({ ...base, id: 'G-016', check: 'ai.general.charge_fails', resource: 'POST /book', line: 56, title: 'Booking marked paid when the card charge fails again', evidence: 'e3', sources: ['ai:general'], same_as: 'M-002' });
+  const out = mergeFindings([first, named, repeat].map((g) => ({ ...g, sources: [...g.sources] })));
+  assert.equal(idsOf(out).filter((ids) => ids.includes('G-016')).length, 1);
+  assert.deepEqual(idsOf(out).find((ids) => ids.includes('G-016')), ['G-016', 'M-001', 'M-002']);
 });
