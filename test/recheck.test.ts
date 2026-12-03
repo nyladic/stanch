@@ -450,3 +450,43 @@ test('a missing checklist with open AI findings to answer makes the run unfinish
   assert.equal(r.verdict, 'inconclusive');
   assert.match(r.markdown, /checklist/);
 });
+
+// ---- round 12: a fixed answer must point at the finding's own file, or at a file that changed since the full check
+function recheckWith(dir: string, evidenceFile: (item: { file: string; line: number }) => string) {
+  const res = scan(dir, { ...scanOpts, recheck: true }); writeOutputs(dir, res);
+  const checklist = (res.checklist?.items ?? []).map((i) => ({ id: i.id, answer: 'fixed', evidence: [{ file: evidenceFile(i), line: i.line }] }));
+  aiRun(dir, res, {}, () => ({ checklist }));
+  return buildReport(dir);
+}
+function openFinding() {
+  const dir = repo(app(), { git: true });
+  const first = fullRun(dir, { 'lib/m01.ts': [aiFinding('lib/m01.ts', 2)] });
+  edit(dir, 'lib/m01.ts', (t) => t + '// edited\n');
+  return { dir, id: sidOf(first.r, 'lib/m01.ts') };
+}
+test('a fixed answer with evidence in an unrelated unchanged file is rejected and the run is inconclusive', () => {
+  const { dir, id } = openFinding();
+  const r = recheckWith(dir, () => 'lib/m02.ts');
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.markdown, new RegExp(`checklist answer for ${id}[^\\n]*rejected`));
+  const s = open(dir, { readonly: true });
+  assert.equal(s.get(id)?.status, 'open');
+  s.close();
+});
+test('a fixed answer with evidence in the finding own file is accepted', () => {
+  const { dir, id } = openFinding();
+  const r = recheckWith(dir, (i) => i.file);
+  assert.equal(r.verdict, 'go');
+  const s = open(dir, { readonly: true });
+  assert.equal(s.get(id)?.status, 'gone');
+  s.close();
+});
+test('a fixed answer with evidence in a different file that changed since the full check (a middleware fix) is accepted', () => {
+  const { dir, id } = openFinding();
+  edit(dir, 'lib/m03.ts', (t) => t + '// the fix lives here\n');
+  const r = recheckWith(dir, () => 'lib/m03.ts');
+  assert.notEqual(r.verdict, 'inconclusive');
+  const s = open(dir, { readonly: true });
+  assert.equal(s.get(id)?.status, 'gone');
+  s.close();
+});

@@ -20,7 +20,7 @@ import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaim
 import type { AiFinding, Judged, MapClaim } from './ai-rules.js';
 import type { StoredFinding, PathHash, Carried, ChecklistFile, ChecklistItem, ClaimAnswer, Coverage, CoverageRow, EstimateRecord, Finding, FullRunBaseline, JudgedClaim, RecheckPlan, RecheckView, ReportInput, ReportMeta, RunView, Status } from '../types.js';
 import fs from 'node:fs';
-import { isAiRecord, isOpenRecord, hashFiles, readEarlier, windowHash, writeBaseline } from '../recheck.js';
+import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 import { roundsOf } from '../progress.js';
@@ -162,16 +162,21 @@ function readRecheck(dir: string, stanchDir: string, map: MapInfo, currentFinger
 }
 
 /** A checklist answer is {id, answer: still_open|fixed, evidence: [{file, line}]}. Returns the problem with it, or null. */
-function answerProblem(answer: unknown): string | null {
+function answerProblem(answer: unknown, item: ChecklistItem, moved: (file: string) => boolean): string | null {
   const a = fieldsOf(answer);
   if (a['answer'] !== 'still_open' && a['answer'] !== 'fixed') return 'rejected: the answer must be still_open or fixed';
   const evidence = Array.isArray(a['evidence']) ? a['evidence'] : [];
   const hasLine = evidence.some((e) => { const x = fieldsOf(e); return isText(x['file']) && x['file'] !== '' && typeof x['line'] === 'number' && Number.isInteger(x['line']) && x['line'] >= 1; });
-  return hasLine ? null : 'rejected: no code line';
+  if (!hasLine) return 'rejected: no code line';
+  if (a['answer'] === 'still_open') return null;
+  // A fixed answer must point at the finding's own file, or at a file whose bytes changed since the full run (a fix made elsewhere, such as a middleware).
+  const own = normalizePath(item.file);
+  const points = evidence.some((e) => { const x = fieldsOf(e); const file = isText(x['file']) ? normalizePath(x['file']) : ''; return file !== '' && (file === own || moved(file)); });
+  return points ? null : 'rejected: the evidence is in a file that is neither the finding\'s own nor changed since the last full check';
 }
 
 /** What a shard answered for the checklist items in its files, as problems and as the items it says are still open. */
-function readChecklistAnswers(fields: Record<string, unknown>, planned: readonly string[], items: readonly ChecklistItem[]): { problems: string[]; open: ChecklistItem[]; fixed: string[] } {
+function readChecklistAnswers(fields: Record<string, unknown>, planned: readonly string[], items: readonly ChecklistItem[], moved: (file: string) => boolean): { problems: string[]; open: ChecklistItem[]; fixed: string[] } {
   const mine = items.filter((item) => planned.includes(item.file));
   const answers = Array.isArray(fields['checklist']) ? fields['checklist'].map(fieldsOf) : [];
   const problems: string[] = [];
@@ -179,7 +184,7 @@ function readChecklistAnswers(fields: Record<string, unknown>, planned: readonly
   const fixed: string[] = [];
   for (const item of mine) {
     const given = answers.find((a) => a['id'] === item.id);
-    const bad = given === undefined ? 'is missing' : answerProblem(given);
+    const bad = given === undefined ? 'is missing' : answerProblem(given, item, moved);
     if (bad !== null) problems.push(`checklist answer for ${item.id} ${bad}`);
     else if (given?.['answer'] === 'still_open') open.push(item);
     else fixed.push(item.id);
@@ -296,7 +301,7 @@ function readShardFile(stanchDir: string, pass: string, shard: PlannedShard, isS
   return { file: first, read };
 }
 
-function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCount: number, currentFingerprint: string, checklist: readonly ChecklistItem[]): ShardRead {
+function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCount: number, currentFingerprint: string, checklist: readonly ChecklistItem[], moved: (file: string) => boolean): ShardRead {
   const step = passStep(pass);
   const isSharded = shardCount > 1;
   const label = isSharded ? `shard ${shard.n}/${shardCount}: ` : '';
@@ -326,7 +331,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
   // notRun order is by kind in the report, so the partial note comes first and the other notes follow.
   const excludedWithReason = excluded.filter((entry) => isText(entry['why']) && entry['why'].trim()).map((entry) => normalizePath(entry['path']));
   const scope = shape.scope.map(normalizePath);
-  const answered = readChecklistAnswers(shape.fields, shard.files ?? [], checklist);
+  const answered = readChecklistAnswers(shape.fields, shard.files ?? [], checklist, moved);
   const answerGaps = joinGaps(...answered.problems.map((problem) => notFinished(problem)));
   return {
     confirmed: answered.open,
@@ -345,16 +350,16 @@ type PassRead =
   | { skipped: true; pass: string; byChoice: boolean; carriedOutcomes: ClaimAnswer[] }
   | { skipped: false; pass: string; gaps: Gaps; finished: boolean; findings: AiFinding[]; outcomes: ClaimAnswer[]; carriedOutcomes: ClaimAnswer[]; unreadFiles: string[]; scope: string[]; confirmed: ChecklistItem[]; fixed: string[]; shardsRead: number; roundOf: Map<Finding, number> };
 
-interface ReadContext { stanchDir: string; map: MapInfo; fingerprint: string; carried: Carried | null; checklist: readonly ChecklistItem[]; second: ReadonlySet<string> }
+interface ReadContext { stanchDir: string; map: MapInfo; fingerprint: string; carried: Carried | null; checklist: readonly ChecklistItem[]; second: ReadonlySet<string>; moved: (file: string) => boolean }
 
-function readAiPass(pass: string, { stanchDir, map, fingerprint: currentFingerprint, carried, checklist, second }: ReadContext): PassRead {
+function readAiPass(pass: string, { stanchDir, map, fingerprint: currentFingerprint, carried, checklist, second, moved }: ReadContext): PassRead {
   const passPlan = fieldsOf(fieldsOf(map.plan?.['passes'])[pass]);
   // Outcomes an unchanged claim file keeps from the full run. A fresh outcome for the same claim replaces it.
   const carriedAll = (carried?.judged ?? []).filter((j) => j.pass === pass).map((j) => j.o);
   // Declared scope: not run by choice, so not a failure. A re-check skips a pass with no changed file the same way.
   if ((map.light || map.mode === 'recheck') && passPlan['skipped']) return { skipped: true, pass, byChoice: map.light, carriedOutcomes: carriedAll };
   const shards = plannedShards(passPlan);
-  const reads = shards.map((shard) => readShard(stanchDir, pass, shard, shards.length, currentFingerprint, checklist));
+  const reads = shards.map((shard) => readShard(stanchDir, pass, shard, shards.length, currentFingerprint, checklist, moved));
   const finished = reads.every((read) => read.finished);
   const fresh = reads.flatMap((read) => read.outcomes);
   const freshIds = new Set(fresh.map((o) => o.claim_id));
@@ -591,8 +596,10 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
   const scan = readScan(stanchDir, currentFingerprint);
   const recheck = readRecheck(path.resolve(dir), stanchDir, map, currentFingerprint);
   const second = new Set(isScopePlan(map.plan) ? roundsOf(map.plan)[1].map((p) => `${p.pass}:${p.n}`) : []);
-  const passes = readAiPasses({ stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second });
   const baseline = readEarlier(path.resolve(dir), currentFingerprint);
+  const baselineHashes = toMap(baseline?.fileHashes ?? []);
+  const moved = (file: string): boolean => baseline !== null && hashFiles(path.resolve(dir), [file])[file] !== baselineHashes[file]; // changed, new or deleted since the last full check
+  const passes = readAiPasses({ stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second, moved });
   const binding = bindSameAs(passes.findings, recheck.checklist?.items ?? [], scan.findings);
   passes.confirmed.push(...binding.bound.filter((item) => !passes.confirmed.some((c) => c.id === item.id)));
   const repeats = countRepeats(binding.rest, passes.roundOf, scan.findings);
