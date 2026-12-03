@@ -190,7 +190,7 @@ ${counts}
 function renderFixFirst(w: View): string {
   const { items, more, none } = w.fixFirst;
   if (none) return w.verdict === 'inconclusive' ? '' : '<p class="muted">No critical or high problems were found.</p>';
-  const rows = items.map((x) => `<li><b>${t(x.title)}</b> in <code>${t(x.file)}</code>. First: ${t(x.first)}</li>`).join('');
+  const rows = items.map((x) => `<li><b>${t(x.title)}</b>${x.file ? ` in <code>${t(x.file)}</code>` : ''}. First: ${t(x.first)}</li>`).join('');
   return `<section class="first"><h3>Fix these first</h3><ol class="list">${rows}</ol><p class="note">${more ? `${more} more critical or high problem${more > 1 ? 's are' : ' is'} listed below.` : 'All critical or high problems are in this list. Every other problem is listed below.'}</p></section>`;
 }
 

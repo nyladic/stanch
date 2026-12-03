@@ -18,7 +18,7 @@ test('fix first: markdown lists at most five urgent problems, most urgent first,
   const lines = summary(r.markdown);
   assert.ok(lines.length >= 1 && lines.length <= 5, `${lines.length} lines`);
   assert.match(lines[0]!, /lib\/pay\.ts/, 'the critical problem is first');
-  for (const l of lines) assert.match(l, /^\d+\. .+ in `[^`]+`\. First: .+/);
+  for (const l of lines) assert.match(l, /^\d+\. .+\. First: .+/);
   assert.ok(r.markdown.indexOf('## Fix these first') < r.markdown.indexOf('All other problems'), 'nothing below is hidden: the full list is still there');
   assert.match(r.markdown, /\d+ more critical or high problems are listed below/);
 });
@@ -40,4 +40,16 @@ test('fix first: a report with no critical or high problem says so in one senten
   assert.match(r.html, /No critical or high problems were found\./);
   const none = buildReport(tmpProject({ 'scan.json': scanEnv([]), ...allAi() }));
   assert.match(none.markdown, /No critical or high problems were found\./);
+});
+
+test('fix first: a title that already names the file is not followed by the file again', () => {
+  const crit = f({ id: 'S-050', check: 'secrets.key_pattern', class: 'secrets', resource: 'stripe_live_secret', file: 'lib/pay.ts', line: 9, severity: 'critical', title: 'Stripe live key in source', sources: ['scan:secrets.key_pattern'] });
+  const r = buildReport(tmpProject({ 'scan.json': scanEnv([crit, high(1)]), ...allAi() }));
+  const line = summary(r.markdown).find((l) => l.includes('lib/pay.ts'))!;
+  assert.ok(line, 'the critical problem is listed');
+  assert.equal(line.split('lib/pay.ts').length - 1, 1, line);
+  const other = summary(r.markdown).find((l) => l.includes('db/m1.sql'))!;
+  assert.match(other, /in `db\/m1\.sql`/, 'a title without the file still gets it');
+  const html = r.html.slice(r.html.indexOf('Fix these first'), r.html.indexOf('</section>', r.html.indexOf('Fix these first')));
+  assert.equal(html.split('lib/pay.ts').length - 1, 1);
 });

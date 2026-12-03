@@ -164,7 +164,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
   const firstPool = urgent.length ? urgent : problems;
   const top = firstPool.slice(0, 5);
   // A short list for the top of the report: at most five critical or high problems, most urgent first (Do today, then Before launch).
-  const fixFirst = { items: urgent.slice(0, FIX_FIRST_MAX).map((p) => ({ title: one(p.head), file: p.top.file, first: one(p.first) })), more: Math.max(0, urgent.length - FIX_FIRST_MAX), none: urgent.length === 0 };
+  const fixFirst = { items: urgent.slice(0, FIX_FIRST_MAX).map((p) => ({ title: one(p.head), file: one(p.head).includes(p.top.file) ? '' : p.top.file, first: one(p.first) })), more: Math.max(0, urgent.length - FIX_FIRST_MAX), none: urgent.length === 0 };
   const rest = problems.filter((p) => !top.includes(p));
   const smaller = findings.filter((g) => !blockers.includes(g)).length;
   const exposure = openNow
@@ -287,7 +287,7 @@ const FIX_FIRST_NONE = 'No critical or high problems were found.';
 function fixFirstMd(w: View): string[] {
   const { items, more, none } = w.fixFirst;
   if (none) return w.verdict === 'inconclusive' ? [] : [FIX_FIRST_NONE, ''];
-  return ['## Fix these first', '', ...items.map((x, i) => `${i + 1}. ${x.title} in \`${x.file}\`. First: ${x.first}`), '', more ? `${more} more critical or high problem${more > 1 ? 's are' : ' is'} listed below.` : 'All critical or high problems are in this list. Every other problem is listed below.', ''];
+  return ['## Fix these first', '', ...items.map((x, i) => `${i + 1}. ${x.title}${x.file ? ` in \`${x.file}\`` : ''}. First: ${x.first}`), '', more ? `${more} more critical or high problem${more > 1 ? 's are' : ' is'} listed below.` : 'All critical or high problems are in this list. Every other problem is listed below.', ''];
 }
 
 export function renderReport(input: ReportInput): string {
