@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { sync, sourceVersion, SEMVER } from './sync-version.mjs';
 
 const RELEASE_TYPES_PATCH = new Set(['fix', 'perf', 'refactor']);
+/** Escapes every regex metacharacter, backslash included, so a version is only ever matched as text. */
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SUBJECT = /^(\w+)(?:\([^)]*\))?(!)?:\s/;
 
 /** { type, breaking, releaseAs } from one commit's subject and body. type is null for a subject that is not conventional. */
@@ -76,14 +78,14 @@ export function releaseChangelog(text, version, date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`not a date: ${date}`);
   const body = unreleasedBody(text);
   if (!body.trim()) throw new Error('Unreleased in CHANGELOG.md is empty: write what changed and why before a release');
-  if (new RegExp(`^## (\\[${version.replaceAll('.', '\\.')}\\]|${version.replaceAll('.', '\\.')})(?=[\\s(]|$)`, 'm').test(text)) throw new Error(`CHANGELOG.md already has a heading for ${version}`);
+  if (new RegExp(`^## (\\[${escapeRe(version)}\\]|${escapeRe(version)})(?=[\\s(]|$)`, 'm').test(text)) throw new Error(`CHANGELOG.md already has a heading for ${version}`);
   const m = UNRELEASED.exec(text);
   return `${text.slice(0, m.index)}## [Unreleased]\n\n## [${version}] - ${date}\n\n${body.trim()}\n\n${text.slice(m.index + m[0].length + body.length)}`.replace(/\n{3,}(?=## )/g, '\n\n');
 }
 
 /** The entries of one released version, for the GitHub release notes. */
 export function sectionFor(text, version) {
-  const v = version.replaceAll('.', '\\.');
+  const v = escapeRe(version);
   const m = new RegExp(`^## (?:\\[${v}\\]|${v})(?=[\\s(]|$)[^\\n]*$`, 'm').exec(text);
   if (!m) throw new Error(`CHANGELOG.md has no section for ${version}`);
   const rest = text.slice(m.index + m[0].length);

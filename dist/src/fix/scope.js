@@ -25,11 +25,15 @@ export function globRe(glob) {
         const char = glob.charAt(index);
         if (char === '*' && glob.charAt(index + 1) === '*') {
             if (glob.charAt(index + 2) === '/') {
-                pattern += '(?:.*/)?';
+                // `**/**/` means what `**/` means; leaving the repeats in makes the regex backtrack in polynomial time.
+                const open = '(?:.*/)?';
+                if (!pattern.endsWith(open))
+                    pattern += open;
                 index += 2;
             }
             else {
-                pattern += '.*';
+                if (!pattern.endsWith('.*'))
+                    pattern += '.*';
                 index += 1;
             }
         }

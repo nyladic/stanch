@@ -47,8 +47,19 @@ const FLOWS_PYTHON_EXTENSION = '.py';
 
 export const id = 'flows';
 
+/**
+ * A custom parameter pattern such as `(\\d+)` is copied from the scanned repo's own config into a regex, so it may only be a flat
+ * group with at most one unbounded repeat. Anything else (nested groups, stacked repeats) could backtrack without bound on a
+ * crafted path and is read as the plain `[^/]+` parameter instead.
+ */
+export function safeGroup(group: string): string {
+  const flat = group.slice(1, -1).replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, 'x');
+  const unbounded = flat.match(/[+*]|\{\d*,\}/g)?.length ?? 0;
+  return flat.includes('(') || unbounded > 1 ? '[^/]+' : group;
+}
+
 /** Turns a Next.js rewrite source such as /docs/:slug* into a regex. */
-function convertSource(source: string): RegExp | null {
+export function convertSource(source: string): RegExp | null {
   let pattern = '';
   let i = 0;
   while (i < source.length) {
@@ -63,9 +74,11 @@ function convertSource(source: string): RegExp | null {
     const char = source.charAt(i);
     if (char === '(') {
       const close = source.indexOf(')', i);
-      pattern += source.slice(i, close + 1);
-      i = close + 1;
-      continue;
+      if (close !== -1) {
+        pattern += safeGroup(source.slice(i, close + 1));
+        i = close + 1;
+        continue;
+      }
     }
     pattern += char.replace(REGEX_SPECIAL_CHARS, '\\$&');
     i++;

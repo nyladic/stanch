@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { isCode } from '../src/context.js';
+import { escapeRegExp } from '../src/text.js';
 import { repo, scanFx, find, type Raw } from './helpers.js';
 
 const mapOf = (res: Raw): Raw => res.map;
@@ -245,7 +246,7 @@ test('deps: a manifest with no lockfile is reported not checked, for every ecosy
     const osv = recordingOsv();
     const res = scan(repo({ 'src/a.txt': 'x\n', [`svc/${manifest}`]: 'x\n' }), { ...NO_NPM, osvBin: osv.bin });
     const why = res.scan.notRun.filter((n: Raw) => n.check === 'config.dependency_advisory').map((n: Raw) => n.why).join('\n');
-    assert.match(why, new RegExp(`svc/${manifest.replace('.', '\\.')}: not checked: no lockfile \\(${locks.replace(/[.()]/g, '\\$&')}\\)`), manifest);
+    assert.match(why, new RegExp(`svc/${escapeRegExp(manifest)}: not checked: no lockfile \\(${escapeRegExp(locks)}\\)`), manifest);
     assert.deepEqual(res.scan.notApplicable.filter((n: Raw) => n.check === 'config.dependency_advisory'), [], manifest);
   }
 });

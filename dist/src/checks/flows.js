@@ -26,8 +26,18 @@ const EMPTY_CATCH_BLOCK = /\bcatch\s*(?:\(\s*\w*\s*\))?\s*\{\s*(?:\/\/[^\n]*\n\s
 const FLOWS_QUOTED_STRING = /['"`]([^'"`]+)['"`]/g;
 const FLOWS_PYTHON_EXTENSION = '.py';
 export const id = 'flows';
+/**
+ * A custom parameter pattern such as `(\\d+)` is copied from the scanned repo's own config into a regex, so it may only be a flat
+ * group with at most one unbounded repeat. Anything else (nested groups, stacked repeats) could backtrack without bound on a
+ * crafted path and is read as the plain `[^/]+` parameter instead.
+ */
+export function safeGroup(group) {
+    const flat = group.slice(1, -1).replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, 'x');
+    const unbounded = flat.match(/[+*]|\{\d*,\}/g)?.length ?? 0;
+    return flat.includes('(') || unbounded > 1 ? '[^/]+' : group;
+}
 /** Turns a Next.js rewrite source such as /docs/:slug* into a regex. */
-function convertSource(source) {
+export function convertSource(source) {
     let pattern = '';
     let i = 0;
     while (i < source.length) {
@@ -43,9 +53,11 @@ function convertSource(source) {
         const char = source.charAt(i);
         if (char === '(') {
             const close = source.indexOf(')', i);
-            pattern += source.slice(i, close + 1);
-            i = close + 1;
-            continue;
+            if (close !== -1) {
+                pattern += safeGroup(source.slice(i, close + 1));
+                i = close + 1;
+                continue;
+            }
         }
         pattern += char.replace(REGEX_SPECIAL_CHARS, '\\$&');
         i++;

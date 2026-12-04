@@ -174,9 +174,15 @@ function segToPattern(seg: string): string {
 export function patternRegex(pattern: string): RegExp {
   if (pattern === '/') return /^\/$/;
   let re = '';
+  let catchAll = false;
   for (const seg of pattern.split('/').filter(Boolean)) {
-    if (seg.startsWith('*') && seg.endsWith('?')) re += '(?:/.+)?';
-    else if (seg.startsWith('*')) re += '/.+';
+    // Next allows one catch-all per route and it ends the path. A second one (a hostile folder tree) is read as a plain segment,
+    // because two `.+` in a row backtrack in polynomial time.
+    const star = seg.startsWith('*') && !catchAll;
+    if (star) catchAll = true;
+    if (star && seg.endsWith('?')) re += '(?:/.+)?';
+    else if (star) re += '/.+';
+    else if (seg.startsWith('*')) re += seg.endsWith('?') ? '(?:/[^/]+)?' : '/[^/]+';
     else if (seg.startsWith(':')) re += '/[^/]+';
     else re += '/' + escapeRegExp(seg);
   }

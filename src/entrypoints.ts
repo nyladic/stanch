@@ -20,7 +20,7 @@ interface Row {
   /** An auth marker in the lines around one route. */
   auth: RegExp;
   /** An auth marker that covers the whole file, such as a class-level attribute or a controller filter. */
-  fileAuth?: RegExp;
+  fileAuth?: (text: string) => boolean;
   /** How many lines before a route belong to it (decorators, blocks, attributes). */
   before?: number;
   /** A row with a lower number claims a line first: gin and echo before plain net/http. */
@@ -28,6 +28,59 @@ interface Row {
 }
 
 const GO_AUTH = /[Aa]uthenticat|[Aa]uthori[sz]|RequireAuth|requireAuth|AuthMiddleware|authMiddleware|JWT|jwt|Bearer|session\./;
+
+const RAILS_FILE_AUTH = /before_action\s+:(?:authenticate|authorize|require_login|require_user)|authenticate_\w+!/;
+
+const SPRING_HEAD = /@(?:PreAuthorize|Secured|RolesAllowed)/;
+const SPRING_TAIL = /\s*(?:public\s+|open\s+)?class\b/y;
+const SPRING_STACKED = /^@\w/;
+const ASPNET_HEAD = /\[Authorize[^\]]*\]/g;
+const ASPNET_TAIL = /\s*(?:public\s+)?(?:sealed\s+)?class\b/y;
+
+const tailMatches = (tail: RegExp, text: string, at: number): boolean => { tail.lastIndex = at; return tail.test(text); };
+
+/**
+ * A class-level Spring security annotation: `@PreAuthorize`, `@Secured` or `@RolesAllowed`, then more annotation lines, then
+ * `class`. This is a line walk, not one regex: stacked annotation lines used to backtrack without bound. A head line that sits
+ * inside a stack already walked reaches the same end, so it is skipped and the walk is linear in the text.
+ */
+export function springFileAuth(text: string): boolean {
+  const lines = text.split('\n');
+  const offsets: number[] = [];
+  let at = 0;
+  for (const line of lines) { offsets.push(at); at += line.length + 1; }
+  let walkedTo = -1;
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (i < walkedTo || !SPRING_HEAD.test((lines[i] ?? ''))) continue;
+    let j = i + 1;
+    while (j < lines.length - 1 && SPRING_STACKED.test((lines[j] ?? ''))) j++;
+    walkedTo = j;
+    if (tailMatches(SPRING_TAIL, text, (offsets[j] ?? 0))) return true;
+  }
+  return false;
+}
+
+/**
+ * A class-level ASP.NET `[Authorize...]` attribute, optionally more `[...]` attributes, then `class`. Each attribute ends at its
+ * first `]`, so the walk is deterministic; a head that starts inside an attribute already walked ends at the same `]` and is skipped.
+ */
+export function aspNetFileAuth(text: string): boolean {
+  let walkedTo = 0;
+  for (const head of text.matchAll(ASPNET_HEAD)) {
+    if (head.index < walkedTo) continue;
+    let pos = head.index + head[0].length;
+    for (;;) {
+      while (pos < text.length && /\s/.test(text.charAt(pos))) pos++;
+      if (text.charAt(pos) !== '[') break;
+      const close = text.indexOf(']', pos + 1);
+      if (close < pos + 2) break;
+      pos = close + 1;
+    }
+    walkedTo = pos;
+    if (tailMatches(ASPNET_TAIL, text, pos)) return true;
+  }
+  return false;
+}
 
 const ROWS: readonly Row[] = [
   { framework: 'FastAPI', exts: ['py'], hint: /\bfastapi\b/i, route: /^\s*@\w+\.(?:get|post|put|patch|delete|options|head|websocket)\(/, auth: /Depends\(|Security\(|login_required|current_user|HTTPBearer|OAuth2/ },
@@ -38,11 +91,11 @@ const ROWS: readonly Row[] = [
   { framework: 'echo', exts: ['go'], hint: /labstack\/echo/, route: /\.(?:GET|POST|PUT|PATCH|DELETE|Any)\(\s*"/, auth: GO_AUTH, priority: 1 },
   { framework: 'chi', exts: ['go'], hint: /go-chi\/chi/, route: /\.(?:Get|Post|Put|Patch|Delete|Handle|HandleFunc|Method)\(\s*"/, auth: GO_AUTH, priority: 1 },
   { framework: 'Rails', exts: ['rb'], path: /(?:^|\/)config\/routes(?:\/[^/]+)?\.rb$/, route: /^\s*(?:get|post|put|patch|delete|match|root|resources?|namespace|mount)\b/, auth: /authenticate\s+:|devise_scope|constraints/ },
-  { framework: 'Rails', exts: ['rb'], path: /(?:^|\/)app\/controllers\/.+\.rb$/, classRoute: /^\s*class\s+(\w+Controller)\b/, auth: /authenticate_\w+!?|require_login|before_action\s+:(?:authenticate|authorize|require)/, fileAuth: /before_action\s+:(?:authenticate|authorize|require_login|require_user)|authenticate_\w+!/ },
+  { framework: 'Rails', exts: ['rb'], path: /(?:^|\/)app\/controllers\/.+\.rb$/, classRoute: /^\s*class\s+(\w+Controller)\b/, auth: /authenticate_\w+!?|require_login|before_action\s+:(?:authenticate|authorize|require)/, fileAuth: (text) => RAILS_FILE_AUTH.test(text) },
   { framework: 'Laravel', exts: ['php'], path: /(?:^|\/)routes\/[^/]+\.php$/, route: /Route::(?:get|post|put|patch|delete|any|match|resource|apiResource)\(/, auth: /middleware\(\s*\[?\s*['"](?:auth|verified|can:)|auth:(?:sanctum|api)|\bauth\b\s*['"\]]/, before: 8 },
-  { framework: 'Spring', exts: ['java', 'kt'], hint: /org\.springframework/, route: /@(?:Get|Post|Put|Patch|Delete|Request)Mapping\b/, auth: /@PreAuthorize|@PostAuthorize|@Secured|@RolesAllowed|hasRole\(/, fileAuth: /@(?:PreAuthorize|Secured|RolesAllowed)[^\n]*\n(?:@\w+[^\n]*\n)*\s*(?:public\s+|open\s+)?class\b/ },
+  { framework: 'Spring', exts: ['java', 'kt'], hint: /org\.springframework/, route: /@(?:Get|Post|Put|Patch|Delete|Request)Mapping\b/, auth: /@PreAuthorize|@PostAuthorize|@Secured|@RolesAllowed|hasRole\(/, fileAuth: springFileAuth },
   { framework: 'Ktor', exts: ['kt'], hint: /io\.ktor/, route: /^\s*(?:get|post|put|patch|delete|route|webSocket)\(\s*"/, auth: /authenticate\s*[({]|call\.principal|JWTPrincipal/ },
-  { framework: 'ASP.NET', exts: ['cs'], route: /\[Http(?:Get|Post|Put|Patch|Delete)\b|\.Map(?:Get|Post|Put|Patch|Delete)\(\s*"/, auth: /\[Authorize|\.RequireAuthorization\(/, fileAuth: /\[Authorize[^\]]*\]\s*(?:\[[^\]]+\]\s*)*(?:public\s+)?(?:sealed\s+)?class\b/ },
+  { framework: 'ASP.NET', exts: ['cs'], route: /\[Http(?:Get|Post|Put|Patch|Delete)\b|\.Map(?:Get|Post|Put|Patch|Delete)\(\s*"/, auth: /\[Authorize|\.RequireAuthorization\(/, fileAuth: aspNetFileAuth },
   { framework: 'axum', exts: ['rs'], hint: /\baxum\b/, route: /\.route\(\s*"/, auth: /AuthUser|Claims|[Bb]earer|jwt|require_auth|auth_middleware/i },
   { framework: 'actix', exts: ['rs'], hint: /actix_web|actix-web/, route: /#\[(?:get|post|put|patch|delete)\(\s*"|\.route\(\s*"/, auth: /HttpAuthentication|BearerAuth|Claims|jwt|Authorization/i },
   { framework: 'Phoenix', exts: ['ex'], path: /(?:^|\/)router\.ex$/, route: /^\s*(?:get|post|put|patch|delete|resources|live|forward)\s+["']/, auth: /pipe_through[^\n]*:\w*(?:auth|authenticated|require_\w+)|plug\s+:?\w*[Aa]uth/ },
@@ -97,7 +150,7 @@ function entriesOf(file: SrcFile): EntryPoint[] {
     const nextStart = next ? Math.max(next.line - (next.row.before ?? 6), hit.line + 1) : file.lines.length + 1;
     const end = Math.min(nextStart - 1, hit.line + MAX_BODY_LINES);
     const region = file.lines.slice(start - 1, end).filter((l) => l.length <= MAX_LINE && !IMPORT_LINE.test(l)).join('\n');
-    const seen = hit.row.auth.test(region) || (hit.row.fileAuth?.test(file.text) ?? false);
+    const seen = hit.row.auth.test(region) || (hit.row.fileAuth?.(file.text) ?? false);
     return { file: file.rel, line: hit.line, framework: hit.row.framework, language: language.name, route: hit.route, guard: seen ? 'seen' : 'none-seen' } satisfies EntryPoint;
   });
 }
