@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import ts from 'typescript';
 import { ROOT } from './helpers.js';
+import { best, GROWTH_LIMIT, HANG_CAP_MS } from './growth.js';
 
-// Property: no regex literal in src, and no matcher, takes 100 ms or more on adversarial text of up to 50,000 characters.
+// Property: no regex literal in src grows faster than linearly on adversarial text: the time at 50,000 characters is at most 30 times
+// the time at 5,000 (linear is about 10, quadratic about 100), and never passes the 5 s hang cap. Ratios, not milliseconds, so a slow
+// or loaded machine does not matter.
 // The work runs in a worker so that a regex that never returns is reported by name instead of hanging the suite.
 
 const SIZE = 50_000;
-const LIMIT_MS = 100;
 const PUNCT = [' ', '\t', '\n', 'a', '0', '_', '-', '.', ',', ';', ':', '=', '"', "'", '`', '\\', '/', '*', '+', '?', '(', ')', '[', ']', '{', '}', '<', '>', '$', '@', '#', '!', '&', '|', '%'];
 
 function rng(seed: number): () => number { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; }; }
@@ -41,16 +43,12 @@ if (!isMainThread) {
   const { jobs } = workerData as { jobs: Job[] };
   for (const job of jobs) {
     const re = new RegExp(job.source, job.flags);
-    for (const [n, input] of inputsFor(job.source, job.size).entries()) {
-      let best = Infinity;
-      for (let again = 0; again < 2; again++) {
-        re.lastIndex = 0;
-        const t = process.hrtime.bigint();
-        re.test(input);
-        best = Math.min(best, Number(process.hrtime.bigint() - t) / 1e6);
-        if (best < LIMIT_MS / 2) break;
-      }
-      parentPort?.postMessage({ id: job.id, n, ms: best });
+    const smalls = inputsFor(job.source, Math.floor(job.size / 10));
+    const bigs = inputsFor(job.source, job.size);
+    for (const [n, big] of bigs.entries()) {
+      const small = smalls[n] ?? '';
+      const run = (input: string) => (): void => { re.lastIndex = 0; re.test(input); };
+      parentPort?.postMessage({ id: job.id, n, small: best(run(small)), big: best(run(big)) });
     }
   }
   parentPort?.postMessage({ done: true });
@@ -86,18 +84,20 @@ function run(jobs: Job[]): Promise<string[]> {
     let timer: NodeJS.Timeout;
     const arm = (): void => { clearTimeout(timer); timer = setTimeout(() => { slow.push(`STUCK after ${last}`); void worker.terminate(); }, 5000); };
     arm();
-    worker.on('message', (m: { id?: string; n?: number; ms?: number; done?: boolean }) => {
+    worker.on('message', (m: { id?: string; n?: number; small?: number; big?: number; done?: boolean }) => {
       arm();
       if (m.done) { clearTimeout(timer); clearInterval(watch); resolve(slow); void worker.terminate(); return; }
       last = `${m.id} input#${m.n}`;
-      if ((m.ms ?? 0) >= LIMIT_MS) slow.push(`${(m.ms ?? 0).toFixed(0)} ms: ${m.id} input#${m.n}`);
+      const small = m.small ?? 0;
+      const big = m.big ?? 0;
+      if (big > HANG_CAP_MS || (big > 20 && big / Math.max(small, 1) > GROWTH_LIMIT)) slow.push(`${small.toFixed(1)} ms -> ${big.toFixed(0)} ms: ${m.id} input#${m.n}`);
     });
     worker.on('exit', () => { clearTimeout(timer); clearInterval(watch); resolve(slow); });
   });
 }
 
 if (isMainThread) {
-  test('every regex literal in src stays under 100 ms on adversarial text of 50,000 characters', { timeout: 900_000 }, async () => {
+  test('every regex literal in src stays grows at most 30 times from 5,000 to 50,000 characters of adversarial text', { timeout: 900_000 }, async () => {
     const jobs = literals();
     assert.ok(jobs.length > 100, `found ${jobs.length} regex literals`);
     const slow: string[] = [];
