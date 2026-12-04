@@ -56,6 +56,7 @@ function collectEnv(ctx: Ctx): EnvEntry[] {
     }
     if (!isCode(f.rel)) continue;
     f.lines.forEach((line, i) => {
+      if (line.trim() === '') return; // a blank line holds no env read; 17 patterns over 50,000 blank lines cost seconds
       for (const pattern of ENV_USE) for (const match of line.matchAll(pattern)) entry(captured(match, 1)).uses.push({ file: f.rel, line: i + 1 });
     });
   }

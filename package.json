@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc -p .",
     "test": "tsc -p . && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "test:timing": "tsc -p . && tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-test/test/timing/*.test.js",
     "check": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint src bin test --max-warnings 0",
     "lint:file": "eslint --max-warnings 0"

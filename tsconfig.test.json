@@ -5,5 +5,5 @@
     "outDir": "dist-test",
     "noUnusedLocals": false
   },
-  "include": ["src/**/*.ts", "bin/*.ts", "test/*.ts"]
+  "include": ["src/**/*.ts", "bin/*.ts", "test/*.ts", "test/timing/*.ts"]
 }

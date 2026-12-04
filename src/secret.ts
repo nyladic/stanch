@@ -45,8 +45,37 @@ const QC = String.raw`(?<ce>\\?)(?<cq>["'\x60])(?<cv>[^\n]*)`;
 
 const BARE = String.raw`(?![{(\s])(?<bare>\$\{[^}\s]*\}|(?:\[masked\]|[^\s"'\x60,;)}\]&])+)`;
 
-// A scheme is at most 41 characters here: an unbounded run made every word boundary in a long dotted word rescan the whole run.
-const USERINFO = /\b([a-z][a-z0-9+.-]{0,40}:\/\/)([^\s\/?#"'`<>]+)@/gi;
+// scheme://userinfo@ found without a regex, so a scheme of any length is read and the work stays linear: every "://" is found with
+// indexOf, its scheme run is walked back once, and its userinfo run forward once (neither run can contain "/", so runs never overlap).
+// Same matches as /\b([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#"'`<>]+)@/gi.
+const SCHEME_CHAR = /[a-z0-9+.-]/i;
+const LETTER = /[a-z]/i;
+const WORD = /\w/;
+const USERINFO_CHAR = /[^\s/?#"'`<>]/;
+function replaceUserinfo(text: string, replace: (match: string, scheme: string, info: string) => string): string {
+  let out = '';
+  let last = 0;
+  let from = 0;
+  for (;;) {
+    const colon = text.indexOf('://', from);
+    if (colon === -1) break;
+    from = colon + 3;
+    let runStart = colon;
+    while (runStart > last && SCHEME_CHAR.test(text.charAt(runStart - 1))) runStart--;
+    let start = runStart;
+    while (start < colon && !(LETTER.test(text.charAt(start)) && (start === 0 || !WORD.test(text.charAt(start - 1))))) start++;
+    if (start === colon) continue;
+    let end = from;
+    while (end < text.length && USERINFO_CHAR.test(text.charAt(end))) end++;
+    let at = end - 1;
+    while (at >= from + 1 && text.charAt(at) !== '@') at--;
+    if (at < from + 1 || text.charAt(at) !== '@') continue;
+    out += text.slice(last, start) + replace(text.slice(start, at + 1), text.slice(start, from), text.slice(from, at));
+    last = at + 1;
+    from = last;
+  }
+  return out + text.slice(last);
+}
 
 // Stanch's own redaction tokens, and nothing else, count as already masked. "..." in a value is part of the value.
 const TOKEN = MASK_TOKEN_SOURCE;
@@ -75,7 +104,7 @@ export function isCredentialKey(key: string): boolean {
 /** One pass over text. Every non-placeholder secret is reported through `hit(label)` and replaced by its masked form. */
 export function sweepSecrets(text: unknown, onHit?: (label: string) => void): string {
   const hit = (label: string): void => { onHit?.(label); };
-  let out = asText(text).replace(USERINFO, (m: string, scheme: string, info: string) => {
+  let out = replaceUserinfo(asText(text), (m: string, scheme: string, info: string) => {
     if (info === MASKING.harmlessUserinfo) return m;
     const pw = info.includes(':') ? info.slice(info.indexOf(':') + 1) : info;
     if (isPlaceholderValue(pw) || done(`[${info}]`) || info === '[userinfo masked]') return m;

@@ -14,6 +14,9 @@ if [ -n "$(git status --porcelain dist/)" ]; then git status --short dist/; bad 
 step "tests"
 npm test >/tmp/stanch-rc-tests.log 2>&1 && grep -E '^# (tests|pass|fail)' /tmp/stanch-rc-tests.log || { tail -20 /tmp/stanch-rc-tests.log; bad "tests"; }
 
+step "timing tests"
+npm run -s test:timing >/tmp/stanch-rc-timing.log 2>&1 && grep -E '^# (tests|pass|fail)' /tmp/stanch-rc-timing.log || { tail -20 /tmp/stanch-rc-timing.log; bad "timing tests"; }
+
 step "plugin validate"
 claude plugin validate . || bad "claude plugin validate"
 

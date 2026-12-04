@@ -37,21 +37,44 @@ const ROWS: readonly CorsRow[] = [
   { framework: 'Express', exts: ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs'], marker: /\bcors\b/, any: [/\borigin\s*:\s*(?:['"]\*['"]|true\b)/, /allowedOrigins\s*:\s*\[\s*['"]\*['"]/, /\borigin\s*:\s*\([^)]*\)\s*=>\s*[^;\n]*\bcb\(\s*null\s*,\s*true\s*\)/], credentials: [/\bcredentials\s*:\s*true\b/] },
 ];
 
-// bounded: 1000 (codeLines drops every longer line)
-const ORIGIN_READ = /\b(\w+)\s*(?::=|=)\s*[^\n]*?(?:[Hh]eaders?(?:\.[Gg]et)?\(\s*|\.GetHeader\(\s*|headers?\[\s*)['"][Oo]rigin['"]|\b(\w+)\s*(?::=|=)\s*[^\n]*\.headers\.origin\b/;
+// A request Origin read into a variable: `name = ... headers.get("origin")` or `name := r.Header.Get("Origin")`. This is one linear
+// walk, not one regex: `\b(\w+)\s*(?::=|=)[^\n]*?(?:read)` rescanned the rest of the line for every assignment on it. The first
+// assignment on the line is the only candidate (a later one ends later, so it cannot find a read the first did not), and the read
+// must start after it: the first read for the lazy form, the last `.headers.origin` for the greedy one.
+const ASSIGNMENT = /\b(\w+)\s*(?::=|=)/;
+const HEADER_READ = /(?=((?:[Hh]eaders?(?:\.[Gg]et)?\(\s*|\.GetHeader\(\s*|headers?\[\s*)['"][Oo]rigin['"]))/g;
+const DOT_HEADERS_ORIGIN = /(?=(\.headers\.origin\b))/g;
+
+export interface OriginRead { name: string; start: number; end: number }
+
+export function originRead(text: string): OriginRead | undefined {
+  const assignment = ASSIGNMENT.exec(text);
+  if (!assignment) return undefined;
+  const from = assignment.index + assignment[0].length;
+  const name = assignment[1] ?? '';
+  HEADER_READ.lastIndex = from;
+  const header = HEADER_READ.exec(text);
+  if (header) return { name, start: assignment.index, end: header.index + (header[1] ?? '').length };
+  let last: RegExpExecArray | null = null;
+  DOT_HEADERS_ORIGIN.lastIndex = from;
+  for (let match = DOT_HEADERS_ORIGIN.exec(text); match; match = DOT_HEADERS_ORIGIN.exec(text)) { last = match; DOT_HEADERS_ORIGIN.lastIndex = match.index + 1; }
+  return last ? { name, start: assignment.index, end: last.index + (last[1] ?? '').length } : undefined;
+}
+
+const withoutOriginRead = (text: string): string => { const read = originRead(text); return read ? text.slice(0, read.start) + text.slice(read.end) : text; };
 const ALLOW_ORIGIN_SET = /Access-Control-Allow-Origin['"]?\s*(?:[,:=\])]|\]\s*=)\s*(.*)$/;
 // A line that tests the request origin against a list before it is trusted.
 const ORIGIN_CHECK = /allow|white|trust|permit|known|valid|contains|includes|\.has\(|\bin\s|\[\s*\w*origin\s*\]|match/i;
 
 /** A request Origin read into a variable, which is then set as Allow-Origin with no allow-list test near it. */
 function reflectedOrigin(lines: readonly { text: string; n: number }[]): { text: string; n: number } | undefined {
-  const vars = new Set(lines.flatMap((l) => { const m = ORIGIN_READ.exec(l.text); const v = m?.[1] ?? m?.[2]; return v ? [v] : []; }));
+  const vars = new Set(lines.flatMap((l) => { const v = originRead(l.text)?.name; return v ? [v] : []; }));
   if (vars.size === 0) return undefined;
   return lines.find((l, i) => {
     const value = ALLOW_ORIGIN_SET.exec(l.text)?.[1];
     if (value === undefined) return false;
     const used = [...vars].filter((v) => new RegExp(`\\b${v}\\b`).test(value));
-    return used.length > 0 && !lines.slice(Math.max(0, i - 8), i).some((near) => used.some((v) => new RegExp(`\\b${v}\\b`).test(near.text)) && ORIGIN_CHECK.test(near.text.replace(ORIGIN_READ, '')));
+    return used.length > 0 && !lines.slice(Math.max(0, i - 8), i).some((near) => used.some((v) => new RegExp(`\\b${v}\\b`).test(near.text)) && ORIGIN_CHECK.test(withoutOriginRead(near.text)));
   });
 }
 

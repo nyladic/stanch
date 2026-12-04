@@ -31,6 +31,9 @@ jobs:
       - name: Test the compiled output
         shell: bash # so the glob expands on Windows too, and fixture files are never run as tests
         run: node --test dist-test/test/*.test.js
+      - name: Timing tests, one file at a time
+        shell: bash # growth tests compare run times, so nothing else may share the machine while they run
+        run: node --test --test-concurrency=1 dist-test/test/timing/*.test.js
   dist:
     runs-on: ubuntu-latest
     steps:

@@ -8,6 +8,7 @@ How to run the tests and send a change. Issues, fixes and ideas are welcome. Not
 git clone https://github.com/nyladic/stanch && cd stanch
 npm ci
 npm test
+npm run test:timing   # growth and hang tests, one file at a time; npm test does not run them
 ```
 
 Stanch is written in TypeScript. The source is in `src/` and `bin/`, and `tsc` compiles it to `dist/`. `dist/` is committed, so people who install the plugin need Node 20 or newer and never build. After you change any `.ts` file, run `npm run build` and commit the changed `dist/` files with it. CI fails when `dist/` is stale. `npm test` builds, compiles the tests to `dist-test/` (not committed) and runs them. `npm run check` type-checks the source and the tests without writing files. There are no runtime dependencies. The dev dependencies are `typescript`, `eslint`, `typescript-eslint` and the `@types/node` type definitions. CI runs the tests on Node 20, 22 and 24 on Linux, macOS and Windows. A few tests need Unix file modes or symlinks and are skipped on Windows with a reason shown in the test.

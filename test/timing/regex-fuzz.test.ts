@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import ts from 'typescript';
-import { ROOT } from './helpers.js';
-import { best, verdict } from './growth.js';
+import { ROOT } from '../helpers.js';
+import { best, judge, HANG_CAP_MS } from './growth.js';
 
 // Property: no regex literal in src grows faster than linearly on adversarial text: the time at 50,000 characters is at most 30 times
 // the time at 5,000 (linear is about 10, quadratic about 100), and never passes the 5 s hang cap. Ratios, not milliseconds, so a slow
@@ -43,18 +43,20 @@ if (!isMainThread) {
   const { jobs } = workerData as { jobs: Job[] };
   for (const job of jobs) {
     const re = new RegExp(job.source, job.flags);
-    const smalls = inputsFor(job.source, Math.floor(job.size / 10));
-    const bigs = inputsFor(job.source, job.size);
-    for (const [n, big] of bigs.entries()) {
+    const cache = new Map<number, string[]>();
+    // Inputs at the job's own size are kept; the larger ones judge() asks for when it re-measures are built, used and dropped.
+    const at = (size: number, n: number): string => {
+      const kept = cache.get(size);
+      if (kept) return kept[n] ?? '';
+      const made = inputsFor(job.source, size);
+      if (size <= job.size) cache.set(size, made);
+      return made[n] ?? '';
+    };
+    const count = inputsFor(job.source, job.size).length;
+    for (let n = 0; n < count; n++) {
       const run = (input: string) => (): void => { re.lastIndex = 0; re.test(input); };
-      let small = best(run(smalls[n] ?? ''));
-      let slowest = best(run(big));
-      // Too short to trust and growing fast: look again ten times larger (twice at most) before judging.
-      for (let again = 1, size = job.size; again <= 2 && verdict(small, slowest).suspicious && slowest < 20; again++, size *= 10) {
-        small = slowest;
-        slowest = best(run(inputsFor(job.source, size * 10)[n] ?? ''));
-      }
-      parentPort?.postMessage({ id: job.id, n, small, big: slowest });
+      const g = judge((size) => ({ small: best(run(at(size, n)), null), big: best(run(at(size * 10, n)), null) }), Math.floor(job.size / 10));
+      parentPort?.postMessage({ id: job.id, n, small: g.small, big: g.big, slow: g.slow });
     }
   }
   parentPort?.postMessage({ done: true });
@@ -81,22 +83,20 @@ function literals(): Job[] {
 }
 
 /** Runs the jobs in a worker; resolves with the slow ones, or the one the worker was stuck on. */
-function run(jobs: Job[]): Promise<string[]> {
+function run(jobs: Job[], hangMs = HANG_CAP_MS * 3): Promise<string[]> {
   return new Promise((resolve) => {
     const slow: string[] = [];
     const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { jobs } });
     let last = '';
     const watch = setInterval(() => { /* replaced below */ }, 1 << 30);
     let timer: NodeJS.Timeout;
-    const arm = (): void => { clearTimeout(timer); timer = setTimeout(() => { slow.push(`STUCK after ${last}`); void worker.terminate(); }, 5000); };
+    const arm = (): void => { clearTimeout(timer); timer = setTimeout(() => { slow.push(`STUCK after ${last}`); void worker.terminate(); }, hangMs); };
     arm();
-    worker.on('message', (m: { id?: string; n?: number; small?: number; big?: number; done?: boolean }) => {
+    worker.on('message', (m: { id?: string; n?: number; small?: number; big?: number; slow?: boolean; done?: boolean }) => {
       arm();
       if (m.done) { clearTimeout(timer); clearInterval(watch); resolve(slow); void worker.terminate(); return; }
       last = `${m.id} input#${m.n}`;
-      const small = m.small ?? 0;
-      const big = m.big ?? 0;
-      if (verdict(small, big).slow) slow.push(`${small.toFixed(1)} ms -> ${big.toFixed(0)} ms: ${m.id} input#${m.n}`);
+      if (m.slow) slow.push(`${(m.small ?? 0).toFixed(1)} ms -> ${(m.big ?? 0).toFixed(0)} ms: ${m.id} input#${m.n}`);
     });
     worker.on('exit', () => { clearTimeout(timer); clearInterval(watch); resolve(slow); });
   });
@@ -118,5 +118,14 @@ if (isMainThread) {
       rest = at === -1 ? [] : rest.slice(at + 1);
     }
     assert.deepEqual(slow, []);
+  });
+}
+
+if (isMainThread) {
+  test('a regex that never returns is terminated and reported inside the cap', { timeout: 60_000 }, async () => {
+    const started = Date.now();
+    const got = await run([{ id: 'exponential', source: '(a*)*b', flags: '', size: 60 }], 1500);
+    assert.ok(got.some((g) => g.startsWith('STUCK after')), JSON.stringify(got));
+    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
   });
 }
