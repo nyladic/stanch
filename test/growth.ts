@@ -8,13 +8,12 @@ const NOISE_FLOOR_MS = 20;
 
 export const timeOnce = (fn: () => unknown): number => { const t = process.hrtime.bigint(); fn(); return Number(process.hrtime.bigint() - t) / 1e6; };
 
-/** Best of three runs after a warm-up run. A run that is already slow is not repeated. */
+/** Best of three runs after a warm-up run, so one noisy run never decides a ratio. */
 export function best(fn: () => unknown): number {
   fn();
   let low = Infinity;
   for (let run = 0; run < 3; run++) {
     low = Math.min(low, timeOnce(fn));
-    if (low > 500) break;
   }
   return low;
 }
