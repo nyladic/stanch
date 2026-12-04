@@ -17,6 +17,17 @@ const LOCAL_HOST = /localhost|127\.0\.0\.1|0\.0\.0\.0/;
 
 const TOML_TRAILING_COMMENT = /(^|\s)#.*$/;
 
+/** The name in a `[section]` or `[[table]]` line, or null. Strips the leading `[` and trailing `]` runs, so it reads the line once. */
+function tomlHeader(line: string): string | null {
+  if (!line.startsWith('[') || !line.endsWith(']')) return null;
+  let from = 0;
+  let to = line.length;
+  while (line.charAt(from) === '[') from++;
+  while (to > from && line.charAt(to - 1) === ']') to--;
+  const inner = line.slice(from, to).trim();
+  return inner === '' || inner.includes(']') ? null : inner;
+}
+
 export interface TomlEntry { section: string; key: string; val: string; line: number }
 
 /** The key = value lines of a TOML file with their section. A multi-line array is joined into one value. */
@@ -25,9 +36,8 @@ export function parseToml(file: SrcFile): TomlEntry[] {
   let section = '';
   for (let index = 0; index < file.lines.length; index++) {
     const line = (file.lines[index] ?? '').replace(TOML_TRAILING_COMMENT, '').trim();
-    // bounded: 1000 (a longer line is not a section header)
-    const header = line.length <= 1000 ? /^\[+\s*([^\]]+?)\s*\]+$/.exec(line) : null;
-    if (header) { section = (header[1] ?? '').replace(/\s/g, ''); continue; }
+    const header = tomlHeader(line);
+    if (header !== null) { section = header.replace(/\s/g, ''); continue; }
     const assignment = /^([A-Za-z0-9_.-]+)\s*=\s*(.*)$/.exec(line);
     if (!assignment) continue;
     let value = assignment[2] ?? '';

@@ -34,7 +34,8 @@ const QA = String.raw `\\(?<aq>["'\x60])(?<av>(?:\\\\\\[^\n]|(?!\\\\\\[^\n])\\(?
 const QB = String.raw `(?<bq>["'\x60])(?<bv>(?:\\[^\n]|[^\\\n])*?)\k<bq>`;
 const QC = String.raw `(?<ce>\\?)(?<cq>["'\x60])(?<cv>[^\n]*)`;
 const BARE = String.raw `(?![{(\s])(?<bare>\$\{[^}\s]*\}|(?:\[masked\]|[^\s"'\x60,;)}\]&])+)`;
-const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#"'`<>]+)@/gi;
+// A scheme is at most 41 characters here: an unbounded run made every word boundary in a long dotted word rescan the whole run.
+const USERINFO = /\b([a-z][a-z0-9+.-]{0,40}:\/\/)([^\s\/?#"'`<>]+)@/gi;
 // Stanch's own redaction tokens, and nothing else, count as already masked. "..." in a value is part of the value.
 const TOKEN = MASK_TOKEN_SOURCE;
 const EXACT = [new RegExp(`^${TOKEN}$`), /^.{4}\[masked\]$/s, /^\[private key masked\]$/, /^\[[a-z0-9_ ]+ block\]$/, /^\[userinfo masked\]$/];
@@ -56,7 +57,6 @@ export function isCredentialKey(key) {
         return true;
     return CREDENTIAL_WORD_SEQUENCES.some((seq) => p.some((_, i) => seq.every((w, j) => p[i + j] === w)));
 }
-const PAIR = new RegExp(`${KEYPART}(?:(${TOKEN})|${QA}|${QB}|${QC}|${BARE})`, 'g');
 /** One pass over text. Every non-placeholder secret is reported through `hit(label)` and replaced by its masked form. */
 export function sweepSecrets(text, onHit) {
     const hit = (label) => { onHit?.(label); };
@@ -74,24 +74,41 @@ export function sweepSecrets(text, onHit) {
             return m; hit(type); return whole ? '[private key masked]' : maskValue(m, type); });
     }
     // exec loop: a non-credential key must not swallow a credential pair that sits inside its value
-    const re = new RegExp(PAIR.source, 'g');
+    // The key is read first and its value only when the key names a credential. One regex over key and value made every non-credential
+    // key (a=a=a=...) swallow the whole rest of the text as its bare value, and the search then restarted just after it: quadratic.
+    const keys = new RegExp(KEYPART, 'g');
+    const values = new RegExp(`(?:(${TOKEN})|${QA}|${QB}|${QC}|${BARE})`, 'y');
     let res = '';
     let at = 0;
-    let m;
-    while ((m = re.exec(out))) {
-        const [all, q1 = '', key = '', q2 = '', sep = '', tok] = m;
+    let km;
+    while ((km = keys.exec(out))) {
+        const [keyAll, q1 = '', key = '', q2 = '', sep = ''] = km;
+        const resume = km.index + q1.length + key.length + q2.length + sep.length || km.index + 1;
+        if (!isCredentialKey(key)) {
+            keys.lastIndex = resume;
+            continue;
+        }
+        values.lastIndex = km.index + keyAll.length;
+        const m = values.exec(out);
+        if (!m) {
+            keys.lastIndex = km.index + 1;
+            continue;
+        }
+        const all = keyAll + m[0];
+        const tok = m[1];
         const g = m.groups ?? {};
         const bare = g['bare'];
         const open = g['aq'] ? ['\\', g['aq'], g['av'] ?? '', '\\'] : g['bq'] ? ['', g['bq'], g['bv'] ?? '', ''] : g['cq'] ? [g['ce'] ?? '', g['cq'], g['cv'] ?? '', null] : null;
         const v = tok ?? open?.[2] ?? bare ?? '';
-        if (!isCredentialKey(key) || (bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) {
-            re.lastIndex = m.index + q1.length + key.length + q2.length + sep.length || m.index + 1;
+        if ((bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) {
+            keys.lastIndex = resume;
             continue;
         }
         hit(`${key} value`);
         const masked = maskValue(v);
-        res += out.slice(at, m.index) + `${q1}${key}${q2}${sep}${open ? `${open[0]}${open[1]}${masked}${open[3] === null ? '' : `${open[3]}${open[1]}`}` : masked}`;
-        at = m.index + all.length;
+        res += out.slice(at, km.index) + `${q1}${key}${q2}${sep}${open ? `${open[0]}${open[1]}${masked}${open[3] === null ? '' : `${open[3]}${open[1]}`}` : masked}`;
+        at = km.index + all.length;
+        keys.lastIndex = at;
     }
     return res + out.slice(at);
 }

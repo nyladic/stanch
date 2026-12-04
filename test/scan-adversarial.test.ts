@@ -42,7 +42,8 @@ if (!isMainThread) {
       return ms;
     };
     timed(SIZE / 10); // warm-up
-    parentPort?.postMessage({ name, small: Math.min(timed(SIZE / 10), timed(SIZE / 10)), big: Math.min(timed(SIZE), timed(SIZE)) });
+    const base = Math.min(timed(0), timed(0)); // the cost of 21 files and a scan with nothing adversarial in them
+    parentPort?.postMessage({ name, small: Math.min(timed(SIZE / 10), timed(SIZE / 10)) - base, big: Math.min(timed(SIZE), timed(SIZE)) - base });
   }
   parentPort?.postMessage({ done: true, total: Date.now() - started });
 }
@@ -66,7 +67,8 @@ if (isMainThread) {
           // 21 files of the same piece, scanned whole, at 5,000 and at 50,000 characters: growth, not milliseconds.
           const small = m.small ?? 0;
           const big = m.big ?? 0;
-          if (big > HANG_CAP_MS * 4 || (big > 500 && big / Math.max(small, 50) > GROWTH_LIMIT)) slow.push(`${m.name}: ${small} ms -> ${big} ms`);
+          // times are net of the empty-scan cost; a scan under 100 ms beyond that is fast enough that growth does not matter
+          if (big > HANG_CAP_MS * 4 || (big > 100 && big / Math.max(small, 5) > GROWTH_LIMIT)) slow.push(`${m.name}: ${small} ms -> ${big} ms`);
         });
         worker.on('error', (e) => { clearTimeout(timer); resolve(`ERROR ${e.message}`); });
       });

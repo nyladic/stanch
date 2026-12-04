@@ -14,19 +14,36 @@ export function best(fn: () => unknown): number {
   let low = Infinity;
   for (let run = 0; run < 3; run++) {
     low = Math.min(low, timeOnce(fn));
-    if (low > 500 || low < 1) break;
+    if (low > 500) break;
   }
   return low;
 }
 
 export interface Growth { small: number; big: number; ratio: number; slow: boolean }
 
-/** Times `work(make(n))` at n and 10n. `slow` when the big run passes the hang cap, or is long and grew more than 30 times. */
+/** One verdict from two timings. A big run under the noise floor is "fast enough that growth does not matter" only after a retry at a larger size. */
+export const verdict = (small: number, big: number): { ratio: number; slow: boolean; suspicious: boolean } => {
+  const ratio = big / Math.max(small, 0.05);
+  const suspicious = ratio > GROWTH_LIMIT;
+  return { ratio, suspicious, slow: big > HANG_CAP_MS || (big > NOISE_FLOOR_MS && suspicious) };
+};
+
+/**
+ * Times `work(make(n))` at n and 10n. A pair that looks like fast growth but is too short to trust (the big run under 20 ms) is
+ * measured again ten times larger, twice at most, so noise on a fast machine cannot hide quadratic work and cannot fake it.
+ */
 export function growth(make: (n: number) => string, work: (input: string) => unknown, n = SMALL): Growth {
-  const small = make(n);
-  const big = make(n * 10);
-  const a = best(() => work(small));
-  const b = best(() => work(big));
-  const ratio = b / Math.max(a, 1);
-  return { small: a, big: b, ratio, slow: b > HANG_CAP_MS || (b > NOISE_FLOOR_MS && ratio > GROWTH_LIMIT) };
+  let size = n;
+  let last: Growth = { small: 0, big: 0, ratio: 0, slow: false };
+  for (let level = 0; level < 3; level++) {
+    const smallInput = make(size);
+    const bigInput = make(size * 10);
+    const a = best(() => work(smallInput));
+    const b = best(() => work(bigInput));
+    const v = verdict(a, b);
+    last = { small: a, big: b, ratio: v.ratio, slow: v.slow };
+    if (v.slow || !v.suspicious || b >= NOISE_FLOOR_MS) return last;
+    size *= 10;
+  }
+  return last;
 }

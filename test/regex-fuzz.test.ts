@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import ts from 'typescript';
 import { ROOT } from './helpers.js';
-import { best, GROWTH_LIMIT, HANG_CAP_MS } from './growth.js';
+import { best, verdict } from './growth.js';
 
 // Property: no regex literal in src grows faster than linearly on adversarial text: the time at 50,000 characters is at most 30 times
 // the time at 5,000 (linear is about 10, quadratic about 100), and never passes the 5 s hang cap. Ratios, not milliseconds, so a slow
@@ -46,9 +46,15 @@ if (!isMainThread) {
     const smalls = inputsFor(job.source, Math.floor(job.size / 10));
     const bigs = inputsFor(job.source, job.size);
     for (const [n, big] of bigs.entries()) {
-      const small = smalls[n] ?? '';
       const run = (input: string) => (): void => { re.lastIndex = 0; re.test(input); };
-      parentPort?.postMessage({ id: job.id, n, small: best(run(small)), big: best(run(big)) });
+      let small = best(run(smalls[n] ?? ''));
+      let slowest = best(run(big));
+      // Too short to trust and growing fast: look again ten times larger (twice at most) before judging.
+      for (let again = 1, size = job.size; again <= 2 && verdict(small, slowest).suspicious && slowest < 20; again++, size *= 10) {
+        small = slowest;
+        slowest = best(run(inputsFor(job.source, size * 10)[n] ?? ''));
+      }
+      parentPort?.postMessage({ id: job.id, n, small, big: slowest });
     }
   }
   parentPort?.postMessage({ done: true });
@@ -90,7 +96,7 @@ function run(jobs: Job[]): Promise<string[]> {
       last = `${m.id} input#${m.n}`;
       const small = m.small ?? 0;
       const big = m.big ?? 0;
-      if (big > HANG_CAP_MS || (big > 20 && big / Math.max(small, 1) > GROWTH_LIMIT)) slow.push(`${small.toFixed(1)} ms -> ${big.toFixed(0)} ms: ${m.id} input#${m.n}`);
+      if (verdict(small, big).slow) slow.push(`${small.toFixed(1)} ms -> ${big.toFixed(0)} ms: ${m.id} input#${m.n}`);
     });
     worker.on('exit', () => { clearTimeout(timer); clearInterval(watch); resolve(slow); });
   });
