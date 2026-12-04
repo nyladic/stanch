@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
 2. A complete full run leaves `.stanch/baseline.json` and stores a sha256 of every planned file in `map.json` (`scopePlan.fileHashes`). Why: the hashes are of the file bytes, not of git, so an edit you have not committed still counts as a change.
 3. Unchanged files keep the full run's findings with their original ids, marked `carried` with the full run's date, and the report's first lines say how many files changed, how many kept their review, and which files were reviewed again and why. Why: a re-check must never claim more than it read.
