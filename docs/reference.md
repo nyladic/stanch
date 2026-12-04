@@ -9,14 +9,19 @@ Four commands run inside Claude Code. The rest are terminal commands that those 
 | Command | What it does |
 | --- | --- |
 | `/stanch:check` | Runs a light check by default. It tells you what leaves your computer, runs the full free scan, launches at most 3 AI subagents as foreground subagents, checks that every shard finished, writes the report and shows the verdict. See [Light and full modes](#light-and-full-modes). |
-| `/stanch:check full` | Runs the whole audit, every AI pass over every planned file. It warns you first that it uses much more of your plan. |
+| `/stanch:check full` | Plans a full audit and warns that it uses much more of your plan. See [Light and full modes](#light-and-full-modes). |
+| `/stanch:check full yes` | The same full audit, started at once. The word `yes` says you already agree to the plan use, so it does not wait for an answer. Use it in `claude -p`, scripts and CI, where nobody is there to answer the warning. |
+| `/stanch:check recheck` | Plans a recheck against an earlier full check when possible. See [Re-check, estimate and progress](#re-check-estimate-and-progress). |
 | `/stanch:status` | Runs `node dist/bin/stanch.js status .` and shows the counts and the next open problem. |
 | `/stanch:report` | Rebuilds the report from the stored state and shows the verdict and the report path. |
-| `/stanch:fix S-001` | Fixes one finding on its own branch in a separate worktree, re-checks it, and tells you how to review and merge it. Only you can run it, Claude never starts it alone. |
-| `node dist/bin/stanch.js scan [dir] [--light] [--no-audit] [--no-history] [--audit-snapshot=FILE]` | The deterministic stage. Reads the project, runs every check, and writes `.stanch/scan.json` and `.stanch/map.json`. `--light` makes the shard plan a light plan (see below). `--no-audit` skips the dependency advisory lookup, `--no-history` skips the git history scan for keys, and `--audit-snapshot` reads advisories from a saved file so a run can be repeated offline. |
-| `node dist/bin/stanch.js report [dir]` | Merges the scan and the AI pass files, decides the verdict, syncs the findings memory, and writes `.stanch/report.md` and `.stanch/report.html`. It prints the verdict and up to five blockers. |
+| `/stanch:fix S-001` | Attempts to fix one eligible finding in a separate worktree, then checks the result. See [The fix flow](#the-fix-flow). Only you can run it. Claude never starts it alone. |
+| `node dist/bin/stanch.js scan [dir] [--light] [--recheck] [--model=NAME] [--no-audit] [--no-history] [--audit-snapshot=FILE]` | The deterministic stage. Reads the project, runs every check, and writes `.stanch/scan.json` and `.stanch/map.json`. `--light` makes the shard plan a light plan (see below). `--recheck` plans the AI passes over what changed since the last complete full check. A full or re-check scan prints an `estimate:` line. `--no-audit` skips the dependency advisory lookup, `--no-history` skips the git history scan for keys, and `--audit-snapshot` reads advisories from a saved file so a run can be repeated offline. |
+| `node dist/bin/stanch.js report [dir] [--client=NAME] [--objective=TEXT] [--code-deleted-on=DATE]` | Merges the scan and the AI pass files, decides the verdict, syncs the findings memory, and writes `.stanch/report.md` and `.stanch/report.html`. It prints the verdict and up to five blockers. |
 | `node dist/bin/stanch.js status [dir]` | Prints how many findings are in each status and the next open one. It only reads the memory. |
 | `node dist/bin/stanch.js shards [dir]` | Lists planned AI shard files that are missing. It exits 0 when all are present and 1 when some are not. |
+| `node dist/bin/stanch.js progress [dir] started|done N` | Prints one line for review batch N from the shard files already written. |
+| `node dist/bin/stanch.js checklist [dir] --pass=NAME --shard=N` | Prints the re-check checklist for one shard, to put in that subagent's prompt. |
+| `node dist/bin/stanch.js reported [dir] --pass=NAME --shard=N` | Prints the "already reported" list for one shard: the scan findings in its files and, for a second-round pass, the first round's AI findings in its files. Built from files already written, never by the model. |
 | `node dist/bin/stanch.js fix-prepare <dir> <id>` | Makes the fix worktree and branch for one finding and records the allowed paths. It refuses secrets, dirty files and protected files. |
 | `node dist/bin/stanch.js fix-finish <dir> <id>` | Checks the diff against the allowed paths, commits it, scans again, and compares with the scan taken before. |
 | `node dist/bin/stanch.js fix-verify <dir> <id>` | Reads the fresh-context check file and marks the finding verified only if that file proves it. |
@@ -42,6 +47,19 @@ Light mode is a declared scope. `map.json` carries `scopePlan.mode` as `light` a
 
 To compute a light plan yourself, run `node dist/bin/stanch.js scan . --light`.
 
+## Re-check, estimate and progress
+
+1. An active `/stanch:check recheck` reviews changed files and selected files that import them. The free scan still runs in full. The AI passes read the planned files whose bytes changed (a hash of the file, so an edit you have not committed counts), new files, and the files that import a changed file. Unchanged files keep the full check's review, and the report says which, with that check's date. Every finding in an unchanged file stays open under its original id with no AI read, scan findings included. A file is not read again only because a finding names it, because an unchanged file cannot have been fixed. It needs an earlier complete full check. Without one it says so and runs a full check.
+2. Importing files are found by the changed file's name or path in import lines. That is a heuristic. It can miss an import written another way, and the report says so.
+3. When more than a third of the planned files changed, or the scan plan itself changed (new passes or new entry points), a re-check says a full check is needed, plans no AI pass and tells you to run `/stanch:check full`. A third is a judgement, not a measurement.
+4. The AI passes run in two rounds (the first half of the planned shards, then the rest, each in messages of at most 6). Every pass gets the scan findings in its files as an "already reported" list, and a second-round pass also gets the first round's findings in its files. A pass that sees the same problem sets `same_as` to the listed id, which binds only when the file is the same; an id from another file is not honoured and the finding is kept. A related but different problem is still raised. The About section counts "Repeats: N raised with same_as, M slipped through and were merged", so the effect can be measured.
+4a. A pass that raises a finding which is the same problem as a checklist item sets `same_as` to that item's id. The report binds it to the old finding, and so to the old id, when the file is the same, and rejects it, making the run inconclusive, when the id belongs to a finding in another file. Nothing is matched by similarity. The About section counts the re-raises with and without `same_as`. Promise findings (claims) are named by the promise's own words, so a different note on the same promise does not change their id. Each scan removes the shard files an earlier run left, and a report built again on the same scan gives the same result, because the scan keeps the earlier baseline in `.stanch/earlier.json`.
+4b. The general pass is also shown an "Owned by another pass" list in `stanch reported`: for each file of its shard that a specialist pass reads, the classes that pass owns (access: auth and database, flows: flows, logic: logic, claims: claims; `PASS_OWNS` in `src/config.ts`). It does not raise those classes in those files. A file no specialist reads is not listed, so the general pass raises anything there. Only the general pass is shown the list. The list comes from the plan, never from a model's wording.
+5. A full check after an earlier run gets the same checklist, and a finding the checklist confirmed keeps its id even when the pass re-raises it in other words. In a full check a finding is marked gone only when a pass answered it `fixed` with a code line, or its file no longer exists. One that no pass answered or raised stays open, is listed again under its id and the report says it was not confirmed this run. The first ever full check has no checklist. Each pass in a re-check gets the last run's open findings for its files as a checklist (id, file, line, cause, fix) and must answer each one `still_open` or `fixed` with the code line that shows it, before it looks for new problems. The prompt says a listed finding may be wrong and is judged from the code. An answer with no code line is rejected, and the pass counts as unfinished. A finding you left as `wont_fix` is passed as "do not raise again unless the code changed there": the lines around it are compared with the full check's. Stanch has no separate "not a problem" status, so `wont_fix` is the one used.
+5. A re-check can give a go only when the earlier full check was complete, every carried file still has the hash it had then, and every pass that ran finished. A finding is marked gone (fixed) only when its file changed and the checklist answer is `fixed` with a code line, or, for a scan finding, when the scan of the changed file no longer reports it. A carried finding keeps its original id and is marked with the full check's date.
+6. Before the AI passes of a full check or a re-check, `scan` prints one `estimate:` line: files, AI subagents, minutes and a cost range at Anthropic API list prices for the model (`--model=sonnet` or `--model=haiku` prices those). The range is fitted to measured runs, the line names how many and when, and it never gives one number or a percentage of a plan, because plan limits are not published. The report's About section shows the estimate next to the files, subagents and minutes the run used. Stanch cannot see the cost itself.
+7. `stanch progress` (run as `node dist/bin/stanch.js progress . started N` and `done N`) prints one line per review batch, such as "Review batch 2 of 3 done, 14 findings so far." The count comes from the shard files already written.
+
 ## The report
 
 The verdict is one of three words.
@@ -55,15 +73,19 @@ The verdict is one of three words.
 How it is decided, in order.
 
 1. A blocker is a critical or high finding that is not marked as development only. Any blocker gives `not yet`, even when other steps did not finish.
-2. Without a blocker, an unfinished step gives `inconclusive`. A step is unfinished when its file is missing, is not valid JSON, is stale (its fingerprint differs from the current files), has status failed or partial, or did not read every planned file and did not exclude it with a reason. An unsupported stack also counts. So does any deterministic check the scan skipped (`scan.json` `notRun`, each with a reason): dependency advisories without a lockfile, with an unsupported lockfile (`bun.lockb`), with `--no-audit` or after an audit failure, and git history in a folder that is not a git repository, is a subdirectory of one, or was scanned with `--no-history`. A project with no `package.json` has no dependencies to audit. That is listed in `notApplicable` and is not unfinished. A run is also unfinished without a valid `map.json` whose scope plan carries the scan's fingerprint.
+2. Without a blocker, an unfinished step gives `inconclusive`. A step is unfinished when its file is missing, is not valid JSON, is stale (its fingerprint differs from the current files), has status failed or partial, or did not read every planned file and did not exclude it with a reason. An unsupported stack is only a note ("only generic checks ran") and no longer counts: the verdict rests on what was covered, so a Go, Python, PHP or Rust app whose checks all completed can get a `go`. Any deterministic check the scan skipped (`scan.json` `notRun`, each with a reason): dependency advisories without a lockfile, with an unsupported lockfile (`bun.lockb`), with `--no-audit` or after an audit failure, and git history in a folder that is not a git repository, is a subdirectory of one, or was scanned with `--no-history`. A project with no `package.json` has no dependencies to audit. That is listed in `notApplicable` and is not unfinished. The broken-link check (`flows.link_unresolved`) has route rules only for Next.js and Vite. On any other stack it is listed in `notApplicable` with the reason "no route rules for this stack, so the AI flows pass reviews links", and it is not unfinished. A Next.js or Vite app with no routes found still lists it as not run. A run is also unfinished without a valid `map.json` whose scope plan carries the scan's fingerprint.
 
 The fingerprint hashes every file a scan may read. These are tracked files and untracked files that are not ignored (never `.stanch`, `.git` or `node_modules`). `stanch report` recomputes it and compares it with the scan, the plan and every AI envelope, so an edit or a new file after the scan makes the run unfinished and nothing is marked `gone`.
 3. Without a blocker, a critical but only likely finding about a promise the claims pass could not judge also gives `inconclusive`.
 4. Otherwise the verdict is `go`.
 
-A missing or broken step never counts as zero findings. A clean `go` means Stanch found nothing in what it could see, not that the app is safe.
+Promises and findings. The claims pass cannot see what the other passes find, so after the merge the report links a README promise judged kept or cannot_tell to a medium or higher finding of another pass when both name the same subject (password hashing, rate limiting, encryption in transit, row-level security, admin-only access, secrets kept out of code, webhook verification). The promise is then shown as broken in the claims list, with the existing finding cited. The link never creates a finding, never changes a severity or the verdict, and skips a claim that is only a tagline or headline (no verb or never, always, only, all). This link is a heuristic on words, not a parser, and a subject outside that list is left to the claims pass.
 
-The markdown report starts with the verdict and one sentence of why, then "Fix these first" with at most five items, then findings grouped by cause, what was checked, what could not run, and a "Need a hand?" section. `report.html` is the same content as one self-contained page with no network calls.
+A missing or broken step never counts as zero findings. A `go` means no blocker was found and the required coverage finished. It is not a promise that the app is safe.
+
+The markdown report starts with the verdict and one sentence of why, then "Fix these first": at most five critical or high problems, most urgent first, one line each with the plain title, the file and the first action (the HTML report has the same list above its groups; with no critical or high problem both say so in one sentence), then "The most urgent problems in detail" with at most five items, then findings grouped by cause, what was checked, what could not run, and a "Need a hand?" section. `report.html` is a simpler page for a person to read. It has no script and no network calls, uses native folds, follows the light or dark setting, and opens every fold when printed. In order it shows a small table (Client, Repository and commit, Checked on with the check type, Objective, Code copy), the verdict with one sentence on what is open today and the counts, then the problems in four groups by urgency (Do today, Before launch, Soon, When you can), then "About this check". Each problem shows its title, a "Do this" first step and one grey line with severity, first place (and N more), effort and id. Why it matters, who fixes it, the steps, every place and what Stanch saw are folded in Details.
+
+The Client and Code copy rows appear only when given. `--client=NAME` adds the client, `--code-deleted-on=YYYY-MM-DD` adds "Deleted from our machine on YYYY-MM-DD" (a real calendar date such as `2026-12-08`; anything else stops the command), and `--objective=TEXT` replaces the default objective ("Find what must be fixed before real customers use the app"). A run for your own app needs none of them. An unknown `--` option stops the command, so a typo never drops a row silently.
 
 Some AI findings are capped. A finding that says a route lacks authentication and is rated high or critical needs a reason the route should not be public, or it is capped at medium. A logic finding needs a concrete failing scenario, or it is capped at medium and marked likely.
 
@@ -99,12 +121,18 @@ A finding is marked `gone` only when the run was complete and read the finding's
 6. A fresh subagent, with no view of the fixer's reasoning, answers one question and writes `.stanch/verify-<id>.json`. `fix-verify` marks the finding `verified` only when the post-fix check was complete (`checkComplete` in `result.json`) and that file names this commit and this check and says `absent`. A missing, stale or partial file means unverified.
 7. You review the branch with `git diff main...stanch/fix-<id>` and merge it yourself, or remove it with `git worktree remove` and `git branch -D`. Stanch never merges and never pushes.
 
+## Versions and updates
+
+`package.json` holds the one version. `.claude-plugin/plugin.json`, `package-lock.json` and the README badge are written from it by `scripts/sync-version.mjs`, and a test fails when one disagrees. Claude Code updates the plugin when `plugin.json`'s version changes. To update, turn on auto-update for the `stanch` marketplace in `/plugin` (Marketplaces tab) or run `claude plugin update stanch@stanch`. The report's About this run section starts with "Stanch version X.Y.Z ran this check", read from `package.json` when the report is built. The release steps are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 ## Files Stanch writes
 
 | File | Written by | Contents |
 | --- | --- | --- |
 | `.stanch/scan.json` | scan | Checks, findings, scope, tool versions and the project fingerprint. |
-| `.stanch/map.json` | scan | Routes, claims, and the scope plan with its shards. |
+| `.stanch/map.json` | scan | Routes, claims, the scope plan with its shards and the files it did not read (`scopePlan.notRead`), the route and handler entry points of any language (`entryPoints`), the mobile hand-offs (`mobile`) and the coverage table (`coverage`). |
+| `.stanch/baseline.json` | report | Left by a complete full check: the date, commit, file hashes and AI findings a re-check compares with. |
+| `.stanch/carried.json`, `.stanch/checklist.json` | scan --recheck | The earlier review a re-check keeps, and the checklist the passes answer. Removed by every other scan. |
 | `.stanch/ai-<pass>.json` or `ai-<pass>-<n>.json` | AI passes | One envelope for each shard. |
 | `.stanch/report.md` and `.stanch/report.html` | report | The report, mode 0600. |
 | `.stanch/state.json` | report and fix | The findings memory. |
@@ -116,20 +144,62 @@ A finding is marked `gone` only when the run was complete and read the finding's
 
 The `.stanch` folder is mode 0700 and its files 0600 (also `.stanch-fix` in a fix worktree). Stanch creates them that way and corrects older ones on every run. On Windows modes do not apply. Add `.stanch/` to your `.gitignore`.
 
-Secret values are masked in everything Stanch writes. That covers `scan.json`, `map.json` (claims included), `state.json`, `events.jsonl`, `report.md`, `report.html` and what the commands print. Masking covers the known key formats, `password`, `token` and `secret` assignments of any length, and the whole user part of a URL (`scheme://user:password@host`, except a bare `git@`). Only Stanch's own tokens, such as `[credential secret, 12 chars]` or `sk_l[masked]`, count as already masked. `...` inside a value does not. AI agents write their envelopes themselves, so the report masks every string of every envelope and verify file on read, before using or storing it.
+Stanch masks known secret formats and credential-shaped values in its scan, map, state, event and report output. Masking is pattern-based and can miss other secrets. That covers `scan.json`, `map.json` (claims included), `state.json`, `events.jsonl`, `report.md`, `report.html` and what the commands print. Masking covers the known key formats, `password`, `token` and `secret` assignments of any length, and the whole user part of a URL (`scheme://user:password@host`, except a bare `git@`). Only Stanch's own tokens, such as `[credential secret, 12 chars]` or `sk_l[masked]`, count as already masked. `...` inside a value does not. AI agents write their envelopes themselves, so the report masks every string of every envelope and verify file on read, before using or storing it.
 
 Paths in a fix scope are compared as the file system does. They are case-sensitive on Linux, so allowing `src/foo.ts` does not allow a tracked `src/FOO.ts`. On macOS and Windows a path is first mapped to the spelling git tracks.
+
+## Language coverage
+
+Stanch never says "supports every language". It says what it did, per language, at three levels, in [languages.md](languages.md) and in `map.json` `coverage.languages`. Reports show it when coverage data is available.
+
+1. Rule-checked. Plain code rules, no AI: secrets in any text file, settings files, the dependency files below, and the mobile source checks below.
+2. AI-reviewed. An AI pass may read the file. This covers JavaScript and TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C and C++, and SQL. There is no parser behind it, so quality varies with the language. In a full check, eligible non-test HTML, Vue and Svelte pages can be planned for the flows pass. Landing-page promises can also be planned for the claims pass. The full or light plan records source files excluded from its AI review and their reasons.
+3. Deep. Route and sign-in rules for a named framework: Next.js or Vite with Supabase, Express, FastAPI, Flask, Django, Go net/http, gin, echo, chi, Rails, Laravel, Spring, Ktor, ASP.NET, axum, actix, Phoenix and Vapor.
+
+Stanch excludes recognized vendored, generated and build output: the folders `vendor`, `Pods`, `.gradle`, `.dart_tool`, `_build`, `DerivedData` and `.build`, and `target`, `deps`, `obj` and `bin` when a `Cargo.toml`, `pom.xml`, `mix.exs` or `.csproj` beside them shows they are build output, and generated names such as `*.pb.go`, `*_pb2.py`, `*.g.dart`, `*.freezed.dart` and `*.Designer.cs`. The report summarizes what it detected.
+
+### Ranking files for the AI passes
+
+`map.json` `entryPoints` lists the routes and handlers a small pattern table finds, each with its framework, file, line and `guard`. `guard` is `seen` when an auth marker (a decorator, attribute, middleware or filter name) sits near the route and `none-seen` when it does not. It is a heuristic and a lead for the AI pass, never a verdict. Each pass uses its own selection and ordering rules. See [Light and full modes](#light-and-full-modes). In a full or light plan, `scopePlan.notRead` lists source files excluded from the AI plan and their reasons (`test file`, `no entry point or risk word matched`, `below the light-check cut`). When coverage is available, the report shows up to 40 paths and counts the rest.
+
+### Dependency advisories
+
+With advisory checks enabled, Stanch uses npm audit for the root `package-lock.json` and may call osv-scanner for other supported files. If the root npm audit succeeds, Stanch skips osv-scanner findings for the root `package-lock.json` only, so it is not reported twice. Findings from any nested `package-lock.json` (for example `web/package-lock.json`) are kept, because npm audit never read those files. Supported files include package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lock, go.mod, requirements.txt, poetry.lock, Pipfile.lock, pdm.lock, pylock.toml, uv.lock, Cargo.lock, Gemfile.lock, composer.lock, pom.xml, gradle.lockfile, packages.lock.json, packages.config, pubspec.lock, mix.lock and conan.lock. Go is read from `go.mod`, because osv-scanner does not read `go.sum`. `requirements.txt` and `pom.xml` are manifests, so their versions are best effort. A Gradle build with no `gradle.lockfile` gives nothing to check.
+
+A dependency manifest with no lockfile in its own folder or a parent folder is reported as not checked, which makes the verdict inconclusive. That covers `package.json`, `composer.json`, `Gemfile`, `Cargo.toml`, `pubspec.yaml`, `pyproject.toml` (a `requirements.txt` counts), `Pipfile`, `mix.exs`, `build.gradle` and `build.gradle.kts`. Commit the lockfile, or for Gradle turn on dependency locking (`./gradlew dependencies --write-locks`), and scan again. One exception: in a Flutter, React Native or Expo app (the platform detection of the mobile checks), the Android wrapper files `android/build.gradle` and `android/app/build.gradle` (and `.kts`) beside the app's `pubspec.yaml` or `package.json` are not blockers. They are listed in `scan.json` `notApplicable` and in the report's "Check by hand" section (after "Not checked", left out when empty, never part of the verdict) with the command `cd android && ./gradlew dependencies --write-locks`, because the app's real dependencies are in `pubspec.lock` or the JS lockfile, which are checked. A plain Java or Kotlin app, or a Gradle file anywhere else, stays not checked.
+
+osv-scanner cannot read `Package.resolved` (Swift) or `Podfile.lock` (CocoaPods). When Trivy is installed, Stanch runs `trivy fs --scanners vuln --format json --quiet <file>` on them. Otherwise each file is reported as "not checked: osv-scanner cannot read it and Trivy is not installed", which makes the verdict inconclusive until it is checked. `bun.lockb` stays unread.
+
+Each dependency finding lists its advisories in the evidence with every alias osv-scanner gives, for example `GHSA-xxxx (CVE-2024-0001, PYSEC-2024-1)`, so a CVE search finds it. Up to five advisories are shown per package, with a count of the rest. Trivy names each vulnerability once, so that one id is printed. npm audit findings keep the GHSA id npm gives.
+
+### Mobile source checks
+
+These checks read source and config files in the scan scope, including eligible uncommitted files: Android (`AndroidManifest.xml`, `res/xml` network configs, `res/values` strings, `build.gradle` and `build.gradle.kts`), iOS (`Info.plist`), Expo (`app.json`, `app.config.*`, `.env` files), Flutter and native source, and Firebase rules. They skip test paths and Android `src/debug`. They never read a built app.
+
+| Check id | Finds |
+| --- | --- |
+| `secrets.mobile_bundled_key` | An `EXPO_PUBLIC_` variable named like a secret (not publishable or anon), a secret-named `String.fromEnvironment` or `--dart-define`, and a secret-named Info.plist key or Android string with a value. A Dart or native constant with a secret name and a literal is caught by `secrets.hardcoded_credential`. |
+| `config.mobile_token_storage` | A token, session, password or refresh value saved with AsyncStorage, SharedPreferences or UserDefaults. SecureStore, flutter_secure_storage, EncryptedSharedPreferences and Keychain are fine. |
+| `config.android_cleartext` | `usesCleartextTraffic` true, or a network security config that allows cleartext for every address or for a domain other than localhost. |
+| `config.ios_ats_exception` | `NSAllowsArbitraryLoads` true, or an insecure-http exception for a domain other than localhost. |
+| `config.tls_bypass` | An SSL error handler that continues, an always-true host name verifier, an empty trust manager, a Dart `badCertificateCallback` that returns true, and a Swift `URLCredential(trust:)` in a challenge handler (likely, not certain). |
+| `config.android_debuggable` | `android:debuggable="true"` in the main manifest, or `debuggable true` in a release build type. |
+| `db.firebase_rules_open` | Firestore or Storage rules with `allow ...: if true`, test-mode rules open until a date, Realtime Database `.read` or `.write` true, and a sign-in-only rule on a wildcard path. |
+| `config.firebase_public_key` | A Google API key (`AIza...`) that is the Firebase key field (`apiKey`, `API_KEY`, `current_key`) of one of three named client config files: `firebase_options.dart`, `google-services.json`, `GoogleService-Info.plist`. Low, never a blocker: these keys ship in every client by design. Advice is to restrict the key and rely on Firebase rules. Each key is judged by its own field, so `geminiApiKey` or `serverApiKey` in those files is still reported. A Firebase marker or `firebaseConfig` in any other file proves nothing: the same key shape anywhere else, a web `firebaseConfig` included, is reported as a hardcoded credential. In a `.env` file only the exact name `FIREBASE_API_KEY` (optionally prefixed `NEXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `EXPO_PUBLIC_` or `PUBLIC_`) is read as the public key. | low likely |
+
+Two things need judgement, so Stanch hands them to the AI passes through `map.json` `mobile` and does not decide them itself. `mobile.premiumHints` lists places where the app decides premium or purchase state on the device, and the money-data pass checks whether the server or a database rule enforces it (`ai.money-data.client_only_premium`). `mobile.deepLinks` lists declared deep links with their `autoVerify` state, and the access pass checks whether the handler skips sign-in or trusts the link's parameters (`ai.access.mobile_deeplink_no_auth`).
 
 ## What leaves the computer
 
 1. The code Claude reads goes to Anthropic under your own Claude terms, as in any Claude Code session.
 2. `npm audit` sends package names and versions to your npm registry, which is `registry.npmjs.org` by default.
-3. `osv-scanner`, when installed, sends package names and versions to `api.osv.dev`. Both hosts are declared in `plugin.json` under `network.hosts`.
-4. Nothing goes to Nyladic. Stanch has no server and no account.
+3. `osv-scanner`, when installed, sends package names and versions to `api.osv.dev`.
+4. `trivy`, when installed, downloads its vulnerability database from `ghcr.io` and `mirror.gcr.io`. It sends no package names. All four hosts are declared in `plugin.json` under `network.hosts`.
+5. Nothing goes to Nyladic. Stanch has no server and no account.
 
 ## Limits
 
-1. Stanch reads code only. It cannot see your Supabase dashboard, hosting settings or live environment values, and marks what depends on them as unknown.
+1. Stanch reads project files and git history. It cannot inspect dashboards, hosting settings or runtime environment values. Findings that depend on unseen information can remain uncertain.
 2. It does not run your app or attack it.
 3. AI passes can miss things and can be wrong. Likely findings are a prompt to look.
 4. A pass file list is at most 25 files for each shard, ordered by risk.
@@ -140,7 +210,7 @@ Paths in a fix scope are compared as the file system does. They are case-sensiti
 
 ## Supported stacks
 
-Next.js or Vite with Supabase gets every check. Any other stack gets the generic checks only, such as leaked keys, CI settings, Docker settings, dependency advisories and promises. The report says so and the verdict is `inconclusive` unless a blocker is found.
+Next.js or Vite with Supabase gets the deepest stack-specific checks. Other stacks get the applicable generic checks and language-specific rules. The verdict depends on coverage and findings, not the stack name. A complete full run on another stack can receive `go`.
 
 ## Ids and help
 
@@ -153,3 +223,7 @@ Stanch is free and runs on your own Claude. Most of this you can fix yourself, a
 Stuck on anything, a key to rotate, a dashboard setting, a fix that will not pass? Write to hello@nyladic.com. A person reads every message and replies within two days.
 
 Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the repository link and we will run the check for you.
+
+## Noted, not counted
+
+Some scan results are explained but never counted, so they cannot change a verdict: a test-mode payment key (a `sk_test_` style key) in a test path, a Firebase client key (public by design, with a pointer to the Firebase rules finding when there is one; only the key field of a named client config file; a web `firebaseConfig` in a source file is reported). They appear in the report under "Noted, not counted". A downgrade needs the value's kind and its location to agree, never the location alone: a live key in a test folder keeps its full severity, a test key outside tests stays low, a weak default database password in a compose file is at most low only when the database port is bound to loopback or not published. Server keys (service role, live payment, AI provider keys), real credentials in git history, signing secrets, auth library keys and peppers, and default passwords on a production path stay at their full severity.

@@ -1,6 +1,6 @@
 // Real configuration: file names and paths, size and time limits, tunable thresholds, exit codes, environment variable names, and values that two or more modules share.
 
-import type { Severity, PassName, WhoKey, Confidence, Status, KeyPattern } from './types.js';
+import type { Severity, PassName, FindingClass, WhoKey, Confidence, Status, KeyPattern } from './types.js';
 import { STATUS_VALUES } from './types.js';
 
 export const STANCH_DIR = '.stanch';
@@ -12,6 +12,10 @@ export const FILES = {
   lock: 'state.lock',
   scan: 'scan.json',
   map: 'map.json',
+  baseline: 'baseline.json',
+  earlier: 'earlier.json',
+  carried: 'carried.json',
+  checklist: 'checklist.json',
   gitignore: '.gitignore',
 } as const satisfies Record<string, string>;
 
@@ -88,6 +92,8 @@ export const OSV_VERSION_TIMEOUT_MS = 10000;
 export const OSV_SCAN_TIMEOUT_MS = 120000;
 export const OSV_MAX_BUFFER = 64 * 1024 * 1024;
 export const OSV_IDS_SHOWN = 5;
+/** Room for five advisories with all their aliases on a dependency finding. */
+export const ADVISORY_EVIDENCE_MAX_LENGTH = 700;
 export const MIN_LIVE_VALUE_LENGTH = 12;
 export const GIT_LS_FILES_TIMEOUT_MS = 20000;
 export const GIT_CHECK_IGNORE_TIMEOUT_MS = 10000;
@@ -140,11 +146,20 @@ export const SCOPE_VERSION = 1;
 export const GUARD_ERROR_MAX_LENGTH = 80;
 export const DEFAULT_SUGGESTIONS = 3;
 export const PEM_BLOCK = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----([\s\S]*?)(?:-----END \1-----|$)/g;
-export const CREDENTIAL_ASSIGN = /\b([A-Za-z0-9_]*(?:secret|passw(?:or)?d|api_?key|token|private_?key)[A-Za-z0-9_]*)\s*[:=]\s*(['"`])([^'"`\n]{8,200})\2/gi;
+export const CREDENTIAL_ASSIGN = /\b([A-Za-z0-9_]*(?:secret|passw(?:or)?d|api_?key|token|private_?key|pepper)[A-Za-z0-9_]*)\s*[:=]\s*(['"`])([^'"`\n]{8,200})\2/gi;
 
 /** A pass whose file list is longer than this is split into shards, one subagent each. */
 export const SHARD_MAX = 25;
 export const AI_PASSES: readonly PassName[] = ['access', 'money-data', 'flows', 'claims', 'logic', 'general'];
+
+/**
+ * The finding classes a pass owns in the files it reads. The general pass is told, for its own files, which specialist pass
+ * covers which classes there, so it does not raise them again. money-data owns none: its payment and data findings are filed
+ * under flows, database and secrets, which other passes own too, and a class alone cannot tell them apart.
+ */
+export const PASS_OWNS: Readonly<Record<PassName, readonly FindingClass[]>> = {
+  access: ['auth', 'database'], 'money-data': [], flows: ['flows'], claims: ['claims'], logic: ['logic'], general: [],
+};
 export const MIN_WHY_NOT_PUBLIC_LENGTH = 8;
 export const MIN_SCENARIO_LENGTH = 20;
 export const MAX_SCENARIO_LENGTH = 400;
@@ -187,10 +202,11 @@ export const MAX_SHOWN_OUTCOME_LENGTH = 40;
 export const CHECK_IDS: string[] = [
   'secrets.service_role_browser', 'secrets.key_pattern', 'secrets.webhook_secret', 'secrets.hardcoded_credential', 'secrets.key_in_history',
   'db.rls_missing', 'db.policy_true_hint', 'db.bucket_public_hint', 'db.update_no_check', 'db.security_definer', 'db.view_no_invoker', 'db.storage_objects_policy', 'db.user_metadata_trust',
-  'auth.service_role_no_identity', 'auth.client_admin_gate', 'flows.link_unresolved', 'flows.payment_catch_swallowed', 'config.cors_credentials', 'config.env_exposed', 'config.supabase_auth', 'config.source_maps', 'config.debug_mode', 'config.dependency_advisory',
+  'auth.service_role_no_identity', 'auth.client_admin_gate', 'flows.link_unresolved', 'flows.payment_catch_swallowed', 'config.cors_credentials', 'config.cors_any_origin', 'config.env_exposed', 'config.supabase_auth', 'config.source_maps', 'config.debug_mode', 'config.dependency_advisory',
   'ci.pr_target_checkout', 'ci.fork_secrets', 'ci.write_all', 'ci.unpinned_action', 'secrets.env_committed', 'db.query_injection', 'config.url_localhost_fallback',
   'config.next_ignore_errors', 'config.docker_root', 'config.docker_secret', 'config.docker_copy_all', 'config.docker_latest', 'config.compose_secret', 'config.hosting_headers',
   'db.policy_owner_missing', 'db.storage_bucket_open_write', 'db.definer_executable',
+  'secrets.mobile_bundled_key', 'config.mobile_token_storage', 'config.android_cleartext', 'config.ios_ats_exception', 'config.tls_bypass', 'config.android_debuggable', 'db.firebase_rules_open', 'config.firebase_public_key',
   'deploy.html_long_cache', 'deploy.sw_caches_private', 'deploy.migration_replay', 'deploy.nginx_root_repo', 'deploy.nginx_dotfiles',
 ];
 
@@ -227,3 +243,12 @@ export const KEY_PATTERNS: readonly KeyPattern[] = [
   { type: 'jwt', label: 'JWT', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, kind: 'jwt' },
   { type: 'private_key', label: 'Private key block', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g, kind: 'pem' },
 ];
+
+/** A re-check asks for a full check when more than this share of the planned files changed. A judgement, not a measurement. */
+export const RECHECK_MAX_SHARE = 1 / 3;
+/** A finding's code counts as changed when any of the lines this far above or below it changed. */
+export const WINDOW_LINES = 3;
+/** From this many files to review, the estimate adds the large-app plan wording. */
+export const BIG_APP_FILES = 150;
+/** A review batch is one message of at most this many foreground subagents. */
+export const BATCH_MAX = 6;

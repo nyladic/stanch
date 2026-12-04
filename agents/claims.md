@@ -25,6 +25,8 @@ Rules:
 
 Judge each claim as `kept`, `broken` or `cannot_tell`. Record every claim in `claims` (see the claims entry below). A broken claim also becomes a finding in class `claims` (high if it promises security, privacy or payment safety, else medium). If you raise a likely critical and then cannot settle the claim, give the finding `"claim_id"` and mark the claim cannot_tell.
 
+Promises and findings. You see only the scan findings in your list, not what the other passes find, so check every promise against the code you read and against those findings: a promise that a finding contradicts (for example "passwords are hashed with bcrypt" next to a weak password hash) is `broken`, not `kept`, and the note names the finding. Stanch also links promises to the findings of the other passes after the merge, for a short list of subjects (password hashing, rate limiting, encryption in transit, row-level security, admin-only access, secrets kept out of code, webhook verification). That link is a heuristic on words, so it is a backstop and does not replace your own check.
+
 Every promise about access control in the README or landing page, such as "RLS on every table" or "only admins can", is a claim for you. Check it against all migrations and the code that enforces it, not a sample.
 Claims that cannot be checked from code, such as uptime, SLAs and certifications, are always `cannot_tell` with a one-line reason in `note`. They are never `kept` or `broken`.
 
@@ -47,3 +49,5 @@ Read every file in your shard before you deep-dive: first open each listed file 
 Write your shard file as one envelope. Copy `fingerprint` from scan.json exactly:
 {"stanch":"0.1","kind":"ai","pass":"claims","shard":1,"status":"done|partial|failed","fingerprint":"<from scan.json>","scope":["files you read"],"excluded":[{"path":"","why":""}],"errors":[],"claims":[],"findings":[{"id":"C-001","check":"ai.claims.<stable-slug>","resource":"table, route, bucket, key name or file","class":"claims","severity":"critical|high|medium|low","confidence":"certain|likely","file":"path","line":1,"title":"short","why":"one plain sentence, no jargon","who_acts":"code|supabase|payments|provider|hosting","first_action":"plain verb phrase, at most 14 words","evidence":"masked text","fix":"one or two sentences","sources":["ai:claims"],"same_as":"optional scan id"}]}
 Reply with one line: the path and the finding count.
+
+When your prompt carries a re-check checklist (earlier open findings in your files), answer every item first. If a finding you raise is the same problem as a listed item, set `"same_as"` to that item's id: it must be in the same file, and an id from another file is rejected. Never raise a listed item again without `same_as`; the report counts those. A listed finding may be wrong: judge it from the code.

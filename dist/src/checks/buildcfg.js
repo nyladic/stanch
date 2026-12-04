@@ -56,7 +56,7 @@ function declaredPairs(keyword, rest) {
         return [rest.trim()];
     if (!rest.includes('='))
         return [rest.replace(/\s+/, '=')];
-    return [...rest.matchAll(/([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)].map((pair) => `${pair[1] ?? ''}=${pair[2] ?? ''}`);
+    return [...rest.matchAll(/(?<!\w)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)].map((pair) => `${pair[1] ?? ''}=${pair[2] ?? ''}`);
 }
 function bakedSecretFinding(ctx, file, raw, index, keyword, name, literal) {
     return mk(ctx, { check: 'config.docker_secret', resource: name, severity: 'high', confidence: literal ? 'certain' : 'likely', file: file.rel, line: index + 1,
@@ -145,6 +145,23 @@ function dockerfile(ctx, file, out) {
     }
 }
 // ---- compose
+const DB_PASSWORD_NAME = /(?:POSTGRES|MYSQL|MARIADB|MONGO(?:DB)?|REDIS|MSSQL|DB|DATABASE)[A-Z0-9_]*(?:PASSWORD|PASSWD|PASS)\b/i;
+const DB_PORTS = new Set(['5432', '3306', '27017', '6379', '1433']);
+const LOOPBACK_HOST = /^(?:127\.\d+\.\d+\.\d+|localhost|\[?::1\]?)$/i;
+/** Whether a database port is published on every interface: a short mapping without a loopback host, or a long one without host_ip. */
+function databasePublishedOnAllInterfaces(lines) {
+    return lines.some((raw, i) => {
+        const entry = /^\s*-\s*['"]?([\w.:[\]/]+)['"]?\s*(?:#.*)?$/.exec(raw)?.[1];
+        if (entry !== undefined && ((/\d/.test(entry) && entry.includes(':')) || /^\d+(?:\/\w+)?$/.test(entry))) {
+            const parts = entry.replace(/\/(?:tcp|udp)$/, '').split(':');
+            const container = parts[parts.length - 1] ?? '';
+            if (DB_PORTS.has(container) && !(parts.length === 3 && LOOPBACK_HOST.test(parts[0] ?? '')))
+                return true;
+        }
+        const target = /^\s*(?:-\s*)?target:\s*(\d+)/.exec(raw)?.[1];
+        return target !== undefined && DB_PORTS.has(target) && !lines.slice(Math.max(0, i - 4), i + 5).some((l) => /host_ip:\s*['"]?(?:127\.|localhost|::1)/i.test(l));
+    });
+}
 function compose(ctx, file, out) {
     file.lines.forEach((raw, index) => {
         const match = /^\s*(?:-\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|:\s)\s*(.*?)\s*$/.exec(raw.replace(SHELL_COMMENT, ''));
@@ -158,7 +175,9 @@ function compose(ctx, file, out) {
             return;
         ctx.masker.register(literal, 'compose value');
         const looksReal = matchLine(literal).some((hit) => hit.kind !== 'test') || (literal.length >= REAL_SECRET_MIN_LENGTH && /\d/.test(literal) && /[A-Za-z]/.test(literal));
-        out.push(mk(ctx, { check: 'config.compose_secret', resource: name, severity: looksReal ? 'high' : 'medium', confidence: looksReal ? 'likely' : 'certain', file: file.rel, line: index + 1,
+        // A weak default database password is at most low when the database port is bound to loopback or not published at all.
+        const isLocalDatabase = !looksReal && DB_PASSWORD_NAME.test(name) && !databasePublishedOnAllInterfaces(file.lines);
+        out.push(mk(ctx, { check: 'config.compose_secret', resource: name, severity: looksReal ? 'high' : isLocalDatabase ? 'low' : 'medium', confidence: looksReal ? 'likely' : 'certain', file: file.rel, line: index + 1,
             title: `Compose file sets ${name} inline, so the secret sits in the repository`, evidence: raw.replace(literal, '[value]'),
             fix: 'Reference an environment variable (${NAME}) or an env_file that is not committed, and rotate the value if it was real.' }));
     });

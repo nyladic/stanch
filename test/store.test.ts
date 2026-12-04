@@ -274,7 +274,7 @@ test('report picks up a real git rename and keeps the id', async () => {
   assert.equal(s.get('S-001')!.file, 'db/m.sql');
 });
 
-test('ids do not depend on merge order: the anchor is the scan finding\'s own text, else the sorted evidence', async () => {
+test('ids do not depend on merge order: the anchor is the scan finding\'s own text, else the lead\'s own evidence (the smallest line when members are equal)', async () => {
   const { mergeFindings } = await import('../src/report/merge.js');
   const { canonicalBase } = await import('../src/store/index.js');
   const scanF = f({ id: 'a', check: 'db.rls_missing', resource: 'public.t', sources: ['scan:db.rls_missing'], evidence: 'create table public.t' });
@@ -289,4 +289,13 @@ test('ids do not depend on merge order: the anchor is the scan finding\'s own te
   const y = f({ id: 'y', check: 'ai.access.y', resource: 'r', sources: ['ai:flows'], evidence: 'first' });
   assert.deepEqual(keys([x, y]), keys([y, x]));
   assert.equal(mergeFindings([x, y])[0]!.anchor, 'first');
+});
+
+test('two findings with empty anchors in one file stay two findings with two ids', () => {
+  const s = open(tmp());
+  const empty = (line: number) => ({ ...f(), line, evidences: [], evidence: '', anchor: '' });
+  const r = run(s, [empty(10), empty(20)]);
+  assert.deepEqual(r.ids, ['S-001', 'S-002']);
+  assert.deepEqual(run(s, [empty(11), empty(21)]).ids, ['S-001', 'S-002']);
+  s.close();
 });

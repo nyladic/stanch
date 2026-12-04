@@ -6,6 +6,7 @@ import { withUnixLineEndings } from './text.js';
 import { canonicalPath, isSamePath } from './paths.js';
 import { GIT_DEFAULTS, MAX_HISTORY_LINE_LENGTH, MAX_HISTORY_ERROR_LENGTH } from './config.js';
 import { GIT_GIT_TIMEOUTS_MS } from './config.js';
+import { maskThenCut } from './secret.js';
 /** Git settings that keep output stable and stop a repository's own config from running programs. */
 const GIT_SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false'];
 /** Lock files and bundles whose added lines are noise, not secrets someone typed. */
@@ -50,7 +51,7 @@ export function historyAdditions(root) {
         '.', ...HISTORY_EXCLUDES.map((pattern) => `:(exclude)${pattern}`)]);
     if (result.error !== undefined || result.status !== 0) {
         const reason = [result.error?.message, result.stderr].find(Boolean) ?? 'git log failed';
-        return { ok: false, error: reason.slice(0, MAX_HISTORY_ERROR_LENGTH), adds: [] };
+        return { ok: false, error: maskThenCut(reason, MAX_HISTORY_ERROR_LENGTH), adds: [] };
     }
     return { ok: true, adds: parseAdditions(result.stdout) };
 }

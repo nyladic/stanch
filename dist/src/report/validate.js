@@ -2,6 +2,7 @@
 import { CLASS_VALUES, CONFIDENCE_VALUES, ENVELOPE_STATUS_VALUES, OUTCOME_VALUES, SEVERITY_VALUES } from '../types.js';
 import { MAX_PROBLEMS_PER_DROP, MAX_SHOWN_OUTCOME_LENGTH } from '../config.js';
 import { isRecord } from '../parse.js';
+import { maskThenCut } from '../secret.js';
 // Phase 3 moves these into config.ts.
 const ENVELOPE_VERSION = '0.1';
 const REQUIRED_TEXT_FIELDS = ['id', 'check', 'resource', 'title', 'file'];
@@ -46,7 +47,7 @@ export function normalizeOutcome(value) {
     const normalized = value.trim().toLowerCase().replace(/\s+/g, '_');
     return isOneOf(OUTCOME_VALUES, normalized) ? normalized : value;
 }
-const shownOutcome = (outcome) => (outcome === undefined ? 'undefined' : JSON.stringify(outcome).slice(0, MAX_SHOWN_OUTCOME_LENGTH));
+const shownOutcome = (outcome) => (outcome === undefined ? 'undefined' : maskThenCut(JSON.stringify(outcome), MAX_SHOWN_OUTCOME_LENGTH));
 /** What is wrong with one claim answer in an envelope. Empty when the answer is usable. */
 export function validateClaim(candidate, index) {
     if (!isRecord(candidate))
@@ -121,14 +122,27 @@ function withSource(pass, finding) {
     const hasNoSources = sources === undefined || (Array.isArray(sources) && sources.length === 0);
     return hasNoSources ? { ...finding, sources: [`ai:${pass}`] } : finding;
 }
+// A pass name used as a class. The model sometimes writes the name of the access pass where the class auth belongs.
+// It is the one name that can only mean one class, so it is read as that class and the report says so.
+const CLASS_FROM_PASS_NAME = { access: 'auth' };
+function withClassName(candidate, index, notes) {
+    if (!isRecord(candidate))
+        return candidate;
+    const named = typeof candidate['class'] === 'string' ? CLASS_FROM_PASS_NAME[candidate['class']] : undefined;
+    if (!named)
+        return candidate;
+    notes.push(`findings[${index}].class ${String(candidate['class'])} read as ${named}`);
+    return { ...candidate, class: named };
+}
 // For an AI envelope: structural problems make the whole envelope unfinished, but
 // a bad single finding or claim is dropped on its own and reported in `dropped`.
 export function salvageShape(shape, pass) {
     const findings = [];
     const claims = [];
     const dropped = [];
+    const notes = [];
     shape.findings.forEach((raw, index) => {
-        const candidate = withSource(pass, raw);
+        const candidate = withClassName(withSource(pass, raw), index, notes);
         if (isFinding(candidate))
             findings.push(candidate);
         else
@@ -141,11 +155,11 @@ export function salvageShape(shape, pass) {
         else
             dropped.push(droppedNote(validateClaim(candidate, index)));
     });
-    return { findings, claims, dropped };
+    return { findings, claims, dropped, notes };
 }
 export function salvageEnvelope(env, spec) {
     const read = readEnvelope(env, spec, 'shape');
     if (!read.ok)
-        return { errors: read.problems, findings: [], claims: [], dropped: [] };
+        return { errors: read.problems, findings: [], claims: [], dropped: [], notes: [] };
     return { errors: [], ...salvageShape(read.shape, spec.pass) };
 }

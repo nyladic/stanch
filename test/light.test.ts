@@ -137,3 +137,9 @@ test('docs: README and reference explain both modes and the light flag', () => {
   for (const d of ['README.md', 'docs/reference.md']) { const t = fs.readFileSync(path.join(root, d), 'utf8'); assert.match(t, /\/stanch:check full/, d); assert.match(t, /Light/i, d); }
   assert.match(fs.readFileSync(path.join(root, 'docs/reference.md'), 'utf8'), /node dist\/bin\/stanch\.js scan \. --light/);
 });
+test('skill: full yes starts at once, so a headless run never stops at the plan warning', () => {
+  const s = fs.readFileSync(path.join(root, 'skills/check/SKILL.md'), 'utf8');
+  assert.match(s, /`\/stanch:check full yes`/);
+  assert.match(s, /With the words `full` and `yes`[^\n]*do not wait/i);
+  for (const d of ['README.md', 'docs/reference.md']) assert.match(fs.readFileSync(path.join(root, d), 'utf8'), /\/stanch:check full yes/, d);
+});

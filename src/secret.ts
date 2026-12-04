@@ -35,7 +35,9 @@ const KNOWN: [string, RegExp, boolean?][] = [
 // (a value opened with \" inside a JSON string ends at \" and skips \\\"). A quote that never closes masks to the end of the line.
 const KEYPART = String.raw`(\\?["']?)(?<![\w.-])([A-Za-z0-9_.-]+)(\\?["']?)(\s*[:=]\s*)`;
 
-const QA = String.raw`\\(?<aq>["'\x60])(?<av>(?:\\\\\\[^\n]|\\(?!\k<aq>)|[^\\\n])*?)\\\k<aq>`;
+// Linear: at every position at most one of the three alternatives applies (three backslashes and a character; a backslash that
+// does not start that and is not followed by the quote; any other character), so a failed match cannot be retried another way.
+const QA = String.raw`\\(?<aq>["'\x60])(?<av>(?:\\\\\\[^\n]|(?!\\\\\\[^\n])\\(?!\k<aq>)|[^\\\n])*?)\\\k<aq>`;
 
 const QB = String.raw`(?<bq>["'\x60])(?<bv>(?:\\[^\n]|[^\\\n])*?)\k<bq>`;
 
@@ -43,7 +45,37 @@ const QC = String.raw`(?<ce>\\?)(?<cq>["'\x60])(?<cv>[^\n]*)`;
 
 const BARE = String.raw`(?![{(\s])(?<bare>\$\{[^}\s]*\}|(?:\[masked\]|[^\s"'\x60,;)}\]&])+)`;
 
-const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#"'`<>]+)@/gi;
+// scheme://userinfo@ found without a regex, so a scheme of any length is read and the work stays linear: every "://" is found with
+// indexOf, its scheme run is walked back once, and its userinfo run forward once (neither run can contain "/", so runs never overlap).
+// Same matches as /\b([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#"'`<>]+)@/gi.
+const SCHEME_CHAR = /[a-z0-9+.-]/i;
+const LETTER = /[a-z]/i;
+const WORD = /\w/;
+const USERINFO_CHAR = /[^\s/?#"'`<>]/;
+function replaceUserinfo(text: string, replace: (match: string, scheme: string, info: string) => string): string {
+  let out = '';
+  let last = 0;
+  let from = 0;
+  for (;;) {
+    const colon = text.indexOf('://', from);
+    if (colon === -1) break;
+    from = colon + 3;
+    let runStart = colon;
+    while (runStart > last && SCHEME_CHAR.test(text.charAt(runStart - 1))) runStart--;
+    let start = runStart;
+    while (start < colon && !(LETTER.test(text.charAt(start)) && (start === 0 || !WORD.test(text.charAt(start - 1))))) start++;
+    if (start === colon) continue;
+    let end = from;
+    while (end < text.length && USERINFO_CHAR.test(text.charAt(end))) end++;
+    let at = end - 1;
+    while (at >= from + 1 && text.charAt(at) !== '@') at--;
+    if (at < from + 1 || text.charAt(at) !== '@') continue;
+    out += text.slice(last, start) + replace(text.slice(start, at + 1), text.slice(start, from), text.slice(from, at));
+    last = at + 1;
+    from = last;
+  }
+  return out + text.slice(last);
+}
 
 // Stanch's own redaction tokens, and nothing else, count as already masked. "..." in a value is part of the value.
 const TOKEN = MASK_TOKEN_SOURCE;
@@ -68,12 +100,11 @@ export function isCredentialKey(key: string): boolean {
   if (p.some((x) => CREDENTIAL_WORDS.has(x))) return true;
   return CREDENTIAL_WORD_SEQUENCES.some((seq) => p.some((_, i) => seq.every((w, j) => p[i + j] === w)));
 }
-const PAIR = new RegExp(`${KEYPART}(?:(${TOKEN})|${QA}|${QB}|${QC}|${BARE})`, 'g');
 
 /** One pass over text. Every non-placeholder secret is reported through `hit(label)` and replaced by its masked form. */
 export function sweepSecrets(text: unknown, onHit?: (label: string) => void): string {
   const hit = (label: string): void => { onHit?.(label); };
-  let out = asText(text).replace(USERINFO, (m: string, scheme: string, info: string) => {
+  let out = replaceUserinfo(asText(text), (m: string, scheme: string, info: string) => {
     if (info === MASKING.harmlessUserinfo) return m;
     const pw = info.includes(':') ? info.slice(info.indexOf(':') + 1) : info;
     if (isPlaceholderValue(pw) || done(`[${info}]`) || info === '[userinfo masked]') return m;
@@ -84,24 +115,37 @@ export function sweepSecrets(text: unknown, onHit?: (label: string) => void): st
     out = out.replace(new RegExp(re.source, re.flags), (m: string) => { if (done(m)) return m; hit(type); return whole ? '[private key masked]' : maskValue(m, type); });
   }
   // exec loop: a non-credential key must not swallow a credential pair that sits inside its value
-  const re = new RegExp(PAIR.source, 'g');
-  let res = ''; let at = 0; let m: RegExpExecArray | null;
-  while ((m = re.exec(out))) {
-    const [all, q1 = '', key = '', q2 = '', sep = '', tok] = m;
+  // The key is read first and its value only when the key names a credential. One regex over key and value made every non-credential
+  // key (a=a=a=...) swallow the whole rest of the text as its bare value, and the search then restarted just after it: quadratic.
+  const keys = new RegExp(KEYPART, 'g');
+  const values = new RegExp(`(?:(${TOKEN})|${QA}|${QB}|${QC}|${BARE})`, 'y');
+  let res = ''; let at = 0; let km: RegExpExecArray | null;
+  while ((km = keys.exec(out))) {
+    const [keyAll, q1 = '', key = '', q2 = '', sep = ''] = km;
+    const resume = km.index + q1.length + key.length + q2.length + sep.length || km.index + 1;
+    if (!isCredentialKey(key)) { keys.lastIndex = resume; continue; }
+    values.lastIndex = km.index + keyAll.length;
+    const m = values.exec(out);
+    if (!m) { keys.lastIndex = km.index + 1; continue; }
+    const all = keyAll + m[0];
+    const tok = m[1];
     const g = m.groups ?? {};
     const bare = g['bare'];
     const open: [string, string, string, string | null] | null = g['aq'] ? ['\\', g['aq'], g['av'] ?? '', '\\'] : g['bq'] ? ['', g['bq'], g['bv'] ?? '', ''] : g['cq'] ? [g['ce'] ?? '', g['cq'], g['cv'] ?? '', null] : null;
     const v = tok ?? open?.[2] ?? bare ?? '';
-    if (!isCredentialKey(key) || (bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) { re.lastIndex = m.index + q1.length + key.length + q2.length + sep.length || m.index + 1; continue; }
+    if ((bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) { keys.lastIndex = resume; continue; }
     hit(`${key} value`);
     const masked = maskValue(v);
-    res += out.slice(at, m.index) + `${q1}${key}${q2}${sep}${open ? `${open[0]}${open[1]}${masked}${open[3] === null ? '' : `${open[3]}${open[1]}`}` : masked}`;
-    at = m.index + all.length;
+    res += out.slice(at, km.index) + `${q1}${key}${q2}${sep}${open ? `${open[0]}${open[1]}${masked}${open[3] === null ? '' : `${open[3]}${open[1]}`}` : masked}`;
+    at = km.index + all.length;
+    keys.lastIndex = at;
   }
   return res + out.slice(at);
 }
 
 export const maskSecrets = (text: unknown): string => sweepSecrets(text);
+/** Mask first, then cut: a cut inside a secret would leave a piece no masker can recognise. */
+export const maskThenCut = (text: unknown, max: number): string => sweepSecrets(text).slice(0, max);
 /** What looks like a credential in text, as readable labels (never the value). */
 export function secretLabels(text: unknown): string[] { const l: string[] = []; sweepSecrets(text, (x) => l.push(x)); return l; }
 /** Mask the string value of a credential-named key in parsed data; null when the key is not a credential key or the value is fine. */
@@ -124,5 +168,21 @@ export function jwtPayload(jwt: string): Record<string, unknown> | null {
 
 /** Loose placeholder test for scan matches (substring). secret.ts `isPlaceholderValue` is the exact one used when masking. */
 export function isPlaceholder(v: string): boolean {
-  return /x{6,}|your[_-]|example|placeholder|changeme|<[^>]+>|0{10,}|\$\{|process\.env|os\.environ/i.test(v);
+  return /x{6,}|your[_-]|example|placeholder|changeme|<[^<>]+>|0{10,}|\$\{|process\.env|os\.environ/i.test(v);
+}
+
+const EXAMPLE_FILLER = /^(?:change[-_ ]?me|your[-_ .].*|x+|\*+|<.*>|\$\{.*\}|example|dummy|test|testing|sample|placeholder|fake|none|null|todo|secret|password|replace[-_ ].*|insert[-_ ].*|enter[-_ ].*|\.\.\.)$/i;
+
+const squash = (v: string): string => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Is this the value of an example or template file that only stands in for a real one: empty, changeme,
+ * your-..., xxx, <...>, example, dummy, test, or the variable's own name? Never a live secret.
+ */
+export function isExamplePlaceholder(value: string, key = ''): boolean {
+  const v = value.trim().replace(/^['"]|['"]$/g, '');
+  const urlPassword = /^[a-z][\w+.-]*:\/\/[^/\s:@]*:([^@\s]*)@/i.exec(v)?.[1];
+  if (urlPassword !== undefined && urlPassword !== v && isExamplePlaceholder(urlPassword, key)) return true;
+  if (!v || isPlaceholder(v) || isPlaceholderValue(v) || EXAMPLE_FILLER.test(v)) return true;
+  return key !== '' && squash(v) === squash(key);
 }

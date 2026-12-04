@@ -1,6 +1,7 @@
 import { mk, lineOf } from '../finding.js';
 import type { Ctx, Finding, Route, SrcFile } from '../types.js';
-import { isJs, hasUseClient, patternRegex } from '../context.js';
+import { isJs, hasUseClient } from '../context.js';
+import { routeMatcher } from '../matchers.js';
 import { escapeRegExp } from '../text.js';
 
 const SESSION_CHECK = /\b(?:getUser|getSession|getServerSession|getToken|jwtVerify|verifyToken|currentUser)\s*\(|\bauth\s*\(\s*\)|auth\.getUser|auth\.getSession/;
@@ -78,7 +79,7 @@ function checkClientAdminGate(ctx: Ctx, file: SrcFile, apiRoutes: readonly Route
   const adminLine = file.lines.findIndex((line) => ADMIN_LINE.test(line));
   if (adminLine < 0 || !CLIENT_ROLE_STATE.test(file.text)) return null;
   const fetchedPaths = [...file.text.matchAll(FETCHED_API_PATH)].map((m) => m[1] ?? '');
-  const matched = fetchedPaths.map((url) => apiRoutes.find((r) => patternRegex(r.path).test(url))).filter((r): r is Route => r !== undefined);
+  const matched = fetchedPaths.map((url) => apiRoutes.find((r) => routeMatcher(r.path)(url))).filter((r): r is Route => r !== undefined);
   const isGuarded = matched.length > 0 && matched.every((route) => {
     const text = ctx.byRel.get(route.file)?.text ?? '';
     return hasIdentity(text) && ADMIN_CHECK_TEXT.test(text);

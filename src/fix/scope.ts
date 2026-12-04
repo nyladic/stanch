@@ -2,6 +2,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { git } from '../git.js';
+import { globMatcher } from '../matchers.js';
 import { readJsonFile } from '../fsutil.js';
 import { parseFixScope } from '../parse.js';
 import type { FixScope } from '../types.js';
@@ -23,20 +24,7 @@ const CASE_INSENSITIVE_PLATFORMS: readonly string[] = ['darwin', 'win32'];
 
 const SCOPE_MIGRATIONS = '**/migrations/**';
 
-/** Glob to RegExp: ** crosses folders, * and ? do not. */
-export function globRe(glob: string): RegExp {
-  let pattern = '';
-  for (let index = 0; index < glob.length; index++) {
-    const char = glob.charAt(index);
-    if (char === '*' && glob.charAt(index + 1) === '*') {
-      if (glob.charAt(index + 2) === '/') { pattern += '(?:.*/)?'; index += 2; } else { pattern += '.*'; index += 1; }
-    } else if (char === '*') pattern += '[^/]*';
-    else if (char === '?') pattern += '[^/]';
-    else pattern += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${pattern}$`, 'i');
-}
-const matches = (globs: readonly string[], rel: string): boolean => globs.some((glob) => globRe(glob).test(rel));
+const matches = (globs: readonly string[], rel: string): boolean => globs.some((glob) => globMatcher(glob)(rel));
 export const normRel = (p: unknown): string => path.posix.normalize(String(p).split(path.sep).join('/')).replace(/^\.\//, '');
 
 export function buildScope({ id, finding, base, branch, projectDir }: { id: string; finding: { file?: string | undefined; class?: string | undefined }; base: string; branch: string; projectDir: string }): FixScope {

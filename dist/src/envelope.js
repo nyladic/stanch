@@ -10,7 +10,7 @@ import { maskSecrets } from './secret.js';
 import { TEMP_SUFFIX, JSON_SUFFIX } from './config.js';
 /** Files Stanch itself keeps in .stanch and writes already masked. Everything else (ai-*.json shards of any layout,
  * verify-*.json, *.tmp leftovers, any unknown file) may hold what an agent or an interrupted run left raw. */
-const OWN_FILES = new Set(['scan.json', 'map.json', 'state.json', 'events.jsonl', 'state.lock', 'report.md', 'report.html', '.gitignore']);
+const OWN_FILES = new Set(['scan.json', 'map.json', 'baseline.json', 'earlier.json', 'carried.json', 'checklist.json', 'state.json', 'events.jsonl', 'state.lock', 'report.md', 'report.html', '.gitignore']);
 const isMissing = (cause) => cause instanceof Error && 'code' in cause && cause.code === 'ENOENT';
 const restrict = (file) => { if (posix)
     fs.chmodSync(file, MODES.file); };

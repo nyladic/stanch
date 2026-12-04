@@ -4,11 +4,17 @@ const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const PR_HEAD_REFERENCE = /github\.event\.pull_request\.head\.(?:sha|ref|repo)|github\.head_ref|github\.event\.workflow_run\.head_(?:sha|branch|repository)|refs\/pull\/[^\s'"]*\/(?:head|merge)/;
 const PULL_REQUEST_TARGET = /\bpull_request_target\b/;
 const CHECKOUT_INPUT_LINE = /^\s*(?:ref|repository)\s*:/;
-const CHECKOUT_COMMAND_LINE = /\b(?:run|git|gh)\b.*\b(?:checkout|fetch|pr checkout)\b/;
+const CHECKOUT_KEYWORD = /\b(?:run|git|gh)\b/;
+const CHECKOUT_VERB = /\b(?:checkout|fetch|pr checkout)\b/;
+/** A keyword, then a checkout verb later on the line. The first keyword leaves the longest rest, so one search and one test decide it (linear, unlike `.*` between two words). */
+const isCheckoutCommandLine = (line) => {
+    const keyword = CHECKOUT_KEYWORD.exec(line);
+    return keyword !== null && CHECKOUT_VERB.test(line.slice(keyword.index + keyword[0].length));
+};
 const SECRET_REFERENCE = /\bsecrets\.([A-Za-z0-9_]+)/g;
 const DEFAULT_TOKEN_NAME = 'GITHUB_TOKEN';
 const WRITE_ALL_LINE = /^\s*permissions\s*:\s*write-all\b/;
-const USES_LINE = /^\s*-?\s*uses:\s*['"]?([^\s'"#]+)/;
+const USES_LINE = /^\s*(?:-\s*)?uses:\s*['"]?([^\s'"#]+)/;
 const FIRST_PARTY_ACTION = /^(?:actions|github)\//;
 const LOCAL_ACTION_PREFIXES = ['./', 'docker://'];
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
@@ -19,7 +25,7 @@ function findHeadCheckoutLines(lines) {
     lines.forEach((line, i) => {
         if (!PR_HEAD_REFERENCE.test(line))
             return;
-        if (CHECKOUT_INPUT_LINE.test(line) || CHECKOUT_COMMAND_LINE.test(line))
+        if (CHECKOUT_INPUT_LINE.test(line) || isCheckoutCommandLine(line))
             found.push(i);
     });
     return found;

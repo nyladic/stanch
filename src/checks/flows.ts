@@ -1,6 +1,7 @@
 import type { Ctx, Finding, SrcFile } from '../types.js';
 import { mk } from '../finding.js';
-import { isJs, patternRegex } from '../context.js';
+import { isJs } from '../context.js';
+import { routeMatcher, rewriteMatcher, type Matcher } from '../matchers.js';
 import { PUBLIC_DIR, PROMISE_CATCH_CONTEXT_LINES, CATCH_BLOCK_CONTEXT_LINES } from '../config.js';
 
 const NEXT_CONFIG_FILE = /^next\.config\.(js|mjs|ts|cjs)$/;
@@ -11,13 +12,12 @@ const LOCALES_SETTING = /locales\s*:\s*\[([^\]]*)\]/;
 
 const REWRITE_SOURCE = /source\s*:\s*['"`]([^'"`]+)['"`]/g;
 
-const ROUTE_PARAMETER = /^:\w+([*+?])?/;
-
-const REGEX_SPECIAL_CHARS = /[.*+?^${}|[\]\\]/g;
 
 const HTML_EXTENSION = '.html';
 
 const FRAMEWORKS_WITH_ROUTER = ['next', 'vite'];
+
+const LINK_CHECK_NOT_APPLICABLE = 'no route rules for this stack, so the AI flows pass reviews links';
 
 const LINK_PATTERNS = [
   /\bhref\s*=\s*\{?\s*(['"`])(\/[^'"`]*)\1/g,
@@ -37,7 +37,7 @@ const PAID_STATUS_ASSIGN = /status\s*=\s*['"](paid|succeeded)['"]/;
 
 const SWALLOWED_PROMISE = /\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)?\s*=>\s*(?:null|undefined|void 0|false|\[\]|\{\s*\}|\(\s*\{\s*\}\s*\))\s*\)/g;
 
-const EMPTY_CATCH_BLOCK = /\bcatch\s*(?:\(\s*\w*\s*\))?\s*\{\s*(?:\/\/[^\n]*\n\s*)?\}/g;
+const EMPTY_CATCH_BLOCK = /\bcatch\s*(?:\(\s*\w*\s*\)\s*)?\{\s*(?:\/\/[^\n]*\n\s*)?\}/g;
 
 const FLOWS_QUOTED_STRING = /['"`]([^'"`]+)['"`]/g;
 
@@ -45,33 +45,7 @@ const FLOWS_PYTHON_EXTENSION = '.py';
 
 export const id = 'flows';
 
-/** Turns a Next.js rewrite source such as /docs/:slug* into a regex. */
-function convertSource(source: string): RegExp | null {
-  let pattern = '';
-  let i = 0;
-  while (i < source.length) {
-    const param = ROUTE_PARAMETER.exec(source.slice(i));
-    if (param) {
-      const modifier = param[1];
-      if (modifier) pattern = pattern.replace(/\/$/, '');
-      pattern += modifier === '*' ? '(?:/.*)?' : modifier === '+' ? '(?:/.+)' : modifier === '?' ? '(?:/[^/]+)?' : '[^/]+';
-      i += param[0].length;
-      continue;
-    }
-    const char = source.charAt(i);
-    if (char === '(') {
-      const close = source.indexOf(')', i);
-      pattern += source.slice(i, close + 1);
-      i = close + 1;
-      continue;
-    }
-    pattern += char.replace(REGEX_SPECIAL_CHARS, '\\$&');
-    i++;
-  }
-  try { return new RegExp(`^${pattern}/?$`); } catch { return null; }
-}
-
-interface NextConfig { basePath: string; locales: string[]; sources: RegExp[] }
+interface NextConfig { basePath: string; locales: string[]; sources: Matcher[] }
 
 function readNextConfig(ctx: Ctx): NextConfig {
   const config: NextConfig = { basePath: '', locales: [], sources: [] };
@@ -81,8 +55,7 @@ function readNextConfig(ctx: Ctx): NextConfig {
   const locales = LOCALES_SETTING.exec(file.text)?.[1] ?? '';
   config.locales = [...locales.matchAll(FLOWS_QUOTED_STRING)].map((m) => m[1] ?? '');
   for (const match of file.text.matchAll(REWRITE_SOURCE)) {
-    const regex = convertSource(match[1] ?? '');
-    if (regex) config.sources.push(regex);
+    config.sources.push(rewriteMatcher(match[1] ?? ''));
   }
   return config;
 }
@@ -105,7 +78,7 @@ type PathResolver = (path: string) => boolean;
 
 function buildResolver(ctx: Ctx, pageRoutes: readonly { path: string }[]): PathResolver {
   const config = readNextConfig(ctx);
-  const routePatterns = pageRoutes.map((route) => patternRegex(route.path));
+  const routePatterns = pageRoutes.map((route) => routeMatcher(route.path));
   const publicFiles = new Set(ctx.allPaths.filter((p) => p.startsWith(PUBLIC_DIR)).map((p) => p.slice(PUBLIC_DIR.length)));
   return (path) => {
     const candidates = [path];
@@ -119,7 +92,7 @@ function buildResolver(ctx: Ctx, pageRoutes: readonly { path: string }[]): PathR
         if (stripped) candidates.push(stripped);
       }
     }
-    return candidates.some((c) => routePatterns.some((r) => r.test(c)) || publicFiles.has(c.slice(1)) || config.sources.some((s) => s.test(c)));
+    return candidates.some((c) => routePatterns.some((r) => r(c)) || publicFiles.has(c.slice(1)) || config.sources.some((s) => s(c)));
   };
 }
 
@@ -149,7 +122,8 @@ function checkLinks(ctx: Ctx): Finding[] {
   const framework = ctx.stack.framework;
   const pageRoutes = ctx.routes;
   if (!FRAMEWORKS_WITH_ROUTER.includes(framework)) {
-    ctx.notRun.push({ check: 'flows.link_unresolved', why: 'stack has no supported router' });
+    // Not a skipped check: Stanch has no router rules here, and the AI flows pass reviews links on every stack.
+    (ctx.notApplicable ??= []).push({ check: 'flows.link_unresolved', why: LINK_CHECK_NOT_APPLICABLE });
     return [];
   }
   if (pageRoutes.length === 0) {

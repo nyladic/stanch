@@ -52,12 +52,10 @@ test('what passed names plain categories; internal notes and check ids stay in t
 
 test('html keeps check ids only inside a folded technical list', () => {
   const r = run([], { scan: { checked: ['secrets.key_pattern'] } });
-  const before = r.html.split('<script type="application/json"')[0]!;
-  assert.ok(!before.includes('secrets.key_pattern'));
-  const data = JSON.parse(/id="data">([\s\S]*?)<\/script>/.exec(r.html)![1]!);
-  const tech = data.overview.find((s: Raw) => s.h === 'Technical details');
-  assert.ok(tech.fold && tech.code.includes('secrets.key_pattern'));
-  assert.equal(data.overview.filter((s: Raw) => JSON.stringify(s).includes('secrets.key_pattern')).length, 1);
+  const outside = r.html.replace(/<details>[\s\S]*?<\/details>/g, '');
+  assert.ok(!outside.includes('secrets.key_pattern'));
+  const folds = [...r.html.matchAll(/<details><summary>([^<]+)<\/summary>([\s\S]*?)<\/details>/g)].filter((x) => x[2]!.includes('secrets.key_pattern'));
+  assert.deepEqual(folds.map((x) => x[1]), ['Technical details']);
 });
 
 test('a test key is called a test key, stays low and has no rotate-now framing', () => {

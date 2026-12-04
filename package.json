@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc -p .",
     "test": "tsc -p . && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "test:timing": "tsc -p . && tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-test/test/timing/*.test.js",
     "check": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint src bin test --max-warnings 0",
     "lint:file": "eslint --max-warnings 0"
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@types/node": "20.19.43",
     "eslint": "9.39.5",
+    "js-yaml": "4.3.2",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0"
   }

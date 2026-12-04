@@ -3,7 +3,44 @@ import { isJs, isCode, extOf } from '../context.js';
 import { isTestPath } from '../finding.js';
 import { UTILITY_SHARE_LIMIT, MIN_NODELESS_WORDS, MIN_STRING_WORDS, MIN_SENTENCE_WORDS, MAX_CLAIM_LENGTH, CLAIM_ID_DIGITS } from '../config.js';
 
-const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see)|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
+const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see|keep|retain|save)|at rest|in transit|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]{0,30}[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
+
+/**
+ * A password-hashing promise: a password, passcode or credential word near a hashing word or algorithm, or an algorithm near a
+ * hashing word. Read word by word, so a long line costs linear time. A hash word that is really something else does not count:
+ * hash router, hash map, hashtag, commit hash, file hash, "to hash files". The word hash alone is never a promise.
+ */
+const PASSWORD_WORDS: ReadonlySet<string> = new Set(['password', 'passwords', 'passcode', 'passcodes', 'credential', 'credentials', 'pin', 'pins']);
+const ALGORITHMS = /^(?:bcrypt|argon2\w*|scrypt|pbkdf2)$/;
+const HASH_WORDS = /^(?:hash\w*|salted|salt|salts|bcrypt|argon2\w*|scrypt|pbkdf2)$/;
+const HASH_NOT_AFTER: ReadonlySet<string> = new Set(['commit', 'git', 'file', 'files', 'content', 'url', 'to', 'location', 'window']);
+const HASH_NOT_BEFORE = /^(?:router|routing|map|maps|table|tables|tags?|set|sets|files?|strings?|values?|function|functions)$/;
+/** An install command up to the word that ends it (and, then, but, a comma or the sentence end). The promise beside it stays. */
+const INSTALL_COMMAND = /\b(?:npm|yarn|pnpm|pip|gem|cargo|go)\s+(?:install|add|get)\b[^,;]*?(?=\s(?:and|then|but)\s|[,;]|$)/gi;
+const PROMISE_WINDOW = 8;
+
+/** Where a hashing promise starts (the character offset of the earlier word of the matched pair), or null when there is none. */
+function hashPromiseAt(sentence: string): number | null {
+  // An install command is blanked out with spaces, so the offsets stay those of the sentence.
+  const text = sentence.replace(INSTALL_COMMAND, (m) => ' '.repeat(m.length));
+  const tokens = [...text.matchAll(/[A-Za-z0-9]+/g)].map((m) => ({ w: m[0].toLowerCase(), at: m.index }));
+  const words = tokens.map((t) => t.w);
+  const places = (test: (w: string, i: number) => boolean): number[] => words.flatMap((w, i) => (test(w, i) ? [i] : []));
+  const hash = places((w, i) => HASH_WORDS.test(w) && !(w.startsWith('hash') && (HASH_NOT_AFTER.has(words[i - 1] ?? '') || HASH_NOT_BEFORE.test(words[i + 1] ?? ''))));
+  // Both lists are in ascending order, so one pass finds a pair within the window.
+  const nearPair = (a: number[], b: number[]): number | null => {
+    let k = 0;
+    for (const i of a) {
+      while (k < b.length && (b[k] ?? 0) < i - PROMISE_WINDOW) k++;
+      for (let m = k; m < b.length && (b[m] ?? 0) <= i + PROMISE_WINDOW; m++) if (b[m] !== i) return Math.min(i, b[m] ?? i);
+    }
+    return null;
+  };
+  const found = nearPair(places((w) => PASSWORD_WORDS.has(w)), hash) ?? nearPair(places((w) => ALGORITHMS.test(w)), hash);
+  return found === null ? null : tokens[found]?.at ?? 0;
+}
+
+const isHashPromise = (sentence: string): boolean => hashPromiseAt(sentence) !== null;
 
 const MARKETING_SEGMENT = /^(?:[Pp]ricing|[Pp]lans?|FAQ|[Ff]aqs?|[Ff]eatures?|[Ss]ecurity|[Tt]rust|[Aa]bout|[Tt]erms|[Pp]rivacy|[Cc]ompliance|[Ll]anding|[Mm]arketing|[Hh]ero|[Hh]ome)(?![a-z])/;
 
@@ -26,7 +63,7 @@ const LEGAL_EXCEPTION = /encrypt|soc ?2|iso ?27|hipaa|gdpr|uptime|\bsla\b/i;
 
 const SOCIAL_PROOF_EXCLUDER = /\bup to\b|\bunlimited\b|\bfree\b|\bper\b|\binclud/i;
 
-const SOCIAL_PROOF = /trusted by|loved by|used by|testimonial|rated \d|\d\s*\/\s*5\b|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators)\b/i;
+const SOCIAL_PROOF = /trusted by|loved by|used by|testimonial|rated \d|\d\s*\/\s*5\b|five[- ]star|\d[\d,.]{0,30}[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators)\b/i;
 
 const COMPLIANCE = /\bsoc ?[12]\b|\biso ?27\d+|\bhipaa\b|\bpci\b|\bgdpr\b|\bccpa\b|certified|complian(?:t|ce)|penetration test|pen[- ]?test/i;
 
@@ -79,11 +116,11 @@ const README_LINE_PREFIX = /^\s*(?:[-*+>]|\d+\.|#+)\s*/;
 
 const MARKDOWN_MARKS = /[`*_]/g;
 
-const MARKDOWN_LINK = /\[([^\]]*)\]\([^)]*\)/g;
+const MARKDOWN_LINK = /\[([^\]]{0,300})\]\([^)]{0,300}\)/g;
 
 const HTML_ENTITY = /&#?\w+;/g;
 
-const CLAIMS_QUOTED_STRING = /(['"`])((?:\\.|(?!\1)[^\\\n]){12,400})\1/g;
+const CLAIMS_QUOTED_STRING = /(['"`])((?:\\.|(?!\1)[^\\\n]){12,200})\1/g;
 
 export const id = 'claims';
 
@@ -104,6 +141,7 @@ export function claimCategory(text: string): string {
   if (SCANNING.test(text)) return 'scanning';
   if (ENCRYPTION.test(text)) return 'encryption';
   if (BACKUPS.test(text)) return 'backups';
+  if (isHashPromise(text)) return 'security';
   if (LIMIT.test(text)) return 'limit';
   if (PRIVACY.test(text)) return 'privacy';
   if (SECURITY.test(text)) return 'security';
@@ -150,7 +188,21 @@ function landingLineTexts(raw: string, file: SrcFile): string[] {
   return isPlainSentence ? [raw] : [];
 }
 
-interface RawClaim { text: string; file: string; line: number }
+const EXCERPT_LEAD = 60;
+
+/** The stored text of a claim: its start, or for a long hashing promise the stretch around the promise itself, so the promise is in the text. */
+function excerpt(sentence: string): string {
+  if (sentence.length <= MAX_CLAIM_LENGTH) return sentence;
+  // A long install command between the two words would push them apart, so it is dropped from the stored text.
+  const clean = sentence.replace(INSTALL_COMMAND, ' ').replace(/\s+/g, ' ');
+  const at = hashPromiseAt(clean);
+  if (at === null) return sentence.slice(0, MAX_CLAIM_LENGTH);
+  const start = Math.max(0, at - EXCERPT_LEAD);
+  return clean.slice(start, start + MAX_CLAIM_LENGTH);
+}
+
+/** `category` and `full` come from the whole sentence; `text` is the stored excerpt, which may be cut. */
+interface RawClaim { text: string; file: string; line: number; category: string; full: string }
 
 function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] {
   const out: RawClaim[] = [];
@@ -164,7 +216,11 @@ function claimsFromFile(ctx: Ctx, file: SrcFile, isReadme: boolean): RawClaim[] 
     } else texts = landingLineTexts(raw, file);
     for (const text of texts) {
       for (const sentence of splitSentences(text.replace(/&amp;/g, '&').replace(HTML_ENTITY, ' '))) {
-        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && CLAIM_KEYWORDS.test(sentence)) out.push({ text: ctx.masker.text(sentence.slice(0, MAX_CLAIM_LENGTH)), file: file.rel, line: i + 1 });
+        if (sentence.split(/\s+/).length >= MIN_SENTENCE_WORDS && (CLAIM_KEYWORDS.test(sentence) || isHashPromise(sentence))) {
+          // Masked first: a secret value in the sentence must not decide the category or the signal.
+          const masked = ctx.masker.text(sentence);
+          out.push({ text: excerpt(masked), file: file.rel, line: i + 1, category: claimCategory(masked), full: masked });
+        }
       }
     }
   });
@@ -180,9 +236,9 @@ export function extractClaims(ctx: Ctx): Claim[] {
     found.push(...claimsFromFile(ctx, file, isReadme));
   }
   found.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.text.localeCompare(b.text));
-  return found.map((claim, i) => {
-    const category = claimCategory(claim.text);
-    const signal = signalFor(ctx, claim, category);
-    return { claim_id: `C-${String(i + 1).padStart(CLAIM_ID_DIGITS, '0')}`, ...claim, category, ...(signal ? { signal } : {}) };
+  return found.map(({ full, ...claim }, i) => {
+    // The category is decided once, here, from the whole sentence. Every later reader uses it; none re-derives it from the cut excerpt.
+    const signal = signalFor(ctx, { text: full, file: claim.file }, claim.category);
+    return { claim_id: `C-${String(i + 1).padStart(CLAIM_ID_DIGITS, '0')}`, ...claim, ...(signal ? { signal } : {}) };
   });
 }

@@ -7,7 +7,7 @@ const SERVER_BLOCK = /\bserver\s*\{/;
 const SERVER_DIRECTIVES = /\b(?:listen|root|location|proxy_pass)\b/;
 const LOCATION_LINE = /\blocation\s+((?:[~^=]\*?|\^~)\s+)?(\S+)\s*\{/;
 const DOTFILE_LOCATION = [/^~\*?\s*\/?\\\./, /^~\*?\s*\/\\\./];
-const STAGE_START = /^\s*FROM\s/im;
+const STAGE_START = /^[ \t]*FROM\s/im;
 const WORKDIR_LINE = /^\s*WORKDIR\s+(\S+)/i;
 const COPY_REPO_LINE = /^\s*(?:COPY|ADD)\s+(?:--\S+\s+)*\.\/?\s+(\S+)/i;
 const ROOT_DIRECTIVE = /^(?:root|alias)\s+["']?([^"';\s]+)/i;

@@ -35,8 +35,11 @@ export const PEM_RSA_SHORT = [RSA_PEM_HEAD, 'MIIEowIBAAKCAQEAcanaryLINE1', RSA_P
 /** Not key-shaped, but kept here so the fixtures hold no password assignment either. */
 export const CANARY_PASSWORD = 'hunter2hunter';
 
+/** A long mixed value that is not key-shaped, for secret-named mobile settings. Built from parts so no scanner sees it in source. */
+export const MOBILE_VALUE = j('', 'q9Zr4TmW8x', 'Lk2VnB7cYd', 'P5hGs3Ua');
+
 /** Fixture placeholders (__FAKE_<NAME>__) and the runtime value each one stands for. */
 export const FAKES: Record<string, string> = {
   STRIPE_LIVE_CANARY, STRIPE_LIVE_EXAMPLE, STRIPE_LIVE_ZZZZ, STRIPE_TEST_ZZZZ, STRIPE_WEBHOOK_SECRET,
-  SUPABASE_SECRET_KEY, AWS_ACCESS_KEY, JWT_SERVICE_ROLE, JWT_ANON, PEM_HEAD, PEM_FOOT, RSA_PEM_HEAD, RSA_PEM_FOOT, CANARY_PASSWORD,
+  SUPABASE_SECRET_KEY, AWS_ACCESS_KEY, JWT_SERVICE_ROLE, JWT_ANON, PEM_HEAD, PEM_FOOT, RSA_PEM_HEAD, RSA_PEM_FOOT, CANARY_PASSWORD, MOBILE_VALUE,
 };

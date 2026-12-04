@@ -40,7 +40,7 @@ function callArguments(text, open) {
 }
 /** Plain string literals become empty so only code and interpolated templates are left to inspect. */
 const stripPlainStrings = (text) => text
-    .replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1/g, '""')
+    .replace(/(['"])(?:\\.|(?!\1)[^\\\n]){0,400}\1/g, '""')
     .replace(/`(?:\\.|[^`\\])*`/g, (template) => (template.includes('${') ? template : '""'));
 function firstArgument(args) {
     let depth = 0;

@@ -37,12 +37,12 @@ test('vite: only files reached from the entry are browser files', () => {
   assert.ok(find(r, 'secrets.key_pattern', 'src/orphan.ts').length === 1);
   assert.deepEqual(r.map.clientFiles.sort(), ['src/api.ts', 'src/main.tsx']);
 });
-test('test keys and fixture paths are low', () => {
+test('test keys are low, and a live key keeps its severity even in a test path', () => {
   const r = scanFx(fxFilled('secrets-test'));
   const all = checks(r, 'secrets.');
   assert.ok(all.length >= 3);
   const live = all.find((f) => f.file === 'tests/sample.js' && /live/i.test(f.title));
-  assert.equal(live!.severity, 'low');
+  assert.equal(live!.severity, 'critical', 'the key kind decides, not the folder');
   assert.ok(all.filter((f) => f.file === 'app/page.tsx').every((f) => f.severity === 'low'));
 });
 test('git history: removed live key is high, names the commit, no duplicate of tree keys', () => {

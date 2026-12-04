@@ -1,3 +1,4 @@
+import type { MobileInfo } from './checks/mobile.js';
 // Shared types. Anything read from disk or from an agent is `unknown` until a validator has checked it.
 import type { Masker } from './mask.js';
 import type { SqlState } from './checks/database.js';
@@ -39,6 +40,8 @@ export interface Finding {
   sources: string[];
   end_line?: number;
   devOnly?: boolean;
+  /** Seen and explained but not counted: it never becomes a problem and is listed under "Noted, not counted". */
+  noted?: boolean;
   same_as?: string;
   claim_id?: string;
   why?: string;
@@ -46,7 +49,13 @@ export interface Finding {
   who_acts?: string;
   /** Set by mergeFindings. */
   evidences?: string[];
+  /** Set by mergeFindings: the other findings folded into this one, each kept whole so the report can list its own place. */
+  merged_from?: Finding[];
+  /** The member that stands as the entry's identity, as it was before merging: with `merged_from` it lets a merged entry be expanded back into its original members. */
+  stood_as?: Finding;
   anchor?: string;
+  /** Set on a re-check: the date (YYYY-MM-DD) of the full check whose review this finding keeps. */
+  carried?: string;
   sid?: string;
   check_version?: string;
 }
@@ -101,7 +110,16 @@ export interface Stack { name: string; supported: boolean; framework: string; su
 
 export interface Route { kind: 'page' | 'api'; path: string; file: string; router: string; methods?: string[] }
 
-export interface ScanOptions { audit?: boolean; history?: boolean; light?: boolean; auditSnapshot?: string; npmBin?: string; osvBin?: string }
+export interface ScanOptions { audit?: boolean; history?: boolean; light?: boolean; recheck?: boolean; model?: string; auditSnapshot?: string; npmBin?: string; osvBin?: string; trivyBin?: string }
+
+/** A route or handler found by the framework table. `guard` says only whether an auth marker sits near it: a lead, never a verdict. (Not named `auth`, which the secret masker treats as a credential key.) */
+export interface EntryPoint { file: string; line: number; framework: string; language: string; route: string; guard: 'seen' | 'none-seen' }
+
+/** One row of the coverage table: what was read in a language, at three levels. */
+export interface CoverageRow { language: string; files: number; ruleChecked: string[]; aiReviewed: 'yes' | 'no' | 'flows only' | 'none qualified'; deep: string[]; deepRules: string[] }
+
+/** What was read, by language, and the source files no AI pass read (with the reason). Read from map.json. */
+export interface Coverage { languages: CoverageRow[]; notRead: { file: string; why: string }[] }
 
 export interface Ctx {
   root: string;
@@ -117,6 +135,8 @@ export interface Ctx {
   excluded: Excluded[];
   browser: Set<string>;
   routes: Route[];
+  /** Route and handler markers found in any language, by framework. */
+  entries: EntryPoint[];
   tools: Record<string, string>;
   notRun: NotRun[];
   notApplicable?: NotRun[];
@@ -124,7 +144,7 @@ export interface Ctx {
 }
 
 /** Results a check computes once and others reuse. */
-export interface ScanCache { alias?: [string, string[]][]; importUse?: { runtime: Set<string>; build: Set<string> }; sql?: SqlState }
+export interface ScanCache { mobile?: MobileInfo; alias?: [string, string[]][]; importUse?: { runtime: Set<string>; build: Set<string> }; sql?: SqlState }
 
 /** The parts of package.json Stanch reads. */
 export interface PackageJson {
@@ -141,10 +161,66 @@ export interface CheckModule { id: string; run(ctx: Ctx): Finding[] }
 
 export interface ShardPlan { n: number; files: string[]; claims?: string[] }
 export interface PassPlan { files: string[]; shards: ShardPlan[]; skipped?: boolean }
+/**
+ * A file's hash as a record. Path-keyed data is stored as a list of these, never as an object keyed by path:
+ * the secret masker reads a key such as "lib/auth/jwt.ts" as a credential name and would mask its value.
+ */
+export interface PathHash { path: string; hash: string }
+
+/** What a re-check decided at scan time, kept in the scope plan so the report can state it. */
+export type RecheckPlan =
+  | { state: 'fallback'; reason: string }
+  | { state: 'needs-full'; reason: string; changed: number; planned: number }
+  | {
+      state: 'active'; baselineDate: string; baselineCommit: string | null;
+      /** Planned files whose bytes differ from the full run, or that are new. */
+      changed: string[]; added: string[]; deleted: string[];
+      /** Heuristic: files whose import lines name a changed or deleted file. */
+      importers: string[];
+      reviewed: string[];
+      /** Every planned file that keeps the full run's review, with the hash it had then. */
+      carriedFiles: PathHash[];
+    };
+
+/** The measured-run estimate of one run, stored in map.json so the report can show it beside what the run used. */
+export interface EstimateRecord { files: number; subagents: number; minutes: [number, number]; costUsd: [number, number]; model: string; runs: number; basis: string; startedAt: string }
+
+/** Earlier AI work a re-check keeps, written to carried.json at scan time. */
+export interface Carried {
+  fingerprint: string | null;
+  date: string;
+  findings: Finding[];
+  /** Earlier findings that could not be carried: their file is neither unchanged, re-reviewed nor deleted. */
+  notCarried: number;
+  judged: { pass: string; o: ClaimAnswer & { note?: string; claim?: string } }[];
+}
+
+/** What a complete full run leaves in baseline.json for the next re-check. */
+export interface FullRunBaseline {
+  version: 1;
+  date: string;
+  commit: string | null;
+  fingerprint: string;
+  planSignature: string;
+  fileHashes: PathHash[];
+  claims: { claim_id: string; file: string; text: string }[];
+  findings: Finding[];
+  judged: Carried['judged'];
+  /** sha256 of the lines around each carried finding (by finding id) when the full run ended. */
+  windows: Record<string, string>;
+}
+
 export interface ScopePlan {
-  mode: 'full' | 'light';
+  mode: 'full' | 'light' | 'recheck';
+  /** sha256 of the bytes of every planned file (full and re-check plans). */
+  fileHashes?: PathHash[];
+  /** Hash of what defines the plan (passes and entry points); a re-check compares it with the full run's. */
+  planSignature?: string;
+  recheck?: RecheckPlan;
   shardMax: number;
   passes: Record<PassName, PassPlan>;
+  /** Reviewable files no pass lists, each with the reason. Never dropped silently. */
+  notRead?: { file: string; why: string }[];
   fingerprint?: string | null;
 }
 
@@ -158,11 +234,15 @@ export interface Map {
   env: { name: string; declared: boolean; uses: { file: string; line: number }[] }[];
   claims: Claim[];
   clientFiles: string[];
+  entryPoints: EntryPoint[];
+  mobile: MobileInfo;
+  coverage: { languages: CoverageRow[] };
   fingerprint: string | null;
   scopePlan: ScopePlan;
+  estimate?: EstimateRecord;
 }
 
-export interface ScanResult { scan: ScanEnvelope; map: Map; ctx: { fileCount: number } }
+export interface ScanResult { scan: ScanEnvelope; map: Map; ctx: { fileCount: number }; carried?: Carried; checklist?: ChecklistFile; earlier?: FullRunBaseline }
 
 /** The id the findings memory gives a finding: S-001, S-002, ... */
 export type StoredFindingId = `S-${string}`;
@@ -262,22 +342,70 @@ export interface FixResult {
 export type JudgedClaim = ClaimAnswer & { claim?: string | undefined };
 
 /** What buildReport hands to the renderers. */
+/** What the report page says about the run itself. Client and code copy are shown only when given. */
+export interface ReportMeta {
+  project: string;
+  commit: string | null;
+  checkedOn: string;
+  client?: string;
+  objective?: string;
+  codeDeletedOn?: string;
+}
+
 export interface ReportInput {
+  meta?: ReportMeta;
   light?: boolean;
   skipped?: string[];
   stuck?: { id: string; title?: string; status: Status }[];
   devTools?: Finding[];
+  /** Scan findings that are explained but not counted. */
+  noted?: Finding[];
   findings: Finding[];
   checked?: string[];
   notRun?: string[];
+  /** Notes to check by hand: shown in their own section, never counted in the verdict. */
+  byHand?: string[];
   claims?: JudgedClaim[];
   answers?: JudgedClaim[];
   unread?: { pass: string; files: string[] }[];
+  coverage?: Coverage;
   verdictInfo?: Verdict;
   footer?: string;
   scanDone?: boolean;
+  /** Set on a re-check: what was reviewed again and what kept the full run's review. */
+  recheck?: RecheckView;
+  /** The estimate made before the run, next to what the run used. */
+  run?: RunView;
+}
+
+export interface RecheckView {
+  date: string;
+  /** Changed and new planned files that exist now. */
+  changedCount: number;
+  deletedCount: number;
+  unchangedCount: number;
+  /** Files reviewed now, with why. */
+  reviewed: { file: string; why: 'changed' | 'new' | 'imports a changed file, a heuristic' }[];
+  fixed: string[];
+  carriedFindings: number;
+}
+
+export interface RunView {
+  estimate: EstimateRecord | null;
+  used: { files: number; subagents: number; minutes: number } | null;
+  /** How the passes handled the checklist: items given, re-raised with same_as, re-raised without it. */
+  checklist?: { items: number; withSameAs: number; withoutSameAs: number };
+  /** Repeats across passes: raised with same_as bound to an earlier finding, and merged although no same_as linked them. */
+  repeats?: { withSameAs: number; slipped: number };
 }
 
 /** What a known key format means for severity: live keys are the worst, test keys the mildest. */
 export type KeyKind = 'live' | 'test' | 'webhook' | 'jwt' | 'pem';
 export interface KeyPattern { type: string; label: string; re: RegExp; kind: KeyKind }
+
+/** One open finding of the last run, as a re-check pass gets it in its checklist. */
+export interface ChecklistItem { id: string; file: string; line: number; check: string; resource: string; class: FindingClass; severity: Severity; confidence: Confidence; title: string; cause: string; fix: string }
+/** A finding the user left with status wont_fix: not raised again unless the code changed there. */
+export interface DoNotRaise { id: string; file: string; line: number; check: string; resource: string; title: string; changed: boolean }
+/** checklist.json: written by a re-check scan, read by `stanch checklist` and the report. */
+export interface ChecklistFile { fingerprint: string | null; items: ChecklistItem[]; doNotRaise: DoNotRaise[] }

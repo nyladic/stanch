@@ -58,8 +58,10 @@ const isAlive = (pid) => {
         return errnoCode(error) === 'EPERM';
     }
 };
+/** One normal form: an empty anchor is an absent one. A raw finding falls back to its own evidence; a merged entry (it carries evidences) never does, because its evidence is the lead's and its anchor is the identity member's. */
+const ownAnchorOf = (input) => (input.anchor === '' ? undefined : input.anchor) ?? (input.evidences === undefined ? input.evidence ?? '' : '');
 export function canonicalBase(input, version = KEY_VERSION) {
-    const anchor = collapse(maskSecrets(input.anchor ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
+    const anchor = collapse(maskSecrets(ownAnchorOf(input)));
     return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 function createJournal(eventsFile) {
@@ -225,11 +227,15 @@ function syncFindings(input) {
     recordRun(context, conclusive);
     return result;
 }
+/** One normal form: an absent and an empty check version are the same (spec section 11, rule 3), shared with mergeFindings. */
+function presentVersion(version) {
+    return version === '' ? undefined : version;
+}
 /** Keys with occurrence numbers: identical repeats in one file are told apart by file and line order. */
 function numberOccurrences(findings, runInfo) {
     const items = findings.map((finding, index) => ({
         finding, index, file: normalizePath(finding.file), line: finding.line,
-        base: canonicalBase(finding, finding.check_version ?? runInfo.checkVersions?.[finding.check] ?? KEY_VERSION), occurrence: 0, key: '',
+        base: canonicalBase(finding, presentVersion(finding.check_version) ?? runInfo.checkVersions?.[finding.check] ?? KEY_VERSION), occurrence: 0, key: '',
     }));
     const seen = new Map();
     const inOrder = [...items].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.index - b.index));
@@ -326,7 +332,7 @@ function retireUnseen(context, conclusive) {
     for (const record of context.records) {
         if (context.matched.has(record.id) || record.status === 'gone')
             continue;
-        if (conclusive && context.covered.has(record.file ?? '')) {
+        if (conclusive && context.covered.has(record.file ?? '') && !context.runInfo.keepOpen?.has(record.id)) {
             context.journal.move(record, 'gone', 'absent from a complete run');
             context.result.gone.push(record.id);
         }

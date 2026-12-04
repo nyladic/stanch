@@ -7,7 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scan } from '../src/scan.js';
 import { mergeFindings } from '../src/report/index.js';
+import { compareExact } from '../src/report/merge.js';
 import { f } from './helpers.js';
+import { canonicalBase } from '../src/store/index.js';
 
 function proj(files: Raw) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-p2-'));
@@ -106,6 +108,19 @@ console.log(JSON.stringify({ results: [{ source: { path: lf }, packages: [{ pack
   assert.deepEqual(advisory(r), []);
 });
 
+test('advisory: osv findings of a nested package-lock.json are kept when the root npm audit ran; the root file is not double-reported', { skip: process.platform === 'win32' && 'the fake scanner is a shebang script, which Windows cannot run' }, () => {
+  const dir = proj({ 'package.json': PKG, 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }), 'web/package.json': PKG, 'web/package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }) });
+  const snapPath = path.join(os.tmpdir(), `snap-nested-${process.pid}.json`); fs.writeFileSync(snapPath, JSON.stringify({ vulnerabilities: {} }));
+  const bin = path.join(os.tmpdir(), `fake-osv-nested-${process.pid}.js`);
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
+const i = process.argv.findIndex((a) => a === '-L' || a === '--lockfile'); const lf = process.argv[i + 1];
+console.log(JSON.stringify({ results: [{ source: { path: lf }, packages: [{ package: { name: 'pkg-' + lf.replace(/\\W/g, ''), version: '1.0.0', ecosystem: 'npm' }, vulnerabilities: [{ id: 'GHSA-aaaa-bbbb-cccc', database_specific: { severity: 'HIGH' } }] }] }] }));
+`); fs.chmodSync(bin, 0o755);
+  const d = of(scan(dir, { audit: true, history: false, auditSnapshot: snapPath, osvBin: bin }), 'config.dependency_advisory');
+  assert.deepEqual(d.map((f: Raw) => f.file), ['web/package-lock.json']);
+});
+
 // ---- 2. advisory noise
 const lock = (pk: Raw) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...pk } });
 const snap = (o: Raw) => { const p = path.join(os.tmpdir(), `snap-${process.pid}-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify({ vulnerabilities: o })); return p; };
@@ -148,6 +163,153 @@ test('three passes reporting the same card storage problem become one finding', 
   assert.equal(out.length, 1);
   assert.equal(out[0]!.severity, 'critical');
   assert.deepEqual([...out[0]!.sources].sort(), ['ai:access', 'ai:flows', 'ai:money-data']);
+});
+test('a sort injection and a missing page size on neighbouring lines stay two findings (bench run12 java-app)', () => {
+  const inj = f({ id: 'A-1', sources: ['ai:access'], class: 'database', check: 'ai.access.sql_injection_sort', resource: 'GET /api/bookings?sort=', file: 'src/main/java/com/slotly/web/BookingController.java', line: 39, severity: 'critical', title: 'Booking list builds SQL from the sort parameter' });
+  const page = f({ id: 'L-1', sources: ['ai:logic'], class: 'logic', check: 'ai.logic.unbounded_query', resource: 'GET /api/bookings', file: 'src/main/java/com/slotly/web/BookingController.java', line: 38, severity: 'low', title: 'Booking list and search have no page size' });
+  assert.equal(mergeFindings([page, inj]).length, 2);
+});
+test('a merged entry takes title, why, fix and first action from its highest severity member, never mixed', () => {
+  const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', resource: 'public.orders' };
+  const lo = a({ ...base, id: 'A-1', sources: ['ai:access'], severity: 'low', title: 'Orders lack paging', why: 'WHY-LOW', fix: 'FIX-LOW', first_action: 'ACT-LOW' });
+  const hi = a({ ...base, id: 'A-2', sources: ['ai:logic'], severity: 'critical', title: 'Orders built from raw SQL', why: 'WHY-HIGH', fix: 'FIX-HIGH', first_action: 'ACT-HIGH' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const out = mergeFindings(order.map((x) => ({ ...x })));
+    assert.equal(out.length, 1);
+    const e = out[0]!;
+    assert.deepEqual([e.title, e.why, e.fix, e.first_action, e.severity], ['Orders built from raw SQL', 'WHY-HIGH', 'FIX-HIGH', 'ACT-HIGH', 'critical']);
+  }
+});
+test('a merged entry whose leader lacks why and first action does not borrow them from a weaker member', () => {
+  const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', resource: 'public.orders' };
+  const hi = a({ ...base, id: 'A-2', sources: ['ai:logic'], severity: 'critical', title: 'Orders built from raw SQL', fix: 'FIX-HIGH' });
+  const lo = a({ ...base, id: 'A-1', sources: ['ai:access'], severity: 'low', title: 'Orders lack paging', why: 'WHY-LOW', fix: 'FIX-LOW', first_action: 'ACT-LOW', who_acts: 'WHO-LOW' as never });
+  const e = mergeFindings([lo, hi])[0]!;
+  assert.deepEqual([e.title, e.fix, e.why, e.first_action, e.who_acts], ['Orders built from raw SQL', 'FIX-HIGH', undefined, undefined, undefined]);
+});
+test('the lead may be the later copy: the entry stands at its place and the other copy stays whole in merged_from, in both orders', () => {
+  const base = { class: 'database', check: 'ai.x.a', resource: 'public.orders', file: 'm.sql' };
+  const lo = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 10, severity: 'low', title: 'Orders lack paging', fix: '' });
+  const hi = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 30, severity: 'critical', title: 'Orders built from raw SQL', fix: '' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.id, e.title, e.line, e.fix], ['A-2', 'Orders built from raw SQL', 30, '']);
+    assert.deepEqual((e.merged_from ?? []).map((x) => [x.title, x.line]), [['Orders lack paging', 10]]);
+  }
+});
+test('when the lead is the later copy the entry is the lead whole: class, check and resource come with its id, place and text', () => {
+  const lo = a({ id: 'A-1', sources: ['ai:access'], class: 'logic', check: 'ai.x.paging', resource: 'public.orders', file: 'm.sql', line: 10, severity: 'low', title: 'Orders lack paging' });
+  const hi = a({ id: 'A-2', sources: ['ai:logic'], class: 'logic', check: 'ai.x.sql', resource: 'public.orders', file: 'm.sql', line: 11, severity: 'critical', title: 'Orders built from raw SQL' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.id, e.check, e.title], ['A-2', 'ai.x.sql', 'Orders built from raw SQL']);
+  }
+});
+test('a lead that already carries merged_from keeps those copies when it is merged again', () => {
+  const old = a({ id: 'OLD-1', sources: ['ai:flows'], check: 'ai.x.a', resource: 'public.orders', file: 'm.sql', line: 12, severity: 'low', title: 'Older copy' });
+  const hi = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.x.a', resource: 'public.orders', file: 'm.sql', line: 10, severity: 'critical', title: 'Orders built from raw SQL', merged_from: [old] });
+  const lo = a({ id: 'A-1', sources: ['ai:access'], check: 'ai.x.a', resource: 'public.orders', file: 'm.sql', line: 11, severity: 'low', title: 'Orders lack paging' });
+  for (const order of [[lo, hi], [hi, lo]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.equal(e.id, 'A-2');
+    assert.deepEqual((e.merged_from ?? []).map((x) => x.id).sort(), ['A-1', 'OLD-1']);
+  }
+});
+test('a carried finding keeps its check and resource when a stronger lead takes the entry, and an overlapping old copy is listed once', () => {
+  const carried = a({ id: 'S-001', sid: 'S-001', anchor: 'anchor-text', sources: ['ai:access'], check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql', line: 10, severity: 'low', title: 'Carried' });
+  const lead = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.y.b', resource: 'two', class: 'logic', file: 'm.sql', line: 11, severity: 'critical', title: 'Stronger', same_as: 'S-001', merged_from: [{ ...carried }] });
+  const e = mergeFindings([{ ...carried }, { ...lead }])[0]!;
+  assert.deepEqual([e.title, e.check, e.resource, e.class], ['Stronger', 'ai.x.a', 'one', 'database']);
+  assert.deepEqual([e.id, ...(e.merged_from ?? []).map((x) => x.id)], ['S-001', 'A-2']);
+});
+test('the store key of a merged entry is the same in both orders and across files, and a carried finding keeps its id and sid', () => {
+  const carried = a({ id: 'S-001', sid: 'S-001', anchor: 'anchor-text', sources: ['ai:access'], check: 'ai.x.a', check_version: '2', resource: 'one', class: 'database', file: 'old.ts', line: 10, severity: 'low', title: 'Carried' });
+  const strong = a({ id: 'A-2', sources: ['ai:logic'], check: 'ai.x.a', resource: 'one', class: 'logic', file: 'new.ts', line: 11, severity: 'critical', title: 'Stronger', evidence: 'strong evidence' });
+  const plain = a({ id: 'A-3', sources: ['ai:flows'], check: 'ai.x.a', resource: 'one', class: 'database', file: 'old.ts', line: 12, severity: 'low', title: 'Unversioned copy', evidence: 'plain evidence' });
+  const key = (e: Raw): string => `${canonicalBase(e, e.check_version)}|${e.file}`;
+  const keys = new Set<string>();
+  for (const order of [[carried, strong, plain], [plain, strong, carried], [strong, plain, carried]]) {
+    const out = mergeFindings(order.map((x) => ({ ...x })));
+    assert.equal(out.length, 1);
+    const e = out[0]!;
+    assert.deepEqual([e.id, e.sid, e.title, e.severity], ['S-001', 'S-001', 'Stronger', 'critical']);
+    keys.add(key(e));
+  }
+  assert.equal(keys.size, 1, [...keys].join(' ; '));
+  assert.equal([...keys][0], `${canonicalBase({ check: 'ai.x.a', resource: 'one', anchor: 'anchor-text' }, '2')}|old.ts`);
+});
+test('the earliest stored copy is chosen by the number in its sid, in both orders (S-999 before S-1000)', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', line: 10, severity: 'low' as const, title: 'Copy' };
+  const s999 = a({ ...base, id: 'S-999', sid: 'S-999', anchor: 'anchor-999', file: 'a.ts', sources: ['ai:access'] });
+  const s1000 = a({ ...base, id: 'S-1000', sid: 'S-1000', anchor: 'anchor-1000', file: 'b.ts', sources: ['ai:logic'], severity: 'critical' });
+  for (const order of [[s999, s1000], [s1000, s999]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.id, e.sid, e.file, e.anchor], ['S-999', 'S-999', 'a.ts', 'anchor-999']);
+  }
+});
+test('a claims copy without claim_id never lends identity; one with claim_id lends all of it', () => {
+  const lead = a({ id: 'A-2', anchor: 'lead-anchor', sources: ['ai:logic'], check: 'ai.x.a', resource: 'one', class: 'database', file: 'src/a.ts', line: 4, severity: 'critical', title: 'Lead' });
+  const claim = (extra: Raw) => a({ id: 'CL-1', class: 'claims', anchor: 'claim-anchor', sources: ['ai:claims'], check: 'ai.x.a', resource: 'one', file: 'README.md', line: 3, severity: 'low', title: 'Claim', ...extra });
+  for (const order of [0, 1]) {
+    const pair = (c: Raw) => (order ? [lead, c] : [c, lead]).map((x) => ({ ...x }));
+    const without = mergeFindings(pair(claim({})))[0]!;
+    assert.deepEqual([without.id, without.file, without.anchor, without.class, without.title], ['A-2', 'src/a.ts', 'lead-anchor', 'database', 'Lead']);
+    const withId = mergeFindings(pair(claim({ claim_id: 'cl1' })))[0]!;
+    assert.deepEqual([withId.id, withId.file, withId.anchor, withId.class, withId.title], ['CL-1', 'README.md', 'claim-anchor', 'claims', 'Lead']);
+  }
+});
+test('the anchor is the identity member\'s own evidence: a lower finding\'s evidence never sets the lead\'s anchor, in both orders', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql' };
+  const lead = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 10, severity: 'critical', title: 'Lead', evidence: 'z lead evidence' });
+  const low = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 11, severity: 'low', title: 'Low', evidence: 'a other evidence' });
+  for (const order of [[lead, low], [low, lead]]) {
+    const e = mergeFindings(order.map((x) => ({ ...x })))[0]!;
+    assert.deepEqual([e.title, e.anchor], ['Lead', 'z lead evidence']);
+  }
+});
+test('the lead is chosen the same way in every input order, also between equal members', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql', severity: 'high' as const };
+  const p = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 10, title: 'Aaaa bbbb', evidence: 'ev p' });
+  const q = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 12, title: 'Cccc dddd', evidence: 'ev q' });
+  const s1 = f({ id: 'S-1', check: 'ai.x.a', resource: 'one', sources: ['scan:x.y'], class: 'database', file: 'm.sql', line: 11, severity: 'low', title: 'Scan one', evidence: 'ev s1' });
+  const s2 = f({ id: 'S-2', check: 'ai.x.a', resource: 'one', sources: ['scan:x.y'], class: 'database', file: 'm.sql', line: 13, severity: 'low', title: 'Scan two', evidence: 'ev s2' });
+  const out = (list: Raw[]) => { const e = mergeFindings(list.map((x) => ({ ...x })))[0]!; return [e.id, e.title, e.anchor, e.line]; };
+  assert.deepEqual(out([p, q]), out([q, p]));
+  assert.deepEqual(out([s1, s2, p]), out([p, s2, s1]));
+});
+test('a lead with empty evidence keeps its empty anchor; a lower finding never lends one', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql' };
+  const lead = a({ ...base, id: 'A-2', sources: ['ai:logic'], line: 10, severity: 'high', title: 'Lead', evidence: '' });
+  const low = a({ ...base, id: 'A-1', sources: ['ai:access'], line: 11, severity: 'low', title: 'Low', evidence: 'other' });
+  for (const order of [[lead, low], [low, lead]]) assert.deepEqual([mergeFindings(order.map((x) => ({ ...x })))[0]!.title, mergeFindings(order.map((x) => ({ ...x })))[0]!.anchor], ['Lead', '']);
+});
+test('identity picks between tied stored copies and tied claim copies the same way in both orders', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'database', file: 'm.sql', severity: 'low' as const };
+  const s1 = a({ ...base, id: 'A-1', sid: 'S-001', anchor: 'one', evidence: 'e1', line: 10, sources: ['ai:access'] });
+  const s2 = a({ ...base, id: 'A-2', sid: 'S-001', anchor: 'two', evidence: 'e2', line: 11, sources: ['ai:logic'] });
+  const c = (id: string, anchor: string, line: number) => a({ ...base, id, class: 'claims', claim_id: 'cl1', anchor, evidence: anchor, line, sources: ['ai:claims'] });
+  for (const [x, y] of [[s1, s2], [c('CL-a', 'one', 3), c('CL-b', 'two', 4)]] as const) {
+    const out = (list: Raw[]) => { const e = mergeFindings(list.map((g) => ({ ...g })))[0]!; return [e.id, e.anchor]; };
+    assert.deepEqual(out([x, y]), out([y, x]));
+  }
+});
+test('otherwise identical tied copies differing only in anchor pick the same identity in both orders, and a lone copy keeps its supplied anchor', () => {
+  const base = { check: 'ai.x.a', resource: 'one', class: 'claims', claim_id: 'cl1', file: 'm.sql', line: 3, severity: 'low' as const, evidence: 'same', id: 'CL-1', sources: ['ai:claims'] };
+  const x = a({ ...base, anchor: 'one' });
+  const y = a({ ...base, anchor: 'two' });
+  assert.equal(mergeFindings([x, y].map((g) => ({ ...g })))[0]!.anchor, mergeFindings([y, x].map((g) => ({ ...g })))[0]!.anchor);
+  const lone = a({ id: 'A-1', sources: ['ai:access'], check: 'ai.x.a', resource: 'one', file: 'm.sql', line: 3, anchor: 'stable', evidence: 'changed' });
+  assert.equal(mergeFindings([lone])[0]!.anchor, 'stable');
+});
+test('identity order is plain code-unit order: canonically equal but different strings are never tied, in both orders', () => {
+  const composed = '\u00e9'; const decomposed = 'e\u0301';
+  assert.notEqual(compareExact(composed, decomposed), 0);
+  assert.equal(compareExact(composed, decomposed), -compareExact(decomposed, composed));
+  assert.equal(compareExact('same', 'same'), 0);
+  const base = { check: 'ai.x.a', resource: 'one', class: 'claims', claim_id: 'cl1', file: 'm.sql', line: 3, severity: 'low' as const, evidence: 'same', id: 'CL-1', sources: ['ai:claims'] };
+  const x = a({ ...base, anchor: composed });
+  const y = a({ ...base, anchor: decomposed });
+  assert.equal(mergeFindings([x, y].map((g) => ({ ...g })))[0]!.anchor, mergeFindings([y, x].map((g) => ({ ...g })))[0]!.anchor);
 });
 test('near AI findings stay apart without a shared noun, beyond 5 lines, in another file or class, or on different tables', () => {
   const base = { file: 'm.sql', line: 10, class: 'database', check: 'ai.x.a', title: 'Card stored', resource: 'public.orders' };

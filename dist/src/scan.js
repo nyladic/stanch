@@ -5,6 +5,10 @@ import { computeFingerprint } from './fingerprint.js';
 import { redactInPlace } from './redact.js';
 import { sweepStanch } from './envelope.js';
 import { privateDir, harden, writeJsonFile } from './fsutil.js';
+import fs from 'node:fs';
+import { open as openStore } from './store/index.js';
+import { buildChecklist, readBaseline } from './recheck.js';
+import { estimateFor, planTotals } from './estimate.js';
 import { buildMap } from './map.js';
 import * as secrets from './checks/secrets.js';
 import * as database from './checks/database.js';
@@ -17,13 +21,15 @@ import * as injection from './checks/injection.js';
 import * as urls from './checks/urls.js';
 import * as buildcfg from './checks/buildcfg.js';
 import * as deploy from './checks/deploy.js';
+import * as mobile from './checks/mobile.js';
 import { errorMessage } from './text.js';
 import { CHECK_IDS, CRASH_MESSAGE_MAX_LENGTH, FINDING_NUMBER_WIDTH } from './config.js';
+import { maskThenCut } from './secret.js';
 /** Findings are listed in this class order, then by file and line. */
 const CLASS_ORDER = ['secrets', 'database', 'auth', 'flows', 'config', 'claims', 'logic'];
 const UNSUPPORTED_STACK_REASON = (name) => `stack "${name}" is outside Next.js or Vite with Supabase, so only generic checks apply`;
 /** Check modules, in run order. To add a check class, add a module and list it here. */
-export const CHECKS = [secrets, database, auth, flows, config, ci, envfiles, injection, urls, buildcfg, deploy];
+export const CHECKS = [secrets, database, auth, flows, config, ci, envfiles, injection, urls, buildcfg, deploy, mobile];
 const byCheck = (a, b) => a.check.localeCompare(b.check);
 /** Run every check. A check that throws is reported as not run, so one bad check never hides the others. */
 function runChecks(ctx) {
@@ -33,7 +39,7 @@ function runChecks(ctx) {
             findings.push(...check.run(ctx));
         }
         catch (cause) {
-            ctx.errors.push(`check ${check.id} crashed: ${errorMessage(cause).slice(0, CRASH_MESSAGE_MAX_LENGTH)}`);
+            ctx.errors.push(`check ${check.id} crashed: ${maskThenCut(errorMessage(cause), CRASH_MESSAGE_MAX_LENGTH)}`);
             ctx.notRun.push({ check: check.id, why: 'crashed' });
         }
     }
@@ -52,6 +58,15 @@ function orderFindings(found) {
     unique.sort((a, b) => CLASS_ORDER.indexOf(a.class) - CLASS_ORDER.indexOf(b.class) || a.file.localeCompare(b.file) || a.line - b.line || byCheck(a, b) || a.resource.localeCompare(b.resource));
     unique.forEach((f, i) => { f.id = `S-${String(i + 1).padStart(FINDING_NUMBER_WIDTH, '0')}`; });
     return unique;
+}
+/** A noted Firebase client key points at the finding for the project's access rules, when the scan has one: the rules are what protect the data. */
+function linkFirebaseKeys(findings) {
+    const rules = findings.find((g) => g.check === 'db.firebase_rules_open');
+    if (!rules)
+        return;
+    for (const g of findings)
+        if (g.check === 'config.firebase_public_key' && g.noted === true)
+            g.fix = `${g.fix} The access rules are reported as ${rules.id} (${rules.file}:${rules.line}); fix that finding first.`;
 }
 function buildEnvelope(ctx, findings, fingerprint) {
     const notRunIds = new Set([...ctx.notRun, ...(ctx.notApplicable ?? [])].map((n) => n.check));
@@ -82,23 +97,62 @@ export function scan(rootArg, opts = {}) {
     const fingerprint = computeFingerprint(root); // before any file is read: what the checks see must be what this names
     const ctx = buildContext(root, opts);
     const findings = orderFindings(runChecks(ctx));
+    linkFirebaseKeys(findings);
     if (computeFingerprint(root) !== fingerprint) {
         ctx.errors.push('files changed during the scan');
         ctx.notRun.push({ check: 'scan', why: 'files changed during the scan' });
     }
-    const map = buildMap(ctx, { light: opts.light === true, findings, fingerprint });
+    const light = opts.light === true;
+    const baseline = light ? null : readBaseline(root);
+    const records = light ? [] : storedRecords(root);
+    const out = {};
+    const map = buildMap(ctx, { light, findings, fingerprint, ...(opts.recheck === true && !light ? { recheck: { baseline } } : {}), out });
+    const totals = planTotals(map.scopePlan);
+    if (!light && totals.subagents > 0)
+        map.estimate = estimateFor(totals, opts.model);
+    const carried = out.carried ? { ...out.carried, fingerprint } : undefined;
+    const rc = map.scopePlan.recheck;
+    // The passes get the last run's open findings: the files a re-check reads, or every planned file of a full run. The first ever run has none.
+    const reviewed = light || rc?.state === 'needs-full' ? null : new Set(rc?.state === 'active' ? rc.reviewed : Object.values(map.scopePlan.passes).flatMap((p) => (p.skipped ? [] : p.files)));
+    const list = reviewed ? buildChecklist(root, baseline, reviewed, records, fingerprint) : undefined;
+    const checklist = list && (list.items.length > 0 || list.doNotRaise.length > 0) ? list : undefined;
     const envelope = buildEnvelope(ctx, findings, fingerprint);
     // final sweep: every string passes the trusted masker, so no raw secret or URL password survives anywhere we write
     const mask = (text) => ctx.masker.text(text);
     redactInPlace(envelope, mask);
     redactInPlace(map, mask);
-    return { scan: envelope, map, ctx: { fileCount: ctx.files.length } };
+    return { scan: envelope, map, ctx: { fileCount: ctx.files.length }, ...(carried ? { carried } : {}), ...(checklist ? { checklist } : {}), ...(baseline ? { earlier: baseline } : {}) };
+}
+/** The findings memory's records, for a re-check. An absent memory is no records. */
+function storedRecords(root) {
+    const store = openStore(root, { readonly: true });
+    try {
+        return store.list();
+    }
+    finally {
+        store.close();
+    }
 }
 export function writeOutputs(rootArg, res) {
     const dir = path.join(path.resolve(rootArg), STANCH_DIR);
     privateDir(dir);
     writeJsonFile(path.join(dir, FILES.scan), res.scan);
     writeJsonFile(path.join(dir, FILES.map), res.map);
+    // Shard files of an earlier run belong to another plan: they are removed, so none can be read as this run's.
+    for (const name of fs.readdirSync(dir))
+        if (/^ai-.*\.json$/.test(name))
+            fs.rmSync(path.join(dir, name), { force: true });
+    if (res.earlier)
+        writeJsonFile(path.join(dir, FILES.earlier), { fingerprint: res.scan.fingerprint, baseline: res.earlier });
+    else
+        fs.rmSync(path.join(dir, FILES.earlier), { force: true });
+    // Re-check material belongs to this scan only: a later scan must never read an older one's.
+    for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]]) {
+        if (value)
+            writeJsonFile(path.join(dir, name), value);
+        else
+            fs.rmSync(path.join(dir, name), { force: true });
+    }
     harden(dir);
     return dir;
 }

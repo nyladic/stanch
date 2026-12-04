@@ -60,17 +60,19 @@ const isAlive = (pid: number): boolean => {
 };
 
 // Canonical key v1: check id | check version | resource | hash of the content anchor | occurrence.
-// The anchor (set by mergeFindings) is the scan finding's own matched text, else the smallest sorted evidence line; masked and whitespace-collapsed. The path is NOT in the key.
+// The anchor (always set by mergeFindings, possibly empty) is the identity member's own; the evidences array is never an anchor source: a stored or claim copy's anchor, else the lead's own matched text or evidence (one finding alone: the scan matched text, else its smallest evidence line); masked and whitespace-collapsed. The path is NOT in the key.
 // AI-only findings have no stable matched text: their anchor is the evidence line the model quoted, so a
 // model that quotes different lines on a rerun produces a new id (documented weakness). Titles never count.
 /** The part of a finding the store keys on. Reads findings from the scan and from AI envelopes, so every field is optional. */
 export interface KeyInput { check?: string; resource?: unknown; anchor?: string; evidences?: string[]; evidence?: string }
+/** One normal form: an empty anchor is an absent one. A raw finding falls back to its own evidence; a merged entry (it carries evidences) never does, because its evidence is the lead's and its anchor is the identity member's. */
+const ownAnchorOf = (input: KeyInput): string => (input.anchor === '' ? undefined : input.anchor) ?? (input.evidences === undefined ? input.evidence ?? '' : '');
 export function canonicalBase(input: KeyInput, version = KEY_VERSION): string {
-  const anchor = collapse(maskSecrets(input.anchor ?? [...(input.evidences ?? [])].sort()[0] ?? input.evidence ?? ''));
+  const anchor = collapse(maskSecrets(ownAnchorOf(input)));
   return `v1|${input.check}|${version}|${maskSecrets(asText(input.resource))}|${sha(anchor)}`;
 }
 
-export interface RunInfo { complete?: boolean; fingerprint?: string | null; head?: string | null; at?: string; renames?: Record<string, string>; exists?: (p: string) => boolean; checkVersions?: Record<string, string> }
+export interface RunInfo { complete?: boolean; fingerprint?: string | null; head?: string | null; at?: string; renames?: Record<string, string>; exists?: (p: string) => boolean; checkVersions?: Record<string, string>; keepOpen?: ReadonlySet<string> }
 export interface SyncResult { added: string[]; kept: string[]; gone: string[]; reappeared: string[]; moved: string[]; inconclusive: boolean; ids: (string | null)[] }
 export interface Store {
   get(id: string): StoredFinding | null;
@@ -263,11 +265,16 @@ function syncFindings(input: SyncInput): SyncResult {
   return result;
 }
 
+/** One normal form: an absent and an empty check version are the same (spec section 11, rule 3), shared with mergeFindings. */
+function presentVersion(version: string | undefined): string | undefined {
+  return version === '' ? undefined : version;
+}
+
 /** Keys with occurrence numbers: identical repeats in one file are told apart by file and line order. */
 function numberOccurrences(findings: Finding[], runInfo: RunInfo): RunItem[] {
   const items: RunItem[] = findings.map((finding, index) => ({
     finding, index, file: normalizePath(finding.file), line: finding.line,
-    base: canonicalBase(finding, finding.check_version ?? runInfo.checkVersions?.[finding.check] ?? KEY_VERSION), occurrence: 0, key: '',
+    base: canonicalBase(finding, presentVersion(finding.check_version) ?? runInfo.checkVersions?.[finding.check] ?? KEY_VERSION), occurrence: 0, key: '',
   }));
   const seen = new Map<string, number>();
   const inOrder = [...items].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.index - b.index));
@@ -361,7 +368,7 @@ function addRecords(context: SyncContext, items: RunItem[]): void {
 function retireUnseen(context: SyncContext, conclusive: boolean): void {
   for (const record of context.records) {
     if (context.matched.has(record.id) || record.status === 'gone') continue;
-    if (conclusive && context.covered.has(record.file ?? '')) {
+    if (conclusive && context.covered.has(record.file ?? '') && !context.runInfo.keepOpen?.has(record.id)) {
       context.journal.move(record, 'gone', 'absent from a complete run');
       context.result.gone.push(record.id);
     } else context.result.kept.push(record.id);

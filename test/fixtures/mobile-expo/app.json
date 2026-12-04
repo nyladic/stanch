@@ -1,0 +1,8 @@
+{
+  "expo": {
+    "name": "demo",
+    "scheme": "demoapp",
+    "ios": { "infoPlist": { "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true } } },
+    "plugins": [["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]]
+  }
+}

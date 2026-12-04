@@ -60,7 +60,7 @@ test('page one ranks by severity then reach', () => {
   const r = run([
     f({ id: 'LOW', resource: 'public.low', severity: 'high' }),
     f({ id: 'BIG', resource: 'public.big', severity: 'high', line: 20 }),
-    f({ id: 'BIG2', resource: 'public.big', severity: 'high', line: 21, check: 'db.policy_true_hint' }),
+    f({ id: 'BIG2', resource: 'big', severity: 'high', line: 21 }),
     f({ id: 'CRIT', resource: 'public.crit', severity: 'critical', line: 30 }),
   ]);
   const md = r.markdown;
@@ -72,7 +72,7 @@ test('inconclusive comes first, with the coverage gaps', () => {
   const { markdown } = run([f({ severity: 'medium' })], { files: { 'ai-access.json': aiEnv('access', [], { status: 'failed', errors: ['ran out of context'] }) } });
   assert.ok(markdown.startsWith('# Stanch: INCONCLUSIVE'));
   const i = (s: Raw) => markdown.indexOf(s);
-  assert.ok(i('This check is not complete') > 0 && i('This check is not complete') < i('Fix these first'));
+  assert.ok(i('This check is not complete') > 0 && i('This check is not complete') < i('The most urgent problems in detail'));
   assert.match(markdown.slice(0, i('## What was checked')), /The AI review of who can get in did not finish/);
 });
 
@@ -96,22 +96,22 @@ test('every problem on page one has why, who acts, first action and a fix or rot
   for (const label of ['Why it matters:', 'Who acts:', 'First action:', `Fix: \`/stanch:fix ${sidOf(r, 'S-1')}\``, 'Still unknown:', 'Details:']) assert.ok(md.includes(label), label);
 });
 
-test('the html escapes a script tag in a finding title and has no scripts or network', () => {
+test('the html escapes a script tag in a finding title and has no script or network', () => {
   const evil = '<script>alert(1)</script>"><img src=x onerror=alert(2)>';
   const d = dirOf([f({ id: 'S-1', severity: 'critical', title: evil, check: 'ai.access.x' }), f({ id: 'S-2', resource: 'z', severity: 'low', title: evil, fix: evil })]);
   const html = read(d, 'report.html');
   assert.ok(!/<img/i.test(html) && !html.includes('<script>alert'), 'raw tag present');
-  assert.equal((html.match(/<script/gi) ?? []).length, 2, 'only the data block and the page script');
+  assert.ok(!/<script/i.test(html), 'the page needs no script');
   assert.ok(html.includes('&lt;script&gt;'));
   assert.ok(!/https?:\/\//.test(html) && !/<link|@import|url\(/i.test(html), 'network reference');
-  assert.match(html, /prefers-color-scheme:dark/);
+  assert.match(html, /prefers-color-scheme: ?dark/);
   assert.match(html, /@media print/);
   assert.match(html, /<style>/);
 });
 
 test('the html shows severity as text, not colour alone', () => {
   const html = read(dirOf([f({ severity: 'critical' })]), 'report.html');
-  assert.match(html, /class="sev critical">!! critical</);
+  assert.match(html, /<p class="meta">Critical · /);
 });
 
 test('canary secrets are absent from report.md and report.html', () => {
@@ -203,4 +203,34 @@ test('top problems carry a rough effort, secrets carry the leak framing', () => 
   assert.match(md, /Rough effort: about 15 to 30 minutes/);
   assert.match(md, /check the provider's logs for use you do not recognise/);
   assert.match(md, /tell the people affected/);
+});
+
+test('F1 grouping: different checks on one resource stay separate entries in md and html', () => {
+  const a = f({ id: 'A', check: 'db.rls_missing', resource: 'public.orders', title: 'RLS is off on orders', fix: 'enable rls', file: 'a.sql', line: 1 });
+  const b = f({ id: 'B', check: 'db.policy_true_hint', resource: 'public.orders', title: 'Policy allows everyone on orders', fix: 'tighten the policy', file: 'a.sql', line: 9 });
+  const c = f({ id: 'C', check: 'db.rls_missing', resource: 'public.orders', title: 'RLS is off on orders', fix: 'enable rls', file: 'a.sql', line: 30 });
+  assert.equal(groupFindings([a, b]).length, 2);
+  const grouped = groupFindings([a, b, c]);
+  assert.equal(grouped.length, 2, 'the same check twice is one problem, a different check is another');
+  assert.equal(grouped.find((p: Raw) => p.items.length === 2)?.items.every((x: Raw) => x.check === 'db.rls_missing'), true);
+  const dir = tmpProject({ 'scan.json': scanEnv([a, b]), ...allAi() });
+  buildReport(dir);
+  const md = fs.readFileSync(path.join(dir, '.stanch', 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
+  assert.equal((md.match(/^### \d+\. /gm) ?? []).length, 2);
+  assert.equal((md.match(/^- Why it matters: /gm) ?? []).length, 2, 'each problem keeps its own why');
+  assert.match(md, /Finding: RLS is off on orders/);
+  assert.match(md, /Finding: Policy allows everyone on orders/);
+  assert.match(md, /Fix: tighten the policy/);
+  assert.equal((html.match(/class="item"/g) ?? []).length, 2);
+  assert.match(html, /tighten the policy/);
+  for (const text of [md, html]) assert.doesNotMatch(text, /Found in 2 places/);
+});
+
+test('G2 passed: an AI finding of the same class removes the passed line of that check', () => {
+  const cors = f({ id: 'AI1', check: 'ai.access.cors_open', class: 'config', resource: 'cors', file: 'api/server.ts', line: 4, severity: 'high', sources: ['ai:access'], title: 'Any origin is allowed with credentials' });
+  const { markdown } = run([cors], { scan: { checked: ['config.cors_credentials', 'secrets.key_pattern'] } });
+  const passed = markdown.split('## What passed')[1]!.split('## Not checked')[0]!;
+  assert.ok(!passed.includes('CORS'), 'CORS listed as passed next to an AI CORS finding');
+  assert.match(passed, /Keys and passwords in code/);
 });

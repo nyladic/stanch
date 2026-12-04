@@ -3,12 +3,13 @@
 import { collapse } from '../text.js';
 import type { Finding, FindingClass, Plain, WhoKey } from '../types.js';
 import { WHO } from '../config.js';
+import { maskThenCut } from '../secret.js';
 
 // Rough effort for the founder's planning, by who acts. Honest ranges, not promises.
 const EFFORT = { provider: 'about 30 minutes per key', supabase: 'about 15 to 30 minutes', payments: 'about 1 hour', hosting: 'about 30 minutes', code: 'about 1 to 2 hours' } satisfies Record<WhoKey, string>;
 
 // "Is data exposed right now?" Certain findings of these kinds are open to any stranger today.
-const NOW = new Set(['secrets.env_committed', 'secrets.key_pattern', 'secrets.service_role_browser', 'secrets.hardcoded_credential', 'secrets.key_in_history', 'db.rls_missing', 'db.policy_true_hint', 'db.bucket_public_hint', 'db.storage_bucket_open_write', 'auth.service_role_no_identity']);
+const NOW = new Set(['secrets.env_committed', 'secrets.key_pattern', 'secrets.service_role_browser', 'secrets.hardcoded_credential', 'secrets.key_in_history', 'db.rls_missing', 'db.policy_true_hint', 'db.bucket_public_hint', 'db.storage_bucket_open_write', 'db.firebase_rules_open', 'secrets.mobile_bundled_key', 'auth.service_role_no_identity']);
 
 // Plain category for each scan check id, for "what passed" and "what was checked".
 // Keyed by open check ids: agent findings (`ai.*`) reach this table too, so the keys are not a closed union.
@@ -21,8 +22,9 @@ const CHECK_LABEL: Record<string, string> = {
   'auth.service_role_no_identity': 'Who is allowed in', 'auth.client_admin_gate': 'Who is allowed in',
   'deploy.html_long_cache': 'Page caching rules', 'deploy.sw_caches_private': 'Offline cache safety', 'deploy.migration_replay': 'Database setup from migrations', 'deploy.nginx_root_repo': 'Web server folder', 'deploy.nginx_dotfiles': 'Web server folder',
   'flows.link_unresolved': 'Links on your site', 'flows.payment_catch_swallowed': 'Payment error handling',
-  'config.cors_credentials': 'CORS (which sites may call your API)', 'config.env_exposed': 'Private settings in the browser', 'config.supabase_auth': 'Supabase sign-in settings',
+  'config.cors_credentials': 'CORS (which sites may call your API)', 'config.cors_any_origin': 'CORS (which sites may call your API)', 'config.env_exposed': 'Private settings in the browser', 'config.supabase_auth': 'Supabase sign-in settings',
   'config.source_maps': 'Production build settings', 'config.debug_mode': 'Production build settings', 'config.next_ignore_errors': 'Production build settings', 'config.url_localhost_fallback': 'Production build settings',
+  'secrets.mobile_bundled_key': 'Keys and passwords in code', 'config.mobile_token_storage': 'Mobile app storage and traffic', 'config.android_cleartext': 'Mobile app storage and traffic', 'config.ios_ats_exception': 'Mobile app storage and traffic', 'config.tls_bypass': 'Mobile app storage and traffic', 'config.android_debuggable': 'Mobile app storage and traffic', 'db.firebase_rules_open': 'Database access rules', 'config.firebase_public_key': 'Public client keys',
   'config.dependency_advisory': 'Known holes in dependencies', 'config.hosting_headers': 'Browser protection headers',
   'config.docker_root': 'Container setup', 'config.docker_secret': 'Container setup', 'config.docker_copy_all': 'Container setup', 'config.docker_latest': 'Container setup', 'config.compose_secret': 'Container setup',
   'ci.pr_target_checkout': 'Build and deploy pipeline', 'ci.fork_secrets': 'Build and deploy pipeline', 'ci.write_all': 'Build and deploy pipeline', 'ci.unpinned_action': 'Build and deploy pipeline',
@@ -49,11 +51,20 @@ export const PLAIN: Record<string, Entry> = {
   'config.compose_secret': { head: (g) => `A secret is written into a deployment file (${g.file})`, why: 'Anyone who can see your code can read this secret.', who: 'provider', first: 'Rotate the secret and move it to a private setting.' },
   'config.cors_credentials': { head: (g) => `Any website can act as your logged-in users on your API (${g.file})`, why: 'A malicious site a customer visits could read or change their data in your app.', who: 'code', first: 'List only your own sites as allowed origins.' },
   'config.debug_mode': { head: (g) => `Debug mode is on in a real setup (${g.file})`, why: 'Error pages can show internal details that help an attacker.', who: 'code', first: 'Turn debug mode off outside local development.' },
+  'secrets.mobile_bundled_key': { head: (g) => `A secret value is built into your mobile app (${g.resource})`, why: 'Anyone can download the app and read what is inside it, so this value is public.', who: 'provider', first: 'Move the value to a server, and rotate the key in the provider dashboard.' },
+  'config.mobile_token_storage': { head: (g) => `Your app saves a sign-in value in plain storage (${g.file})`, why: 'Other apps, backups and anyone holding the phone can read it and act as that customer.', who: 'code', first: 'Save sign-in values in the phone\'s secure store instead.' },
+  'config.android_cleartext': { head: (g) => `Your Android app is allowed to use plain http (${g.file})`, why: 'Anyone on the same network can read or change what the app sends and receives.', who: 'code', first: 'Make the Android app use https only.' },
+  'config.ios_ats_exception': { head: (g) => `Your iPhone app is allowed to use plain http (${g.file})`, why: 'Anyone on the same network can read or change what the app sends and receives.', who: 'code', first: 'Remove the iOS exception that allows plain http.' },
+  'config.tls_bypass': { head: (g) => `Your app skips the check that proves a server is real (${g.file})`, why: 'Anyone on the same network can pose as your server and read or change customer data.', who: 'code', first: 'Remove the code that skips the certificate check.' },
+  'config.android_debuggable': { head: (g) => `Your Android release can be opened with a debugger (${g.file})`, why: 'Anyone with the app on a phone can attach a debugger and read its data and memory.', who: 'code', first: 'Remove debuggable from the Android release build.' },
+  'config.firebase_public_key': { head: (g) => `A Firebase client key is in your app (${g.file}), which is normal`, why: 'Firebase and Google client keys ship in every app and website by design. They are not a secret, but an unrestricted key can be used by others against your quota.', who: 'provider', first: 'Restrict the key in the Google Cloud console and rely on Firebase security rules.' },
+  'db.firebase_rules_open': { head: (g) => `Your Firebase rules are open (${g.file})`, why: 'Anyone on the internet can read or change data that belongs to your customers.', who: 'code', first: 'Replace the open rules with rules that check who owns the data.' },
   'config.dependency_advisory': { head: (g) => `${res(g)} has publicly known security holes`, why: 'Attackers scan the internet for apps running this exact version and use the published holes.', who: 'code', first: 'Upgrade to the fixed version.' },
   'config.docker_copy_all': { head: (g) => `Your container copies every file into the image (${g.file})`, why: 'Private files such as .env can end up inside the image anyone can pull.', who: 'code', first: 'Copy only what the app needs and add a .dockerignore.' },
   'config.docker_latest': { head: (g) => `Your container uses an unpinned base image (${g.file})`, why: 'A new release of the base image can break or compromise your app without you changing anything.', who: 'code', first: 'Pin the base image to a version.' },
   'config.docker_root': { head: (g) => `Your container runs as the all-powerful root user (${g.file})`, why: 'If the app is broken into, the attacker gets full control of the container.', who: 'code', first: 'Add a non-root user to the Dockerfile.' },
   'config.docker_secret': { head: (g) => `A secret is baked into your container image (${g.file})`, why: 'Anyone who can pull the image can read the secret.', who: 'provider', first: 'Rotate the secret and pass it in at run time instead.' },
+  'config.cors_any_origin': { head: (g) => `Any website can call your API from a browser (${g.file})`, why: 'A malicious site a customer visits could use their sign-in to read or change their data in your app.', who: 'code', first: 'List only your own sites as allowed origins.' },
   'config.env_exposed': { head: (g) => `Private settings are readable from the browser (${g.file})`, why: 'Every visitor can read values that were meant to stay on your server.', who: 'code', first: 'Move private values out of public settings.' },
   'config.hosting_headers': { head: (g) => `Your site is missing basic browser protections (${g.file})`, why: 'Without them, other sites can frame your pages or inject scripts more easily.', who: 'hosting', first: 'Add the standard security headers in your hosting config.' },
   'config.next_ignore_errors': { head: (g) => `Your build ignores its own errors (${g.file})`, why: 'Broken or unsafe code can reach customers because nothing stops the release.', who: 'code', first: 'Stop ignoring build errors and fix what they report.' },
@@ -97,7 +108,7 @@ export const isAiFinding = (g: Finding): boolean => g.sources.some((s) => s.star
 // A secret-like value the scan itself marked as a test, example or fixture value.
 export const isTestValue = (g: Finding): boolean => isSecret(g) && g.severity === 'low' && /\(test value\)|test key|fixture|example/i.test(g.title);
 export const isSecret = (g: Finding): boolean => g.class === 'secrets' || g.check.startsWith('secrets.');
-const oneLine = (s: unknown, n: number): string => collapse(s).slice(0, n);
+const oneLine = (s: unknown, n: number): string => maskThenCut(collapse(s), n);
 
 // Returns { head, why, who, whoLabel, first, known } for any finding (never throws).
 export function plainFor(g: Finding): Plain {

@@ -12,6 +12,10 @@ Scope: auth, authorization and database access: routes, API handlers, migrations
 
 You get a file list and scan findings. Read only those files, plus a file only when needed to follow a call or an import.
 
+Any language and framework. The app may be written in any language (Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C or C++, JavaScript or TypeScript) and any web or mobile framework. Next.js with Supabase is one case among many. `.stanch/map.json` `entryPoints` lists routes and handlers with their framework, file, line and `guard`. `guard: "none-seen"` is a lead, not a verdict: no sign-in marker sat near that route, so read the handler and decide whether it needs one. `scopePlan.notRead` lists source files no pass reads, so never call those files clean. Where a rule below names Supabase, apply the same question to the stack in front of you.
+
+Mobile apps. `map.json` `mobile.deepLinks` lists the deep links the app declares (scheme, host, `autoVerify`). For each, read the code that receives the link and decide whether it trusts the link's parameters, or opens a signed-in screen or runs an action without checking who the user is. Report that as `ai.access.mobile_deeplink_no_auth`. Firebase rules, Android and iOS settings are already checked by plain rules: confirm or clear those scan findings, and do not repeat them.
+
 Rules:
 1. Report only findings you can tie to a file and a line you read.
 2. Mark confidence: `certain` only when the code proves it, else `likely`.
@@ -25,7 +29,7 @@ Rules:
 
 Public by design. Before you flag missing auth, ask "should this be public?" Endpoints that are unauthenticated by design are not critical by default: password reset request, signup, login, magic link, public webhooks with verification, health. Flag them only for a different flaw, such as an unverified webhook or data returned to the caller. Treat `using (true)` on tables whose columns look like public catalogue data (plans, prices, products, countries, categories, faq), and sk_test or pk_ keys in example files or fixtures, as low at most.
 
-Coverage you must check:
+Coverage you must check (on Supabase; on another stack ask the same questions of its own rules, such as ownership checks in handlers, Firebase rules, row filters in queries, middleware and decorators):
 - Every update and delete policy needs both ownership and role where the table has a role or membership column.
 - Every security definer function must check auth.uid() or a role inside, and set search_path.
 
@@ -35,6 +39,8 @@ Claims entry. Every item in `claims` has exactly this shape, for example:
 - `claim_id` is the id from map.json claims. Never leave it out, and never use `claim` or `verdict` keys.
 - Write `"claims": []` unless you judge a map claim.
 
+Safe by design: code that checks the environment and refuses or does nothing in production is not a production risk. Report it only when the guard itself is wrong (it tests the wrong variable, can be skipped, or defaults to running). Code that can run in production with no guard is still a finding, and so is a hardcoded password in a seed or demo script, at its normal severity.
+
 Shard. You may get a shard id `n` and a shard file list from the scope plan in map.json. Then your only write is `.stanch/ai-access-<n>.json` and the envelope carries `"shard": n`. With no shard id (a one-shard plan), write `.stanch/ai-access.json` and leave `shard` out.
 Read every file in your shard before you deep-dive: first open each listed file once (a skim for what it does and what it touches), then go deep on the risky ones. Budget turns so no file is skipped. If you cannot read a file, or run out of turns, list it in `excluded` with a reason and set `status` to `partial`. A listed file that is neither in `scope` nor in `excluded` makes the report call this pass partial.
 
@@ -43,3 +49,5 @@ Write your shard file as one envelope. Copy `fingerprint` from scan.json exactly
 Reply with one line: the path and the finding count.
 
 Rating missing auth high or critical. Any finding about a route with no identity check (`auth.*` or `ai.access.*`) that you rate high or critical must carry `"why_not_public"`: one sentence saying why this route should not be public (what private data it returns or what it changes for whom). Without it the report caps the finding at medium. Contact forms, newsletter signups, lead capture, health checks, sitemaps and similar routes are public by design.
+
+When your prompt carries a re-check checklist (earlier open findings in your files), answer every item first. If a finding you raise is the same problem as a listed item, set `"same_as"` to that item's id: it must be in the same file, and an id from another file is rejected. Never raise a listed item again without `same_as`; the report counts those. A listed finding may be wrong: judge it from the code.

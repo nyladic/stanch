@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
-import { jwtPayload, isPlaceholder } from '../secret.js';
+import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
+import { envLineHit } from './envfiles.js';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { git, historyAdditions, isTopLevel } from '../git.js';
 import { MAX_SCANNED_LINE_LENGTH, GIT_PROBE_TIMEOUT_MS, HISTORY_RESOURCE_HASH_LENGTH, SHORT_SHA_LENGTH, PEM_BLOCK, CREDENTIAL_ASSIGN } from '../config.js';
 const SERVICE_ROLE_ENV_NAME = /\b((?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*SERVICE_?ROLE[A-Z0-9_]*)\b/;
@@ -80,7 +83,13 @@ function hitFinding(state, site, hit) {
         return mk(ctx, { check: 'secrets.service_role_browser', resource: SERVICE_ROLE_JWT_TYPE, severity: 'critical', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
             title: 'Supabase service-role key in a file that reaches the browser', evidence: site.line, fix: FIX_ROTATE });
     }
-    const isTestKey = hit.kind === 'test' || site.isTestFile;
+    // A downgrade needs the key's kind and its place to agree (spec section 10, D4): a test-mode key in a test path is only noted,
+    // a test key elsewhere and any key in an example file stay low, and a live key in a test path keeps its full severity.
+    if (hit.kind === 'test' && site.inTestPath) {
+        return { ...mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: 'low', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+                title: `${hit.label} in a test file (test-mode key, not counted)`, evidence: site.line, fix: 'Nothing to do unless this is a live key.' }), noted: true };
+    }
+    const isTestKey = hit.kind === 'test' || (site.isTestFile && !site.inTestPath);
     const publicVariable = isTestKey ? null : PUBLIC_ENV_LINE.exec(site.line)?.[1];
     if (publicVariable !== undefined && publicVariable !== null && hit.kind !== 'webhook')
         return publicPrefixFinding(ctx, site, hit, publicVariable);
@@ -88,6 +97,68 @@ function hitFinding(state, site, hit) {
         return webhookFinding(ctx, site, hit, isTestKey);
     return mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: isTestKey ? 'low' : severityOf(hit.type), confidence: 'certain', file: site.file.rel, line: site.lineNumber,
         title: `${hit.label} in source${isTestKey ? ' (test value)' : ''}`, evidence: site.line, fix: isTestKey ? 'Confirm this is a dummy value.' : FIX_ROTATE });
+}
+/**
+ * A Google API key (AIza...) in a Firebase client config ships in every app and website by design: Google's
+ * guidance is to restrict it and rely on Firebase rules, not to hide it. HEURISTIC: only a named
+ * client config file counts (firebase_options.dart, google-services.json, GoogleService-Info.plist), and only its own Firebase key field (apiKey, API_KEY, current_key); a marker in any other file proves nothing. The same key shape elsewhere (a server file, a Gemini key) is still a secret.
+ */
+const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g;
+const FIREBASE_CLIENT_FILE = /(?:^|\/)(?:firebase_options\.dart|google-services\.json|GoogleService-Info\.plist)$/;
+/** A Firebase client file by its name alone. */
+const isFirebaseNamedFile = (file) => FIREBASE_CLIENT_FILE.test(file.rel);
+const FIREBASE_KEY_FIELD = /^(?:api_?key|current_key)$/i;
+/**
+ * Whether this Google key is a public Firebase client key: only in a named client file (firebase_options.dart, google-services.json, GoogleService-Info.plist), and only as its
+ * own Firebase key field (apiKey, API_KEY, current_key). Any other name, or any other file, stays a finding: no heuristic outside the named files.
+ */
+export function isPublicFirebaseKey(file, text, at) {
+    if (!isFirebaseNamedFile(file))
+        return false;
+    // bounded: 300 (only the 300 characters before the key are searched)
+    const name = /([A-Za-z_][\w-]*)["']?\s*[:=]\s*["']?$/.exec(text.slice(Math.max(0, at - 300), at))?.[1]; // the text before this one key, so each key is judged by its own field
+    return name !== undefined && FIREBASE_KEY_FIELD.test(name);
+}
+const PLIST_PAIR = /<key>\s*([^<]*?)\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/g;
+/** The plist `<key>NAME</key><string>VALUE</string>` pairs of a file as the assignments NAME = "VALUE", each at the line its value ends on, with every line the pair touched. */
+function plistPairs(file) {
+    const pairs = [];
+    const touched = new Set();
+    if (!file.text.includes('<key>') || !file.text.includes('<string>'))
+        return { pairs, touched };
+    const lineOf = (offset) => file.text.slice(0, offset).split('\n').length - 1;
+    for (const match of file.text.matchAll(PLIST_PAIR)) {
+        const first = lineOf(match.index);
+        const last = lineOf(match.index + match[0].length - 1);
+        for (let n = first; n <= last; n++)
+            touched.add(n);
+        pairs.push({ text: `${match[1] ?? ''} = "${match[2] ?? ''}"`, index: last });
+    }
+    return { pairs, touched };
+}
+/** The texts the Firebase note reads: every line, except that a line a plist pair touched is read as its pairs, so no other value of that line is copied into the note's evidence. */
+function siteLines(file) {
+    const { pairs, touched } = plistPairs(file);
+    return [...file.lines.flatMap((text, index) => (touched.has(index) ? [] : [{ text, index }])), ...pairs].sort((x, y) => x.index - y.index);
+}
+export const isGoogleApiKey = (value) => /^AIza[0-9A-Za-z_-]{35}$/.test(value);
+function firebaseKeyFindings(ctx, file) {
+    const out = [];
+    const seen = new Set();
+    siteLines(file).forEach(({ text: line, index: i }) => {
+        if (line.length > MAX_SCANNED_LINE_LENGTH)
+            return;
+        for (const match of line.matchAll(GOOGLE_API_KEY)) {
+            if (seen.has(match[0]) || !isPublicFirebaseKey(file, line, match.index))
+                continue;
+            seen.add(match[0]);
+            ctx.masker.register(match[0], 'google api key');
+            out.push({ ...mk(ctx, { check: 'config.firebase_public_key', resource: 'google_api_key', severity: 'low', confidence: 'likely', file: file.rel, line: i + 1,
+                    title: 'Firebase or Google API key in a client config (public by design, not counted)', evidence: line,
+                    fix: 'No rotation needed. Restrict the key in the Google Cloud console (to your app ids or domains and the APIs you use) and rely on Firebase security rules for access.' }), noted: true });
+        }
+    });
+    return out;
 }
 /** A credential name assigned a literal on a line where no known key format matched. */
 function credentialFindings(ctx, site) {
@@ -102,7 +173,7 @@ function credentialFindings(ctx, site) {
             continue;
         if (isPlaceholder(value) || /\s/.test(value) || !/[A-Za-z]/.test(value) || !/\d/.test(value) || NOT_A_CREDENTIAL_VALUE_START.test(value))
             continue;
-        if (NOT_A_CREDENTIAL_NAME.test(name))
+        if (NOT_A_CREDENTIAL_NAME.test(name) || (isGoogleApiKey(value) && isPublicFirebaseKey(site.file, site.line, match.index + match[0].indexOf(value, name.length))))
             continue;
         ctx.masker.register(value, 'credential');
         out.push(mk(ctx, { check: 'secrets.hardcoded_credential', resource: name, severity: 'high', confidence: 'likely', file: site.file.rel, line: site.lineNumber,
@@ -117,6 +188,9 @@ function lineFindings(state, site, isDocFile) {
         ctx.masker.register(hit.value, hit.type);
         state.treeValues.add(hit.value);
     }
+    const envHit = envLineHit(site.file.rel, site.line);
+    if (envHit)
+        state.treeValues.add(envHit.value);
     const envName = SERVICE_ROLE_ENV_NAME.exec(site.line)?.[1];
     if (envName !== undefined && !site.file.rel.endsWith(SECRETS_PYTHON_EXTENSION))
         return serviceRoleEnvFinding(state, site, envName);
@@ -147,16 +221,38 @@ function namedWebhookFindings(ctx, file) {
     });
     return out;
 }
+/** Registers every secret value a file holds, in its lines and in its plist pairs, before any line of it produces evidence, so a finding about one value never carries a piece of another. */
+function registerFileSecrets(ctx, file) {
+    const texts = [...file.lines, ...plistPairs(file).pairs.map((pair) => pair.text)];
+    for (const text of texts) {
+        if (text.length > MAX_SCANNED_LINE_LENGTH)
+            continue;
+        for (const hit of matchLine(text))
+            ctx.masker.register(hit.value, hit.type);
+        for (const match of text.matchAll(GOOGLE_API_KEY))
+            ctx.masker.register(match[0], 'google api key');
+        for (const match of text.matchAll(CREDENTIAL_ASSIGN)) {
+            const value = match[3] ?? '';
+            if (!isPlaceholder(value) && !/\s/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value))
+                ctx.masker.register(value, 'credential');
+        }
+        const webhook = NAMED_WEBHOOK_SECRET.exec(text)?.[3];
+        if (webhook && !isPlaceholder(webhook))
+            ctx.masker.register(webhook, 'webhook secret');
+    }
+}
 function scanFile(state, file) {
-    const isTestFile = isTestPath(file.rel) || isExampleFile(file.rel);
+    const inTestPath = isTestPath(file.rel);
+    const isTestFile = inTestPath || isExampleFile(file.rel);
     const isDocFile = DOC_FILE.test(file.rel);
     registerPrivateKeys(state.ctx, file);
-    const out = [];
-    file.lines.forEach((line, i) => {
-        if (line.length > MAX_SCANNED_LINE_LENGTH)
-            return;
-        out.push(...lineFindings(state, { file, line, lineNumber: i + 1, isTestFile }, isDocFile));
-    });
+    registerFileSecrets(state.ctx, file);
+    const out = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
+    // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
+    const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));
+    const found = new Set(raw.map((g) => `${g.check}|${g.resource}|${g.line}`));
+    const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));
+    out.push(...raw, ...viaPairs.filter((g) => !found.has(`${g.check}|${g.resource}|${g.line}`)));
     if (!isTestFile && !isDocFile)
         out.push(...namedWebhookFindings(state.ctx, file));
     return out;
@@ -167,16 +263,24 @@ function historyFindings(ctx, treeValues, additions) {
     for (const addition of additions) {
         if (addition.text.length > MAX_SCANNED_LINE_LENGTH)
             continue;
-        const isWeak = isTestPath(addition.file) || isExampleFile(addition.file) || HISTORY_WEAK_DOC_FILE.test(addition.file);
-        for (const hit of matchLine(addition.text)) {
+        const isExample = isExampleFile(addition.file);
+        const isWeak = isTestPath(addition.file) || isExample || HISTORY_WEAK_DOC_FILE.test(addition.file);
+        const envHit = envLineHit(addition.file, addition.text);
+        const key = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/.exec(addition.text)?.[1] ?? '';
+        for (const hit of [...matchLine(addition.text), ...(envHit ? [envHit] : [])]) {
             if (hit.kind === 'test' || isPlaceholder(hit.value) || treeValues.has(hit.value) || seen.has(hit.value))
+                continue;
+            if (isExample && isExamplePlaceholder(hit.value, key))
                 continue;
             seen.add(hit.value);
             ctx.masker.register(hit.value, hit.type);
             const valueHash = createHash('sha256').update(hit.value).digest('hex').slice(0, HISTORY_RESOURCE_HASH_LENGTH);
-            out.push(mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
-                title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), no longer in the tree${isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : ''}`, evidence: addition.text,
-                fix: 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' }));
+            const inTree = existsSync(path.join(ctx.root, addition.file));
+            const where = inTree ? `the file is still in the tree, this value is not` : 'no longer in the tree';
+            const note = isExample ? ' (an example file with a real-looking value: replace with a placeholder)' : isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : '';
+            out.push(mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: isExample ? 'low' : 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
+                title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), ${where}${note}`, evidence: addition.text,
+                fix: isExample ? 'Replace the value with a placeholder. If it was ever a real key, rotate it.' : 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' }));
         }
     }
     return out;

@@ -2,11 +2,12 @@ import type { Ctx, Finding, SrcFile } from '../types.js';
 import { mk, isTestPath, isExampleFile, lineOf } from '../finding.js';
 import { isCode } from '../context.js';
 import { advisories } from './deps.js';
+import { corsAnyOrigin } from './cors.js';
 import { supabaseAuth } from './config-supabase.js';
 import { CREDS_RE } from '../config.js';
 import { NEXT_CONFIG } from '../config.js';
 
-const ANY_ORIGIN = [/Access-Control-Allow-Origin['"]?\s*[:,)]\s*['"]\*['"]/i, /Access-Control-Allow-Origin['"]\s*,\s*value\s*:\s*['"]\*['"]/i, /\borigin\s*:\s*(?:['"]\*['"]|true)\b/, /allow_origins\s*=\s*\[\s*['"]\*['"]/];
+const ANY_ORIGIN = [/Access-Control-Allow-Origin['"]?\s*[:,)]\s*['"]\*['"]/i, /Access-Control-Allow-Origin['"]\s*,\s*value\s*:\s*['"]\*['"]/i, /\borigin\s*:\s*(?:['"]\*['"]|true\b)/, /allow_origins\s*=\s*\[\s*['"]\*['"]/];
 
 const REFLECT = [/Access-Control-Allow-Origin['"]?\s*[:,)]\s*(?!['"`])\S/i, /\borigin\s*:\s*true\b/, /allow_origin_regex/];
 
@@ -49,7 +50,7 @@ function cors(ctx: Ctx): Finding[] {
     if (index < 0) continue;
     const reflected = file.lines.some(reflects);
     const isHigh = reflected && USER_DATA.test(file.text);
-    out.push(mk(ctx, { check: 'config.cors_credentials', resource: file.rel, severity: isHigh ? 'high' : 'medium', confidence: 'certain', file: file.rel, line: index + 1,
+    out.push(mk(ctx, { check: 'config.cors_credentials', resource: file.rel, severity: 'high', confidence: 'certain', file: file.rel, line: index + 1,
       title: reflected ? `CORS reflects any origin with credentials${isHigh ? ' on a route that returns user data' : ''}` : 'CORS allows any origin together with credentials',
       evidence: file.lines[index] ?? '', fix: 'Allow a fixed list of trusted origins when credentials are used.' }));
   }
@@ -149,5 +150,6 @@ function debugMode(ctx: Ctx): Finding[] {
 }
 
 export function run(ctx: Ctx): Finding[] {
-  return [...cors(ctx), ...envExposed(ctx), ...supabaseAuth(ctx), ...sourceMaps(ctx), ...debugMode(ctx), ...advisories(ctx)];
+  const credentialsRule = cors(ctx);
+  return [...credentialsRule, ...corsAnyOrigin(ctx, new Set(credentialsRule.map((g) => g.file))), ...envExposed(ctx), ...supabaseAuth(ctx), ...sourceMaps(ctx), ...debugMode(ctx), ...advisories(ctx)];
 }

@@ -1,6 +1,7 @@
 import { asText, codeRef } from '../text.js';
 import { claimCategory } from '../checks/claims.js';
 import { MIN_WHY_NOT_PUBLIC_LENGTH, MIN_SCENARIO_LENGTH, MAX_SCENARIO_LENGTH, MAX_QUOTE_LENGTH, MAX_LISTED_CLAIMS } from '../config.js';
+import { maskThenCut } from '../secret.js';
 /** Categories where an unprovable promise is a finding. */
 export const UNVERIFIABLE = new Set(['compliance', 'uptime', 'scanning', 'encryption', 'backups', 'limit', 'security', 'privacy']);
 /** Categories where a broken promise is high. */
@@ -27,7 +28,7 @@ export function capUnscenarioedLogic(g) {
         return g;
     const scenario = typeof g.scenario === 'string' ? g.scenario.replace(/\s+/g, ' ').trim() : '';
     if (scenario.length >= MIN_SCENARIO_LENGTH)
-        return { ...g, evidence: `${g.evidence} Scenario: ${scenario.slice(0, MAX_SCENARIO_LENGTH)}`.trim() };
+        return { ...g, evidence: `${g.evidence} Scenario: ${maskThenCut(scenario, MAX_SCENARIO_LENGTH)}`.trim() };
     const isHigh = g.severity === 'high' || g.severity === 'critical';
     return { ...g, ...(isHigh ? { severity: 'medium' } : {}), confidence: 'likely', evidence: `${g.evidence} (${isHigh ? 'capped at medium: ' : ''}no failing scenario given)`.trim() };
 }
@@ -64,9 +65,10 @@ function chooseJudgments(byId, judged) {
     return chosen;
 }
 function findingForJudgment(claim, { pass, o }) {
+    // A map written before categories were stored has none: it is derived from the claim text as before, which may be a cut excerpt.
     const category = claim.category ?? claimCategory(claim.text);
-    const quote = asText(claim.text).replace(/\s+/g, ' ').slice(0, MAX_QUOTE_LENGTH);
-    const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims', confidence: 'likely', file: claim.file, line: claim.line, claim_id: claim.claim_id, sources: [`ai:${pass}`] };
+    const quote = maskThenCut(asText(claim.text).replace(/\s+/g, ' '), MAX_QUOTE_LENGTH);
+    const base = { id: `CL-${claim.claim_id}`, resource: claim.claim_id, class: 'claims', confidence: 'likely', file: claim.file, line: claim.line, claim_id: claim.claim_id, anchor: quote, sources: [`ai:${pass}`] };
     if (o.outcome === 'broken') {
         const code = (o.evidence ?? []).map(codeRef).join(', ');
         return {
@@ -85,6 +87,8 @@ function findingForJudgment(claim, { pass, o }) {
     return null;
 }
 /** judged holds an entry per outcome from every finished pass. */
+/** What names a claim across runs: its own words, whatever a pass wrote about it. */
+const quote = (claim) => maskThenCut(asText(claim.text).replace(/\s+/g, ' '), MAX_QUOTE_LENGTH);
 export function synthesizeClaims(mapClaims, judged, aiFindings) {
     const byId = new Map(mapClaims.map((claim) => [claim.claim_id, claim]));
     const claimsWithFinding = new Set();
@@ -94,8 +98,8 @@ export function synthesizeClaims(mapClaims, judged, aiFindings) {
             return g;
         claimsWithFinding.add(claim.claim_id);
         if (g.file === claim.file && g.line === claim.line)
-            return g;
-        return { ...g, file: claim.file, line: claim.line, evidence: `${g.evidence} (code: ${g.file}:${g.line})`.trim() };
+            return { ...g, anchor: g.anchor ?? quote(claim) };
+        return { ...g, anchor: g.anchor ?? quote(claim), file: claim.file, line: claim.line, evidence: `${g.evidence} (code: ${g.file}:${g.line})`.trim() };
     });
     const extra = [];
     for (const [id, judgment] of chooseJudgments(byId, judged)) {
@@ -107,4 +111,38 @@ export function synthesizeClaims(mapClaims, judged, aiFindings) {
             extra.push(finding);
     }
     return [...moved, ...extra];
+}
+const textOf = (g) => `${g.check} ${g.resource} ${g.title}`.toLowerCase().replace(/[-_.]/g, ' ');
+const PROMISE_SUBJECTS = [
+    { id: 'password hashing', promise: /\bpasswords?\b[^.]{0,60}\b(?:hash\w*|bcrypt|argon2?\w*|scrypt|salt\w*)|\b(?:hash\w*|bcrypt|argon2?\w*|scrypt)\b[^.]{0,60}\bpasswords?\b/i,
+        finding: (_g, t) => /\bpasswords?\b/.test(t) && /\b(?:hash\w*|md5|sha ?1|sha ?256|unsalted|plain ?text|bcrypt|argon2?\w*|scrypt)\b/.test(t) },
+    { id: 'rate limiting', promise: /rate[- ]?limit|throttl|brute[- ]?force/i, finding: (_g, t) => /rate ?limit|throttl|brute ?force/.test(t) },
+    { id: 'encryption in transit', promise: /\b(?:https|tls|ssl)\b|encrypted in transit|encrypt\w* (?:all )?(?:traffic|connections)/i,
+        finding: (g, t) => /^config\.(?:android_cleartext|ios_ats_exception|tls_bypass)$/.test(g.check) || /\b(?:cleartext|plain ?http|insecure transport|certificate (?:check|validation|verification)|hsts)\b/.test(t) },
+    { id: 'row-level security', promise: /\brls\b|row[- ]level/i, finding: (g) => g.check.startsWith('db.') },
+    { id: 'admin-only access', promise: /only (?:admins?|administrators?)\b|admin[- ]only/i, finding: (g, t) => g.class === 'auth' && /\badmin/.test(t) },
+    { id: 'secrets kept out of code', promise: /(?:never|not|don'?t|no)\b[^.]{0,40}(?:hard-?cod\w*|commit\w*|expos\w*|leak\w*)[^.]{0,30}(?:secrets?|keys?|credentials?|passwords?)|(?:secrets?|keys?|credentials?)\b[^.]{0,30}(?:never|not)\b[^.]{0,20}(?:committed|in (?:the )?(?:code|repo|git))/i,
+        finding: (g) => /^secrets\.(?:key_pattern|hardcoded_credential|key_in_history|env_committed|service_role_browser)$/.test(g.check) },
+    { id: 'webhook verification', promise: /webhooks?\b[^.]{0,60}(?:verif\w*|signature|signed)|(?:verif\w*|signature)\b[^.]{0,60}webhooks?/i, finding: (_g, t) => t.includes('webhook') && /signature|verif|unsigned|unauthenticated/.test(t) },
+];
+/** A sentence that asserts something (a verb or a never/always/only), as opposed to a headline such as "Fast password hashing for teams". */
+const STATES_A_FACT = /\b(?:is|are|was|were|be|use[sd]?|using|never|always|must|will|do(?:es)? not|don'?t|doesn'?t|not|no|only|every|all|enforce[sd]?|verif(?:y|ies)|require[sd]?)\b/i;
+const SERIOUS_ENOUGH = new Set(['medium', 'high', 'critical']);
+/** The finding that contradicts each promise judged kept or cannot_tell, by claim id. */
+export function contradictions(mapClaims, judged, findings) {
+    const chosen = chooseJudgments(new Map(mapClaims.map((claim) => [claim.claim_id, claim])), judged);
+    const candidates = findings.filter((g) => g.class !== 'claims' && SERIOUS_ENOUGH.has(g.severity));
+    const links = new Map();
+    for (const claim of mapClaims) {
+        const outcome = chosen.get(claim.claim_id)?.o.outcome;
+        if (outcome !== 'kept' && outcome !== 'cannot_tell')
+            continue;
+        const text = asText(claim.text);
+        if (!STATES_A_FACT.test(text))
+            continue; // a tagline or headline states no technical fact, so it is no promise to contradict
+        const hit = candidates.find((g) => PROMISE_SUBJECTS.some((subject) => subject.promise.test(text) && subject.finding(g, textOf(g))));
+        if (hit)
+            links.set(claim.claim_id, hit);
+    }
+    return links;
 }

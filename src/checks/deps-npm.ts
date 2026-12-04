@@ -18,7 +18,7 @@ const NPM_AUDIT_ARGS = ['audit', '--json', '--package-lock-only'] as const;
 
 const ADVISORY_ID = /GHSA-[a-z0-9-]+/i;
 
-const IMPORT_SOURCE = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]((?:@[\w.-]+\/)?[\w.-]+)(?:\/[^'"]*)?['"]/g;
+const IMPORT_SOURCE = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"]((?:@[\w.-]+\/)?[\w.-]+)(?:\/[^'"]*)?['"]/g;
 
 const BUILD_FILE_NAME = /(^|\/)(?:[\w.-]+\.config|\.eslintrc|\.prettierrc|postcss\.config|babel\.config)[\w.-]*\.[cm]?[jt]s$/;
 
