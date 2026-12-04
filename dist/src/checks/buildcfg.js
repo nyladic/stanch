@@ -56,7 +56,7 @@ function declaredPairs(keyword, rest) {
         return [rest.trim()];
     if (!rest.includes('='))
         return [rest.replace(/\s+/, '=')];
-    return [...rest.matchAll(/([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)].map((pair) => `${pair[1] ?? ''}=${pair[2] ?? ''}`);
+    return [...rest.matchAll(/(?<!\w)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)].map((pair) => `${pair[1] ?? ''}=${pair[2] ?? ''}`);
 }
 function bakedSecretFinding(ctx, file, raw, index, keyword, name, literal) {
     return mk(ctx, { check: 'config.docker_secret', resource: name, severity: 'high', confidence: literal ? 'certain' : 'likely', file: file.rel, line: index + 1,
@@ -158,7 +158,7 @@ function databasePublishedOnAllInterfaces(lines) {
             if (DB_PORTS.has(container) && !(parts.length === 3 && LOOPBACK_HOST.test(parts[0] ?? '')))
                 return true;
         }
-        const target = /^\s*-?\s*target:\s*(\d+)/.exec(raw)?.[1];
+        const target = /^\s*(?:-\s*)?target:\s*(\d+)/.exec(raw)?.[1];
         return target !== undefined && DB_PORTS.has(target) && !lines.slice(Math.max(0, i - 4), i + 5).some((l) => /host_ip:\s*['"]?(?:127\.|localhost|::1)/i.test(l));
     });
 }

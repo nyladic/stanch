@@ -46,7 +46,7 @@ function detectPlatforms(ctx) {
         platforms.add('expo');
     if (deps['react-native'])
         platforms.add('react-native');
-    if (/^\s*flutter:|sdk:\s*flutter/m.test(ctx.byRel.get('pubspec.yaml')?.text ?? ''))
+    if (/^[ \t]*flutter:|sdk:\s*flutter/m.test(ctx.byRel.get('pubspec.yaml')?.text ?? ''))
         platforms.add('flutter');
     for (const file of ctx.files) {
         if (!mobileFile(file.rel))
@@ -297,7 +297,7 @@ function debuggable(ctx, out) {
             file.lines.forEach((line, index) => {
                 if (!short(line))
                     return;
-                if (releaseDepth === null && /\brelease\b["')\s]*(?:->)?\s*\{/.test(line))
+                if (releaseDepth === null && /\brelease\b["')\s]*(?:->\s*)?\{/.test(line))
                     releaseDepth = depth;
                 else if (releaseDepth !== null && depth > releaseDepth && /\bdebuggable\s*(?:=\s*)?true\b/.test(line))
                     out.push(finding(ctx, 'config.android_debuggable', { file, line: index + 1, resource: 'debuggable', severity: 'high', title: 'The release build type is marked debuggable', fix }));
@@ -366,7 +366,7 @@ function firebaseRules(ctx, out) {
                 return;
             if (/^\s*match\s/.test(line))
                 match = line;
-            const allow = /\ballow\s+([a-z, ]+?)\s*:\s*if\s+([^;]+);/.exec(line);
+            const allow = /\ballow\s+([a-z,]{1,40}(?: {1,5}[a-z,]{1,40}){0,10})\s*:\s*if\s+([^;]+);/.exec(line);
             if (!allow)
                 return;
             const ops = (allow[1] ?? '').split(',').map((s) => s.trim());

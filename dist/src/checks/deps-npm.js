@@ -13,7 +13,7 @@ import { AUDIT_SEVERITY, MEDIUM_RANK, NPM_AUDIT_TIMEOUT_MS, AUDIT_MAX_BUFFER, LO
 import { emptyToUndefined, errorDetail } from '../text.js';
 const NPM_AUDIT_ARGS = ['audit', '--json', '--package-lock-only'];
 const ADVISORY_ID = /GHSA-[a-z0-9-]+/i;
-const IMPORT_SOURCE = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]((?:@[\w.-]+\/)?[\w.-]+)(?:\/[^'"]*)?['"]/g;
+const IMPORT_SOURCE = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"]((?:@[\w.-]+\/)?[\w.-]+)(?:\/[^'"]*)?['"]/g;
 const BUILD_FILE_NAME = /(^|\/)(?:[\w.-]+\.config|\.eslintrc|\.prettierrc|postcss\.config|babel\.config)[\w.-]*\.[cm]?[jt]s$/;
 const BUILD_FOLDER = /(^|\/)(?:scripts?|tools|bin|e2e|\.github)\//;
 // Build and test tooling: with no lockfile saying otherwise, one that is not a runtime dependency is dev-only.

@@ -101,7 +101,7 @@ const MARKUP_PAGE = /\.(?:html?|vue|svelte)$/i;
 const MARKUP_LINK = /<a\b[^>]*\bhref\s*=|<(?:router-link|RouterLink|NuxtLink|Link|form|button)\b|\b(?:href|to|action)\s*=\s*["'{]/i;
 const MIN_PAGE_WORDS = 12;
 /** The words a user sees: the text between tags, without scripts and styles. */
-const visibleWords = (text) => text.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').split(/\s+/).filter((w) => /[A-Za-z]{2,}/.test(w)).length;
+const visibleWords = (text) => text.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^<>]*>/g, ' ').split(/\s+/).filter((w) => /[A-Za-z]{2,}/.test(w)).length;
 /** An html, vue or svelte file with a link, a form or a button, or at least a dozen visible words. Not a mark-up icon or an empty wrapper. */
 export const isMarkupPage = (f) => MARKUP_PAGE.test(f.rel) && (MARKUP_LINK.test(f.text) || visibleWords(f.text) >= MIN_PAGE_WORDS);
 /**

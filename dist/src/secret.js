@@ -28,7 +28,9 @@ const KNOWN = [
 // Quoted values are escape-aware: inside them \" and \' never end the value, only the first unescaped matching quote does
 // (a value opened with \" inside a JSON string ends at \" and skips \\\"). A quote that never closes masks to the end of the line.
 const KEYPART = String.raw `(\\?["']?)(?<![\w.-])([A-Za-z0-9_.-]+)(\\?["']?)(\s*[:=]\s*)`;
-const QA = String.raw `\\(?<aq>["'\x60])(?<av>(?:\\\\\\[^\n]|\\(?!\k<aq>)|[^\\\n])*?)\\\k<aq>`;
+// Linear: at every position at most one of the three alternatives applies (three backslashes and a character; a backslash that
+// does not start that and is not followed by the quote; any other character), so a failed match cannot be retried another way.
+const QA = String.raw `\\(?<aq>["'\x60])(?<av>(?:\\\\\\[^\n]|(?!\\\\\\[^\n])\\(?!\k<aq>)|[^\\\n])*?)\\\k<aq>`;
 const QB = String.raw `(?<bq>["'\x60])(?<bv>(?:\\[^\n]|[^\\\n])*?)\k<bq>`;
 const QC = String.raw `(?<ce>\\?)(?<cq>["'\x60])(?<cv>[^\n]*)`;
 const BARE = String.raw `(?![{(\s])(?<bare>\$\{[^}\s]*\}|(?:\[masked\]|[^\s"'\x60,;)}\]&])+)`;
@@ -120,7 +122,7 @@ export function jwtPayload(jwt) {
 }
 /** Loose placeholder test for scan matches (substring). secret.ts `isPlaceholderValue` is the exact one used when masking. */
 export function isPlaceholder(v) {
-    return /x{6,}|your[_-]|example|placeholder|changeme|<[^>]+>|0{10,}|\$\{|process\.env|os\.environ/i.test(v);
+    return /x{6,}|your[_-]|example|placeholder|changeme|<[^<>]+>|0{10,}|\$\{|process\.env|os\.environ/i.test(v);
 }
 const EXAMPLE_FILLER = /^(?:change[-_ ]?me|your[-_ .].*|x+|\*+|<.*>|\$\{.*\}|example|dummy|test|testing|sample|placeholder|fake|none|null|todo|secret|password|replace[-_ ].*|insert[-_ ].*|enter[-_ ].*|\.\.\.)$/i;
 const squash = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');

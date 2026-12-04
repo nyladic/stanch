@@ -76,7 +76,7 @@ function fromInstruction(ctx: Ctx, file: SrcFile, state: DockerState, match: Reg
 function declaredPairs(keyword: string, rest: string): string[] {
   if (keyword === 'ARG') return [rest.trim()];
   if (!rest.includes('=')) return [rest.replace(/\s+/, '=')];
-  return [...rest.matchAll(/([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)].map((pair) => `${pair[1] ?? ''}=${pair[2] ?? ''}`);
+  return [...rest.matchAll(/(?<!\w)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)].map((pair) => `${pair[1] ?? ''}=${pair[2] ?? ''}`);
 }
 
 function bakedSecretFinding(ctx: Ctx, file: SrcFile, raw: string, index: number, keyword: string, name: string, literal: string | null): Finding {
@@ -167,7 +167,7 @@ function databasePublishedOnAllInterfaces(lines: readonly string[]): boolean {
       const container = parts[parts.length - 1] ?? '';
       if (DB_PORTS.has(container) && !(parts.length === 3 && LOOPBACK_HOST.test(parts[0] ?? ''))) return true;
     }
-    const target = /^\s*-?\s*target:\s*(\d+)/.exec(raw)?.[1];
+    const target = /^\s*(?:-\s*)?target:\s*(\d+)/.exec(raw)?.[1];
     return target !== undefined && DB_PORTS.has(target) && !lines.slice(Math.max(0, i - 4), i + 5).some((l) => /host_ip:\s*['"]?(?:127\.|localhost|::1)/i.test(l));
   });
 }

@@ -29,7 +29,7 @@ const ROWS: readonly CorsRow[] = [
   { framework: 'Spring', exts: ['java', 'kt'], marker: /org\.springframework|@CrossOrigin/, any: [/@CrossOrigin\([^)]*origins\s*=\s*\{?\s*"\*"/, /allowedOrigin(?:Pattern)?s\(\s*"\*"/, /setAllowedOrigin(?:Pattern)?s\([^)]*"\*"/], credentials: [/allowCredentials\(\s*true|setAllowCredentials\(\s*true|allowCredentials\s*=\s*true/] },
   { framework: 'Ktor', exts: ['kt'], marker: /io\.ktor/, any: [/\banyHost\(\)/], credentials: [/allowCredentials\s*=\s*true/] },
   { framework: 'ASP.NET', exts: ['cs'], marker: /AddCors|UseCors|CorsPolicy/, any: [/\.AllowAnyOrigin\(\)/, /SetIsOriginAllowed\(\s*\w+\s*=>\s*true\s*\)/], credentials: [/\.AllowCredentials\(\)/] },
-  { framework: 'Rails', exts: ['rb'], marker: /Rack::Cors|rack-cors/, any: [/\borigins\s*\(?\s*['"]\*['"]/], credentials: [/credentials:\s*true/] },
+  { framework: 'Rails', exts: ['rb'], marker: /Rack::Cors|rack-cors/, any: [/\borigins\s*(?:\(\s*)?['"]\*['"]/], credentials: [/credentials:\s*true/] },
   { framework: 'Laravel', exts: ['php'], marker: /allowed_origins|supports_credentials/, any: [/['"]allowed_origins['"]\s*=>\s*\[\s*['"]\*['"]/, /['"]allowed_origins_patterns['"]\s*=>\s*\[\s*['"]\/\.\*\/['"]/], credentials: [/['"]supports_credentials['"]\s*=>\s*true/] },
   { framework: 'axum or actix', exts: ['rs'], marker: /tower_http|actix_cors|CorsLayer|actix-cors/, any: [/\.allow_origin\(\s*(?:tower_http::cors::)?Any\s*\)/, /Cors(?:Layer)?::permissive\(\)/, /\.allow_any_origin\(\)/], credentials: [/\.allow_credentials\(\s*true|\.supports_credentials\(\)/] },
   { framework: 'Phoenix', exts: ['ex', 'exs'], marker: /CORSPlug|Corsica/, any: [/origin:\s*(?:\[\s*)?["']\*["']/, /origins:\s*(?:\[\s*)?["']\*["']/], credentials: [/(?:allow_)?credentials:\s*true/] },
@@ -37,6 +37,7 @@ const ROWS: readonly CorsRow[] = [
   { framework: 'Express', exts: ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs'], marker: /\bcors\b/, any: [/\borigin\s*:\s*(?:['"]\*['"]|true\b)/, /allowedOrigins\s*:\s*\[\s*['"]\*['"]/, /\borigin\s*:\s*\([^)]*\)\s*=>\s*[^;\n]*\bcb\(\s*null\s*,\s*true\s*\)/], credentials: [/\bcredentials\s*:\s*true\b/] },
 ];
 
+// bounded: 1000 (codeLines drops every longer line)
 const ORIGIN_READ = /\b(\w+)\s*(?::=|=)\s*[^\n]*?(?:[Hh]eaders?(?:\.[Gg]et)?\(\s*|\.GetHeader\(\s*|headers?\[\s*)['"][Oo]rigin['"]|\b(\w+)\s*(?::=|=)\s*[^\n]*\.headers\.origin\b/;
 const ALLOW_ORIGIN_SET = /Access-Control-Allow-Origin['"]?\s*(?:[,:=\])]|\]\s*=)\s*(.*)$/;
 // A line that tests the request origin against a list before it is trusted.

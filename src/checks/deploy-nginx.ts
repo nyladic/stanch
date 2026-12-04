@@ -15,7 +15,7 @@ const LOCATION_LINE = /\blocation\s+((?:[~^=]\*?|\^~)\s+)?(\S+)\s*\{/;
 
 const DOTFILE_LOCATION = [/^~\*?\s*\/?\\\./, /^~\*?\s*\/\\\./] as const;
 
-const STAGE_START = /^\s*FROM\s/im;
+const STAGE_START = /^[ \t]*FROM\s/im;
 
 const WORKDIR_LINE = /^\s*WORKDIR\s+(\S+)/i;
 

@@ -1,7 +1,7 @@
 import { isJs, isCode, extOf } from '../context.js';
 import { isTestPath } from '../finding.js';
 import { UTILITY_SHARE_LIMIT, MIN_NODELESS_WORDS, MIN_STRING_WORDS, MIN_SENTENCE_WORDS, MAX_CLAIM_LENGTH, CLAIM_ID_DIGITS } from '../config.js';
-const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see|keep|retain|save)|at rest|in transit|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
+const CLAIM_KEYWORDS = /\b(?:encrypt\w*|secure\w*|security|private|privacy|never (?:store|share|sell|log|track|see|keep|retain|save)|at rest|in transit|delet\w+|erase\w*|gdpr|ccpa|soc ?2|hipaa|pci|payments?|refunds?\w*|rate[- ]limit\w*|limit\w*|uptime|sla|verif\w+|guarantee\w*|anonymi\w+|backups?|zero[- ]knowledge|\brls\b|row[- ]level|access control|only (?:admins?|owners?|members?|the (?:owner|user)s?|logged[- ]in users?)\b|compliant|compliance|certified|money[- ]back|we don'?t (?:store|sell|share|track)|\d+(?:\.\d+)?% |(?:virus|malware|antivirus|ransomware)\w*|(?:file|upload|scan)\w*\s+(?:is |are |was |were )?scanned|scanned|soc ?[12]|iso ?27\d+|up to \d+|\d+\s+(?:free |active |team |paid )*(?:projects?|members?|seats?|users?|workspaces?|teams?|apps?|sites?|files?|uploads?|requests?|emails?|credits?|api calls?)|unlimited|quotas?|data residency|penetration test\w*|pen[- ]?test\w*|trusted by|loved by|used by|testimonials?|rated \d|five[- ]star|\d[\d,.]{0,30}[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators))/i;
 /**
  * A password-hashing promise: a password, passcode or credential word near a hashing word or algorithm, or an algorithm near a
  * hashing word. Read word by word, so a long line costs linear time. A hash word that is really something else does not count:
@@ -50,7 +50,7 @@ const DOC_EXTENSIONS = /^(?:md|mdx|html)$/;
 const LEGAL_BOILERPLATE = /\bas[- ]is\b|\bwithout (?:any )?warrant\w+|\blimitation of liability\b|\b(?:not|never) (?:be )?liable\b|\bliable for\b|\bindemnif\w+|\bgoverning law\b|\ball rights reserved\b|\bterms (?:of (?:service|use)|and conditions)\b|\bdisclaimers?\b|\barbitration\b|\bjurisdiction\b|\bwe reserve the right\b|\bmay (?:update|modify|change|revise) (?:these|this|the) (?:terms|policy|agreement)/i;
 const LEGAL_EXCEPTION = /encrypt|soc ?2|iso ?27|hipaa|gdpr|uptime|\bsla\b/i;
 const SOCIAL_PROOF_EXCLUDER = /\bup to\b|\bunlimited\b|\bfree\b|\bper\b|\binclud/i;
-const SOCIAL_PROOF = /trusted by|loved by|used by|testimonial|rated \d|\d\s*\/\s*5\b|five[- ]star|\d[\d,.]*[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators)\b/i;
+const SOCIAL_PROOF = /trusted by|loved by|used by|testimonial|rated \d|\d\s*\/\s*5\b|five[- ]star|\d[\d,.]{0,30}[kKmM]?\+?\s+(?:happy |active |paying |satisfied )?(?:customers|users|teams|developers|companies|businesses|creators)\b/i;
 const COMPLIANCE = /\bsoc ?[12]\b|\biso ?27\d+|\bhipaa\b|\bpci\b|\bgdpr\b|\bccpa\b|certified|complian(?:t|ce)|penetration test|pen[- ]?test/i;
 const UPTIME = /uptime|\bsla\b|\d{2}(?:\.\d+)?%\s*(?:available|availability)/i;
 const SCANNING = /virus|malware|antivirus|ransomware|scanned/i;
@@ -77,9 +77,9 @@ const INDENTED_CODE_LINE = /^\s{4,}\S/;
 const LIST_ITEM_LINE = /^\s*[-*]/;
 const README_LINE_PREFIX = /^\s*(?:[-*+>]|\d+\.|#+)\s*/;
 const MARKDOWN_MARKS = /[`*_]/g;
-const MARKDOWN_LINK = /\[([^\]]*)\]\([^)]*\)/g;
+const MARKDOWN_LINK = /\[([^\]]{0,300})\]\([^)]{0,300}\)/g;
 const HTML_ENTITY = /&#?\w+;/g;
-const CLAIMS_QUOTED_STRING = /(['"`])((?:\\.|(?!\1)[^\\\n]){12,400})\1/g;
+const CLAIMS_QUOTED_STRING = /(['"`])((?:\\.|(?!\1)[^\\\n]){12,200})\1/g;
 export const id = 'claims';
 const isMarketingPath = (rel) => !API_DIRECTORY.test(rel) && !isTestPath(rel) && MARKETING_EXTENSIONS.test(extOf(rel))
     && rel.split('/').some((segment, i, all) => MARKETING_SEGMENT.test(i === all.length - 1 ? segment.replace(/\.[^.]+$/, '') : segment));

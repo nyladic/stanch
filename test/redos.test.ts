@@ -65,3 +65,11 @@ test('redos: named examples keep their meaning', () => {
   assert.equal(aspNetFileAuth('[Authorize]\n[ApiController]\npublic sealed class A'), true);
   assert.equal(aspNetFileAuth('[Authorize] public void M()'), false);
 });
+
+test('redos: an unterminated attribute run is read once, not once per attribute', () => {
+  const text = `[HttpGet]\n${'[Authorize'.repeat(10000)}`;
+  const took = ms(() => { assert.equal(aspNetFileAuth(text), false); findEntryPoints([file('A.cs', text)]); });
+  assert.ok(took < 50, `took ${took} ms`);
+  assert.equal(aspNetFileAuth('[Authorize] [Foo'), false);
+  assert.equal(aspNetFileAuth('[Authorize\n[Authorize]\nclass A'), true);
+});

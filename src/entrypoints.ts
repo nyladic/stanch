@@ -34,7 +34,6 @@ const RAILS_FILE_AUTH = /before_action\s+:(?:authenticate|authorize|require_logi
 const SPRING_HEAD = /@(?:PreAuthorize|Secured|RolesAllowed)/;
 const SPRING_TAIL = /\s*(?:public\s+|open\s+)?class\b/y;
 const SPRING_STACKED = /^@\w/;
-const ASPNET_HEAD = /\[Authorize[^\]]*\]/g;
 const ASPNET_TAIL = /\s*(?:public\s+)?(?:sealed\s+)?class\b/y;
 
 const tailMatches = (tail: RegExp, text: string, at: number): boolean => { tail.lastIndex = at; return tail.test(text); };
@@ -65,10 +64,14 @@ export function springFileAuth(text: string): boolean {
  * first `]`, so the walk is deterministic; a head that starts inside an attribute already walked ends at the same `]` and is skipped.
  */
 export function aspNetFileAuth(text: string): boolean {
-  let walkedTo = 0;
-  for (const head of text.matchAll(ASPNET_HEAD)) {
-    if (head.index < walkedTo) continue;
-    let pos = head.index + head[0].length;
+  let from = 0;
+  for (;;) {
+    const head = text.indexOf('[Authorize', from);
+    if (head === -1) return false;
+    // No `]` after this head means no later head can close either: stop here, once.
+    const end = text.indexOf(']', head + '[Authorize'.length);
+    if (end === -1) return false;
+    let pos = end + 1;
     for (;;) {
       while (pos < text.length && /\s/.test(text.charAt(pos))) pos++;
       if (text.charAt(pos) !== '[') break;
@@ -76,10 +79,9 @@ export function aspNetFileAuth(text: string): boolean {
       if (close < pos + 2) break;
       pos = close + 1;
     }
-    walkedTo = pos;
     if (tailMatches(ASPNET_TAIL, text, pos)) return true;
+    from = Math.max(end + 1, pos);
   }
-  return false;
 }
 
 const ROWS: readonly Row[] = [
@@ -98,6 +100,7 @@ const ROWS: readonly Row[] = [
   { framework: 'ASP.NET', exts: ['cs'], route: /\[Http(?:Get|Post|Put|Patch|Delete)\b|\.Map(?:Get|Post|Put|Patch|Delete)\(\s*"/, auth: /\[Authorize|\.RequireAuthorization\(/, fileAuth: aspNetFileAuth },
   { framework: 'axum', exts: ['rs'], hint: /\baxum\b/, route: /\.route\(\s*"/, auth: /AuthUser|Claims|[Bb]earer|jwt|require_auth|auth_middleware/i },
   { framework: 'actix', exts: ['rs'], hint: /actix_web|actix-web/, route: /#\[(?:get|post|put|patch|delete)\(\s*"|\.route\(\s*"/, auth: /HttpAuthentication|BearerAuth|Claims|jwt|Authorization/i },
+  // bounded: 1000 (the region drops every line longer than MAX_LINE before its auth rule runs)
   { framework: 'Phoenix', exts: ['ex'], path: /(?:^|\/)router\.ex$/, route: /^\s*(?:get|post|put|patch|delete|resources|live|forward)\s+["']/, auth: /pipe_through[^\n]*:\w*(?:auth|authenticated|require_\w+)|plug\s+:?\w*[Aa]uth/ },
   { framework: 'Vapor', exts: ['swift'], hint: /import Vapor/, route: /\b\w+\.(?:get|post|put|patch|delete|on)\(\s*"/, auth: /grouped\([^)]*(?:Auth|Guard|Token|Bearer)|req\.auth\.|guardMiddleware/ },
   { framework: 'Express', exts: ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs'], hint: /require\(\s*['"]express['"]\s*\)|from\s+['"]express['"]|\bRouter\(\)/, route: /\b(?:app|router|\w+Router)\.(?:get|post|put|patch|delete|all)\(\s*['"`]\//, auth: /requireAuth|authenticate|passport\.|verifyToken|isAuthenticated|ensureAuth|authMiddleware|\bjwt\b|\bprotect\b/i },

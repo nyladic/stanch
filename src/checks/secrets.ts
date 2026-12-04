@@ -137,7 +137,8 @@ const FIREBASE_KEY_FIELD = /^(?:api_?key|current_key)$/i;
  */
 export function isPublicFirebaseKey(file: SrcFile, text: string, at: number): boolean {
   if (!isFirebaseNamedFile(file)) return false;
-  const name = /([A-Za-z_][\w-]*)["']?\s*[:=]\s*["']?$/.exec(text.slice(0, at))?.[1]; // the text before this one key, so each key is judged by its own field
+  // bounded: 300 (only the 300 characters before the key are searched)
+  const name = /([A-Za-z_][\w-]*)["']?\s*[:=]\s*["']?$/.exec(text.slice(Math.max(0, at - 300), at))?.[1]; // the text before this one key, so each key is judged by its own field
   return name !== undefined && FIREBASE_KEY_FIELD.test(name);
 }
 /** One text the line rules read: a line of the file, or one plist pair written as NAME = "VALUE" (the pair may span lines or share one with other pairs). */

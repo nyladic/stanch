@@ -5,7 +5,7 @@ import { Masker } from './mask.js';
 import { toPosix } from './paths.js';
 import { isRecord, parseJson, parsePackageJson } from './parse.js';
 import { MAX_BYTES, BINARY_SNIFF_BYTES } from './config.js';
-import { captured, escapeRegExp, withUnixLineEndings } from './text.js';
+import { captured, withUnixLineEndings } from './text.js';
 import { CODE_EXTENSIONS } from './langs.js';
 import { findEntryPoints } from './entrypoints.js';
 // Never listed: dependencies and our own output. GENERATED_DIRS are build output or vendored code: skipped, but listed as not checked.
@@ -26,7 +26,7 @@ const PAGES_ROUTE = /^(?:src\/)?pages\/(.+)\.(?:tsx?|jsx?|mdx)$/;
 const PAGES_SPECIAL = /^_(app|document|error)$/;
 const HTTP_EXPORT = /export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/g;
 const REACT_ROUTER_PATH = /\bpath\s*(?:=\s*\{?|:)\s*['"`](\/[^'"`]*)['"`]/g;
-const IMPORT_RE = /(?:\bimport\s[^'"`;]*?\bfrom\s*|\bexport\s[^'"`;]*?\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])([^'"\n]+)\1/g;
+const IMPORT_RE = /(?:\bimport\s[^'"`;]{0,2000}?\bfrom\s*|\bexport\s[^'"`;]{0,2000}?\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)(['"])([^'"\n]+)\1/g;
 const VITE_FALLBACK_ENTRIES = ['src/main.tsx', 'src/main.jsx', 'src/main.ts', 'src/main.js', 'src/index.tsx', 'src/index.jsx'];
 export const isGeneratedName = (rel) => GENERATED_NAME.test(path.basename(rel));
 const isGeneratedHeader = (rel, text) => !/\.(?:sql|md|mdx|json|lock|ya?ml|toml)$/i.test(rel) && GENERATED_HEADER.test(text.split('\n', 5).join('\n'));
@@ -183,31 +183,6 @@ function segToPattern(seg) {
         return `:${m[1]}`;
     return seg;
 }
-/** Regex that matches concrete URL paths for a route pattern. */
-export function patternRegex(pattern) {
-    if (pattern === '/')
-        return /^\/$/;
-    let re = '';
-    let catchAll = false;
-    for (const seg of pattern.split('/').filter(Boolean)) {
-        // Next allows one catch-all per route and it ends the path. A second one (a hostile folder tree) is read as a plain segment,
-        // because two `.+` in a row backtrack in polynomial time.
-        const star = seg.startsWith('*') && !catchAll;
-        if (star)
-            catchAll = true;
-        if (star && seg.endsWith('?'))
-            re += '(?:/.+)?';
-        else if (star)
-            re += '/.+';
-        else if (seg.startsWith('*'))
-            re += seg.endsWith('?') ? '(?:/[^/]+)?' : '/[^/]+';
-        else if (seg.startsWith(':'))
-            re += '/[^/]+';
-        else
-            re += '/' + escapeRegExp(seg);
-    }
-    return new RegExp(`^${re || '/'}/?$`);
-}
 function appRoute(f) {
     const match = APP_ROUTE.exec(f.rel);
     if (!match)
@@ -280,7 +255,7 @@ export function hasUseClient(text) {
 }
 /** tsconfig.json is JSONC: comments and trailing commas are removed before parsing. */
 function parseTsconfig(text) {
-    return parseJson(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'));
+    return parseJson(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'));
 }
 function aliasMap(ctx) {
     const map = [['@/', ['']], ['~/', ['']]];

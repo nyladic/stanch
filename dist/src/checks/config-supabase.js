@@ -13,7 +13,8 @@ export function parseToml(file) {
     let section = '';
     for (let index = 0; index < file.lines.length; index++) {
         const line = (file.lines[index] ?? '').replace(TOML_TRAILING_COMMENT, '').trim();
-        const header = /^\[+\s*([^\]]+?)\s*\]+$/.exec(line);
+        // bounded: 1000 (a longer line is not a section header)
+        const header = line.length <= 1000 ? /^\[+\s*([^\]]+?)\s*\]+$/.exec(line) : null;
         if (header) {
             section = (header[1] ?? '').replace(/\s/g, '');
             continue;

@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { scan } from '../src/scan.js';
+import { sweepSecrets } from '../src/secret.js';
+
+// The patterns built at run time (secret masking, env reads, migrations, identifiers) are not literals the regex test can see,
+// so this runs the whole scan, and the masker, over repo files made of adversarial text and bounds the time. A worker runs it so
+// that a scan that never returns fails with a message instead of hanging the suite.
+
+const SIZE = 50_000;
+const PIECES: Record<string, string> = {
+  spaces: ' '.repeat(SIZE), newlines: '\n'.repeat(SIZE), words: 'a'.repeat(SIZE), digits: '0'.repeat(SIZE),
+  quotes: '"\\'.repeat(SIZE / 2), pairs: 'a='.repeat(SIZE / 2), imports: 'import '.repeat(SIZE / 7), authorize: '[Authorize'.repeat(SIZE / 10),
+  secured: '@Secured\n'.repeat(SIZE / 9), stacked: `@Secured\n${'@00\n'.repeat(SIZE / 4)}`, keys: 'password = "'.repeat(SIZE / 12), json: '{"a":'.repeat(SIZE / 5),
+  backslash: `password = \\"${'\\'.repeat(SIZE)}!`, brackets: '['.repeat(SIZE), parens: '('.repeat(SIZE), angle: '<'.repeat(SIZE), env: 'process.env.'.repeat(SIZE / 12), getenv: 'os.Getenv("'.repeat(SIZE / 12),
+  sql: 'create policy "a" on t using ('.repeat(SIZE / 30), alter: 'alter table '.repeat(SIZE / 12), slashes: '/*'.repeat(SIZE / 2), comments: '// a\n'.repeat(SIZE / 5), from: 'from "'.repeat(SIZE / 6),
+};
+const FILES = ['a.ts', 'a.py', 'a.go', 'A.java', 'A.cs', 'config/routes.rb', 'Dockerfile', 'nginx.conf', 'docker-compose.yml', '.env', 'README.md', 'supabase/migrations/001_a.sql', 'supabase/config.toml', 'package.json', 'next.config.js', '.github/workflows/ci.yml', 'routes/web.php', 'src/main.rs', 'app/build.gradle', 'firestore.rules', 'pubspec.yaml'];
+
+if (!isMainThread) {
+  const { dir, names } = workerData as { dir: string; names: string[] };
+  const started = Date.now();
+  for (const name of names) {
+    const piece = PIECES[name] ?? '';
+    const t = Date.now();
+    sweepSecrets(piece);
+    for (const file of FILES) {
+      const target = path.join(dir, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `${file.endsWith('.go') ? 'import "net/http"\n' : ''}${file.endsWith('.java') ? 'import org.springframework.web;\n@GetMapping("/x")\n' : ''}${piece}\n`);
+    }
+    scan(dir, { audit: false, history: false });
+    parentPort?.postMessage({ name, ms: Date.now() - t });
+    for (const file of FILES) fs.rmSync(path.join(dir, file), { force: true });
+  }
+  parentPort?.postMessage({ done: true, total: Date.now() - started });
+}
+
+if (isMainThread) {
+  test('a scan of 50,000-character adversarial files, and the masker, stay within a fixed time', { timeout: 600_000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-adv-'));
+    try {
+      const names = Object.keys(PIECES);
+      const slow: string[] = [];
+      const result = await new Promise<string>((resolve) => {
+        const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { dir, names } });
+        let last = 'start';
+        let timer: NodeJS.Timeout;
+        const arm = (): void => { clearTimeout(timer); timer = setTimeout(() => { void worker.terminate(); resolve(`STUCK after ${last}`); }, 60_000); };
+        arm();
+        worker.on('message', (m: { name?: string; ms?: number; done?: boolean }) => {
+          arm();
+          if (m.done) { clearTimeout(timer); resolve('done'); void worker.terminate(); return; }
+          last = m.name ?? last;
+          // 21 files of the same piece, scanned whole: a linear scan takes a few seconds; a quadratic one takes minutes.
+          if ((m.ms ?? 0) > 20_000) slow.push(`${m.name}: ${m.ms} ms`);
+        });
+        worker.on('error', (e) => { clearTimeout(timer); resolve(`ERROR ${e.message}`); });
+      });
+      assert.equal(result, 'done');
+      assert.deepEqual(slow, []);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+}

@@ -62,7 +62,7 @@ function detectPlatforms(ctx: Ctx): string[] {
   const deps = { ...ctx.pkg?.dependencies, ...ctx.pkg?.devDependencies };
   if (deps['expo']) platforms.add('expo');
   if (deps['react-native']) platforms.add('react-native');
-  if (/^\s*flutter:|sdk:\s*flutter/m.test(ctx.byRel.get('pubspec.yaml')?.text ?? '')) platforms.add('flutter');
+  if (/^[ \t]*flutter:|sdk:\s*flutter/m.test(ctx.byRel.get('pubspec.yaml')?.text ?? '')) platforms.add('flutter');
   for (const file of ctx.files) {
     if (!mobileFile(file.rel)) continue;
     if (MANIFEST.test(file.rel) || (GRADLE.test(file.rel) && file.text.includes('com.android.'))) platforms.add('android');
@@ -262,7 +262,7 @@ function debuggable(ctx: Ctx, out: Finding[]): void {
       let releaseDepth: number | null = null;
       file.lines.forEach((line, index) => {
         if (!short(line)) return;
-        if (releaseDepth === null && /\brelease\b["')\s]*(?:->)?\s*\{/.test(line)) releaseDepth = depth;
+        if (releaseDepth === null && /\brelease\b["')\s]*(?:->\s*)?\{/.test(line)) releaseDepth = depth;
         else if (releaseDepth !== null && depth > releaseDepth && /\bdebuggable\s*(?:=\s*)?true\b/.test(line)) out.push(finding(ctx, 'config.android_debuggable', { file, line: index + 1, resource: 'debuggable', severity: 'high', title: 'The release build type is marked debuggable', fix }));
         depth += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0);
         if (releaseDepth !== null && depth <= releaseDepth) releaseDepth = null;
@@ -318,7 +318,7 @@ function firebaseRules(ctx: Ctx, out: Finding[]): void {
     file.lines.forEach((line, index) => {
       if (!short(line)) return;
       if (/^\s*match\s/.test(line)) match = line;
-      const allow = /\ballow\s+([a-z, ]+?)\s*:\s*if\s+([^;]+);/.exec(line);
+      const allow = /\ballow\s+([a-z,]{1,40}(?: {1,5}[a-z,]{1,40}){0,10})\s*:\s*if\s+([^;]+);/.exec(line);
       if (!allow) return;
       const ops = (allow[1] ?? '').split(',').map((s) => s.trim());
       const condition = (allow[2] ?? '').trim();
