@@ -6,6 +6,13 @@
  */
 /** `.` in a regex: anything but a line terminator. */
 const isDot = (ch) => ch !== '\n' && ch !== '\r' && ch !== ' ' && ch !== ' ';
+/** The case folding a case-insensitive regex uses (ECMAScript Canonicalize, no unicode flag): one character in, one character out. */
+function canon(ch) {
+    const up = ch.toUpperCase();
+    if (up.length !== 1)
+        return ch;
+    return ch.charCodeAt(0) >= 128 && up.charCodeAt(0) < 128 ? ch : up;
+}
 const notSlash = (ch) => ch !== '/';
 function compile(tokens, ignoreCase) {
     const toks = [];
@@ -17,7 +24,12 @@ function compile(tokens, ignoreCase) {
         toks.push(t);
     }
     return (input) => {
-        const text = ignoreCase ? input.toLowerCase() : input;
+        let text = input;
+        if (ignoreCase) {
+            text = '';
+            for (let i = 0; i < input.length; i++)
+                text += canon(input.charAt(i));
+        }
         const n = text.length;
         let prev = new Uint8Array(n + 1);
         prev[0] = 1;
@@ -31,7 +43,7 @@ function compile(tokens, ignoreCase) {
                 const ch = text.charAt(i - 1);
                 switch (t.k) {
                     case 'lit':
-                        cur[i] = prev[i - 1] && ch === (ignoreCase ? t.c.toLowerCase() : t.c) ? 1 : 0;
+                        cur[i] = prev[i - 1] && ch === (ignoreCase ? canon(t.c) : t.c) ? 1 : 0;
                         break;
                     case 'any':
                         cur[i] = prev[i - 1] && notSlash(ch) ? 1 : 0;

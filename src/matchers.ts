@@ -17,6 +17,12 @@ export type Matcher = (text: string) => boolean;
 
 /** `.` in a regex: anything but a line terminator. */
 const isDot = (ch: string): boolean => ch !== '\n' && ch !== '\r' && ch !== ' ' && ch !== ' ';
+/** The case folding a case-insensitive regex uses (ECMAScript Canonicalize, no unicode flag): one character in, one character out. */
+function canon(ch: string): string {
+  const up = ch.toUpperCase();
+  if (up.length !== 1) return ch;
+  return ch.charCodeAt(0) >= 128 && up.charCodeAt(0) < 128 ? ch : up;
+}
 const notSlash = (ch: string): boolean => ch !== '/';
 
 function compile(tokens: readonly Token[], ignoreCase: boolean): Matcher {
@@ -28,7 +34,8 @@ function compile(tokens: readonly Token[], ignoreCase: boolean): Matcher {
     toks.push(t);
   }
   return (input) => {
-    const text = ignoreCase ? input.toLowerCase() : input;
+    let text = input;
+    if (ignoreCase) { text = ''; for (let i = 0; i < input.length; i++) text += canon(input.charAt(i)); }
     const n = text.length;
     let prev = new Uint8Array(n + 1);
     prev[0] = 1;
@@ -40,7 +47,7 @@ function compile(tokens: readonly Token[], ignoreCase: boolean): Matcher {
       for (let i = 1; i <= n; i++) {
         const ch = text.charAt(i - 1);
         switch (t.k) {
-          case 'lit': cur[i] = prev[i - 1] && ch === (ignoreCase ? t.c.toLowerCase() : t.c) ? 1 : 0; break;
+          case 'lit': cur[i] = prev[i - 1] && ch === (ignoreCase ? canon(t.c) : t.c) ? 1 : 0; break;
           case 'any': cur[i] = prev[i - 1] && notSlash(ch) ? 1 : 0; break;
           case 'star': cur[i] = prev[i] || (cur[i - 1] && (t.dot ? isDot(ch) : notSlash(ch))) ? 1 : 0; break;
           case 'opt': cur[i] = prev[i] || (prev[i - 1] && ch === t.c) ? 1 : 0; break;

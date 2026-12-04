@@ -58,8 +58,8 @@ function corpus(tokens: readonly string[], count: number, seed: number, max: num
 const ms = (fn: () => void): number => { const t = process.hrtime.bigint(); fn(); return Number(process.hrtime.bigint() - t) / 1e6; };
 
 test('glob matcher agrees with the old glob regex on a corpus', () => {
-  const globs = corpus(['*', '**', '**/', '/', 'a', 'b', 'A', '?', '.', 'x', '***'], 1500, 3, 7);
-  const paths = corpus(['a', 'b', 'A', '/', '.', 'x', '\n'], 60, 5, 7);
+  const globs = corpus(['*', '**', '**/', '/', 'a', 'b', 'A', '?', '.', 'x', '***', 'i', '\u0130', '\u212a', 'k', '\u00df', 's'], 1500, 3, 7);
+  const paths = corpus(['a', 'b', 'A', '/', '.', 'x', '\n', 'i', 'I', '\u0130', '\u212a', 'K', '\u00df', 'S'], 80, 5, 7);
   let hits = 0;
   for (const g of globs) {
     const re = oldGlob(g);
