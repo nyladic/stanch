@@ -49,7 +49,7 @@ export interface Growth extends Pair { ratio: number; slow: boolean }
 /** One verdict from two timings. */
 export const verdict = (small: number, big: number): { ratio: number; slow: boolean; suspicious: boolean; hung: boolean } => {
   const ratio = big / Math.max(small, 0.05);
-  const hung = big > HANG_CAP_MS;
+  const hung = big > HANG_CAP_MS || small > HANG_CAP_MS;
   const suspicious = hung || (big > NOISE_FLOOR_MS && ratio > GROWTH_LIMIT);
   return { ratio, suspicious, hung, slow: suspicious };
 };

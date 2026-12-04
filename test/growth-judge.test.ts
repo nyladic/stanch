@@ -39,3 +39,11 @@ test('judge: a run past the hang cap fails without confirmation', () => {
   assert.equal(calls, 1);
   assert.equal(judge(() => ({ small: 1, big: HANG_CAP_MS + 1 })).slow, true);
 });
+
+test('judge: a hung small run fails too, even when the big run looks fine', () => {
+  let calls = 0;
+  const g = judge(() => { calls++; return { small: Infinity, big: 30 }; });
+  assert.equal(g.slow, true);
+  assert.equal(calls, 1, 'no confirmation for a hang');
+  assert.equal(judge(() => ({ small: HANG_CAP_MS + 1, big: 30 })).slow, true);
+});
