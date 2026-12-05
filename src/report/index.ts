@@ -329,7 +329,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
     ],
   };
   // notRun order is by kind in the report, so the partial note comes first and the other notes follow.
-  const excludedWithReason = excluded.filter((entry) => isText(entry['why']) && entry['why'].trim()).map((entry) => normalizePath(entry['path']));
+  // A file the shard only excluded was not read, whatever reason it gave: the scanned code can talk an agent into excluding what it should read.
   const scope = shape.scope.map(normalizePath);
   const answered = readChecklistAnswers(shape.fields, shard.files ?? [], checklist, moved);
   const answerGaps = joinGaps(...answered.problems.map((problem) => notFinished(problem)));
@@ -340,7 +340,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
     finished: shape.status !== 'partial',
     findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic),
     outcomes: claims,
-    covered: [...excludedWithReason, ...scope],
+    covered: scope,
     scope,
     planned: shard.files ?? [],
   };
@@ -371,7 +371,7 @@ function readAiPass(pass: string, { stanchDir, map, fingerprint: currentFingerpr
   const covered = new Set(reads.flatMap((read) => read.covered));
   const unreadFiles = [...new Set(reads.flatMap((read) => read.planned).map(normalizePath))].filter((file) => !covered.has(file));
   const unreadGaps: Gaps = unreadFiles.length > 0
-    ? { unfinished: [step], notRun: [`${step} did not read ${unreadFiles.length} planned file${plural(unreadFiles.length)} and did not exclude ${unreadFiles.length > 1 ? 'them' : 'it'} with a reason`] }
+    ? { unfinished: [step], notRun: [`${step} did not read ${unreadFiles.length} planned file${plural(unreadFiles.length)}`] }
     : NO_GAPS;
   return {
     skipped: false,

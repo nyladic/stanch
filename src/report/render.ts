@@ -249,7 +249,7 @@ function claimsMd(w: View): string[] {
 
 function unreadMd(w: View): string[] {
   if (!w.unread.length) return [];
-  const out = ['## Planned files not read', '', 'The scope plan listed these files, but no shard read them or excluded them with a reason, so their pass is partial.', ''];
+  const out = ['## Planned files not read', '', 'The scope plan listed these files, but no shard read them, so their pass is partial. A file a shard only excluded counts as not read.', ''];
   for (const u of w.unread) out.push(`- ${u.pass}: ${u.files.slice(0, 40).map((x) => `\`${x}\``).join(', ')}${u.files.length > 40 ? ` and ${u.files.length - 40} more` : ''}`);
   out.push('');
   return out;

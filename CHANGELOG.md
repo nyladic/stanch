@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Fix: a planned file that a shard only lists under `excluded` now counts as not read. The pass is unfinished, the verdict is `inconclusive` and the file is listed under Planned files not read, whatever reason the shard gave. Why: an excluded file with a reason counted as covered, so a shard could list all its planned files as excluded and the report could still say go. The scanned code can talk an agent into that, and an honest agent that could not read a file should not give a go either.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
