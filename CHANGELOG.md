@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Fix: the report no longer shows an id on a copy folded into another entry. Why: a folded copy kept the id its pass or the scan gave it, and those ids count from 1 like the stored ids, so one id such as S-005 named two different problems in one report and `/stanch:fix S-005` could act on the wrong one. Each entry keeps its stored id, which `/stanch:fix` takes.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.

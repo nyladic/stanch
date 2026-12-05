@@ -187,7 +187,8 @@ const detailsOf = (p) => {
     parts.push(`Found by ${[...new Set(p.items.flatMap((x) => x.sources))].join(', ')}`);
     return parts.join('. ') + '.';
 };
-export const itemLine = (g) => `\`${loc(g)}\` ${one(g.title)} (${g.severity}, ${g.confidence}) [${sidOf(g)}]`;
+/** An entry shows its stored id. A copy folded into an entry shows none: its own id comes from a pass or the scan, numbered from 1 like the stored ids, so it could name another problem (`/stanch:fix` takes the entry's id). */
+export const itemLine = (g, folded = false) => `\`${loc(g)}\` ${one(g.title)} (${g.severity}, ${g.confidence})${folded ? '' : ` [${sidOf(g)}]`}`;
 function problemMd(p, n) {
     const out = [`${n ? `### ${n}. ` : '### '}${one(p.head)} (${p.severity})`, ''];
     out.push(`- Urgency: ${p.urgency}`);
@@ -204,8 +205,9 @@ function problemMd(p, n) {
         out.push(`- Still unknown: ${p.unknown}`);
     if (p.keys.length)
         out.push(`- Keys to rotate, each one separately: ${p.keys.map((k) => `\`${k}\``).join(', ')}`);
+    const folded = new Set(p.items.flatMap((g) => g.merged_from ?? []));
     if (p.items.length > 1)
-        out.push(`- Found in ${p.items.length} places:`, ...p.items.map((g) => `  - ${itemLine(g)}`));
+        out.push(`- Found in ${p.items.length} places:`, ...p.items.map((g) => `  - ${itemLine(g, folded.has(g))}`));
     else
         out.push(`- Where: \`${loc(p.top)}\` [${sidOf(p.top)}]`);
     out.push(`  - Details: ${detailsOf(p)}`);
