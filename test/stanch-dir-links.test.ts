@@ -152,3 +152,25 @@ test('a linked .stanch/.gitignore is refused before it is read', { skip }, () =>
   fs.symlinkSync(path.join(outside, 'ignore'), path.join(proj, '.stanch', '.gitignore'));
   assert.throws(() => { privateDir(path.join(proj, '.stanch')); }, /is a link/);
 });
+
+test('harden refuses a tree holding a hard link, a link or a folder link, and changes no mode anywhere', { skip }, async () => {
+  const { harden } = await import('../src/fsutil.js');
+  const kinds: Record<string, (fix: string, outside: string) => void> = {
+    'hard link': (fix, outside) => { fs.linkSync(path.join(outside, 'notes.txt'), path.join(fix, 'extra.txt')); },
+    'nested hard link': (fix, outside) => { fs.mkdirSync(path.join(fix, 'a')); fs.linkSync(path.join(outside, 'notes.txt'), path.join(fix, 'a', 'extra.txt')); },
+    'file link': (fix, outside) => { fs.symlinkSync(path.join(outside, 'notes.txt'), path.join(fix, 'extra.txt')); },
+    'folder link': (fix, outside) => { fs.symlinkSync(outside, path.join(fix, 'sub'), 'dir'); },
+  };
+  for (const [name, plant] of Object.entries(kinds)) {
+    const outside = outsideFolder();
+    const proj = project();
+    const fix = path.join(proj, '.stanch-fix');
+    fs.mkdirSync(fix, { mode: 0o755 });
+    fs.writeFileSync(path.join(fix, 'result.json'), '{}', { mode: 0o644 });
+    plant(fix, outside);
+    const before = snapshot(outside);
+    assert.throws(() => { harden(fix); }, Error, name);
+    assert.deepEqual(snapshot(outside), before, `${name}: the outside folder changed`);
+    assert.equal(fs.statSync(path.join(fix, 'result.json')).mode & 0o777, 0o644, `${name}: a mode was changed before the refusal`);
+  }
+});
