@@ -9,7 +9,7 @@ export function runStatus(args = [], out = process.stdout, err = process.stderr)
         const s = open(args[0] ?? '.', { readonly: true });
         const all = s.list();
         if (!all.length) {
-            out.write('No findings recorded. Run stanch report first.\n');
+            out.write('No findings recorded. Run /stanch:check first.\n');
             return 0;
         }
         const lines = STATUSES.map((st) => [st, all.filter((r) => r.status === st).length]).filter(([, n]) => n).map(([st, n]) => `${st}: ${n}`);

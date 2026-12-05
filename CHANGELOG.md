@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Fix: `stanch status` with no findings recorded now says `Run /stanch:check first.` Why: it said `Run stanch report first.`, but `stanch report` only builds a report from a check that already ran, and the status skill tells the user to run `/stanch:check`.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
