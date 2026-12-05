@@ -24,3 +24,10 @@ export function closestIds(wanted, ids, max = DEFAULT_SUGGESTIONS) {
 }
 /** An id that is safe to put in a branch name and a folder name. */
 export const isSafeId = (id) => SAFE_ID.test(id);
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+/**
+ * A full git object id, 40 hex characters (sha1) or 64 (sha256). Anything else, such as a branch name, a short id or a
+ * value that starts with a dash, is not one. Values from .stanch or the repository must pass this before they reach git,
+ * so git can never read one as an option.
+ */
+export const isObjectId = (value) => typeof value === 'string' && OBJECT_ID.test(value);

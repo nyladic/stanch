@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Fix: a commit id read from `.stanch` is used by git only when it is a full commit id of 40 or 64 hex characters, in rename tracking and in a fix scope's base. Why: the findings memory can come from the scanned repository, and a stored head such as `--output=<path>` made `git diff` write a file. Other values go to git after `--` or as paths, and the other git calls take ids Stanch read from git itself.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
