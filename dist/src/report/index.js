@@ -17,7 +17,7 @@ import { asText } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import fs from 'node:fs';
-import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline } from '../recheck.js';
+import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline, COVERAGE_VERSION } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 import { roundsOf } from '../progress.js';
@@ -501,7 +501,7 @@ function leaveBaseline(dir, map, scan, passes, findings) {
     const ai = findings.filter((g) => !g.id.startsWith('CL-') && g.sources.length > 0 && g.sources.every((source) => source.startsWith('ai:')));
     const windows = Object.fromEntries(ai.flatMap((g) => { const w = g.sid === undefined ? null : windowHash(dir, g.file, g.line); return g.sid !== undefined && w !== null ? [[g.sid, w]] : []; }));
     writeBaseline(dir, {
-        version: 1, date: new Date().toISOString(), commit: currentHead(dir), fingerprint: scan.fingerprint, planSignature: map.planSignature, fileHashes: map.fileHashes,
+        version: 1, coverageVersion: COVERAGE_VERSION, date: new Date().toISOString(), commit: currentHead(dir), fingerprint: scan.fingerprint, planSignature: map.planSignature, fileHashes: map.fileHashes,
         claims: (map.mapClaims ?? []).map((c) => ({ claim_id: c.claim_id, file: c.file, text: asText(c.text) })), findings: ai, judged: passes.judged, windows,
     });
 }

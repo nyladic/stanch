@@ -10,6 +10,11 @@ import { shard } from './plan.js';
 import { isRecord } from './parse.js';
 import { isPathHashes, mapPasses } from './shapes.js';
 export { RECHECK_MAX_SHARE, WINDOW_LINES };
+/**
+ * Which coverage rule a full run followed. 2 is the rule where a planned file a shard only excludes counts as not read.
+ * A baseline saved under an earlier rule may stand for files nobody read, so it is never trusted.
+ */
+export const COVERAGE_VERSION = 2;
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 export const toRecords = (hashes) => Object.entries(hashes).map(([path, hash]) => ({ path, hash }));
 export const toMap = (records) => Object.fromEntries(records.map((r) => [r.path, r.hash]));
@@ -100,6 +105,8 @@ export function applyRecheck({ ctx, full, claims, baseline }) {
     const planned = Object.keys(hashes).sort();
     if (!baseline)
         return { plan: { ...hashed, recheck: { state: 'fallback', reason: 'There is no earlier complete full check to compare with, so this is a full check.' } } };
+    if (baseline.coverageVersion !== COVERAGE_VERSION)
+        return { plan: { ...hashed, recheck: { state: 'fallback', reason: 'The earlier full check was saved by an older version of Stanch that counted skipped files as read, so this is a full check.' } } };
     const allSkipped = mapPasses(skippedPass);
     const needsFull = (reason, changed) => ({ plan: { ...hashed, mode: 'recheck', passes: allSkipped, recheck: { state: 'needs-full', reason, changed, planned: planned.length } } });
     if (baseline.planSignature !== planSignature(ctx))

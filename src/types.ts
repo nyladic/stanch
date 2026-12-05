@@ -198,6 +198,8 @@ export interface Carried {
 /** What a complete full run leaves in baseline.json for the next re-check. */
 export interface FullRunBaseline {
   version: 1;
+  /** The coverage rule the full run followed. A baseline without the current number is refused. */
+  coverageVersion?: number;
   date: string;
   commit: string | null;
   fingerprint: string;

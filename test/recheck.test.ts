@@ -140,6 +140,24 @@ test('recheck: more than a third changed asks for a full check and plans no AI p
   assert.match((res2.map.scopePlan.recheck as Raw).reason, /plan changed/);
 });
 
+test('recheck: a baseline saved before the coverage rule is refused and a full check is required', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir);
+  const bp = path.join(dir, '.stanch/baseline.json');
+  const b = JSON.parse(fs.readFileSync(bp, 'utf8')); delete b.coverageVersion; fs.writeFileSync(bp, JSON.stringify(b));
+  const res = scan(dir, { ...scanOpts, recheck: true });
+  const rc = res.map.scopePlan.recheck as Raw;
+  assert.equal(res.map.scopePlan.mode, 'full');
+  assert.equal(rc.state, 'fallback');
+  assert.match(rc.reason, /older version of Stanch/);
+  assert.ok(res.map.scopePlan.passes.access.files.length > 0);
+  // a baseline with a different version number or a non-number is refused the same way
+  for (const bad of [1, 99, '2', null]) {
+    b.coverageVersion = bad; fs.writeFileSync(bp, JSON.stringify(b));
+    assert.equal((scan(dir, { ...scanOpts, recheck: true }).map.scopePlan.recheck as Raw).state, 'fallback');
+  }
+});
+
 test('recheck: without an earlier complete full run it says so and falls back to full', () => {
   const dir = repo(app(), { git: true });
   const res = scan(dir, { ...scanOpts, recheck: true });

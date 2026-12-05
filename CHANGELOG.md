@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 1. Fix: a planned file that a shard only lists under `excluded` now counts as not read. The pass is unfinished, the verdict is `inconclusive` and the file is listed under Planned files not read, whatever reason the shard gave. Why: an excluded file with a reason counted as covered, so a shard could list all its planned files as excluded and the report could still say go. The scanned code can talk an agent into that, and an honest agent that could not read a file should not give a go either.
+2. Fix: a re-check refuses a baseline saved before this rule and asks for a full check, with a plain reason. The baseline now stores `coverageVersion`. Why: an older full run counted excluded files as read, so carrying its review forward could give a go on files nobody read.
 
 ## [0.3.0] - 2026-12-04
 
