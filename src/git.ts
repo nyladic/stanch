@@ -29,11 +29,23 @@ export function gitEnv(): Record<string, string> {
   return env;
 }
 
+/** `root`, plus the main repository when `root` is a linked worktree, so a tool planted in either is never found. */
+function untrustedRoots(root: string): string[] {
+  try {
+    const link = fs.readFileSync(path.join(root, '.git'), 'utf8');
+    const target = /^gitdir:\s*(.+?)\s*$/m.exec(link)?.[1];
+    const marker = target === undefined ? -1 : target.lastIndexOf(`${path.sep}.git${path.sep}worktrees${path.sep}`);
+    if (target !== undefined && marker > 0) return [root, path.resolve(root, target.slice(0, marker))];
+  } catch { /* a plain repository has a .git folder, not a file */ }
+  return [root];
+}
+
 export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs }: { maxBuffer?: number; timeout?: number } = {}): SpawnSyncReturns<string> {
   // The repository is untrusted: git is found only outside it, and started by its full path with a PATH cleaned the same way.
-  const binary = findTool('git', root);
+  const roots = untrustedRoots(root);
+  const binary = findTool('git', roots);
   if (binary === null) return { pid: 0, output: [], stdout: '', stderr: 'git was not found on PATH outside the repository', status: null, signal: null, error: new Error('git was not found on PATH outside the repository') };
-  return spawnSync(binary, [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: { ...gitEnv(), [pathKey()]: trustedPath(root) }, encoding: 'utf8', maxBuffer, timeout });
+  return spawnSync(binary, [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: { ...gitEnv(), [pathKey()]: trustedPath(roots) }, encoding: 'utf8', maxBuffer, timeout });
 }
 
 export function isTopLevel(root: string): boolean {

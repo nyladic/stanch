@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { BUILT } from './helpers.js';
 import { scan } from '../src/scan.js';
 import { findTool, npmLauncher } from '../src/exec.js';
@@ -222,4 +222,34 @@ test('git is found outside the repository, so a planted git is never started, wi
   const noGit = withPath(repo, () => git(repo, ['--version']));
   assert.notEqual(noGit.status, 0);
   assert.deepEqual(fs.readdirSync(markers), []);
+});
+
+test('osv-scanner and trivy run with a PATH that holds nothing from the repository, so their env node is not a planted one', { skip: posixOnly }, () => {
+  const repo = tmp('scannernode');
+  const markers = tmp('scannermarkers');
+  fs.mkdirSync(path.join(repo, 'bin'));
+  fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
+  fs.writeFileSync(path.join(repo, 'yarn.lock'), '# yarn lockfile v1\n');
+  fs.writeFileSync(path.join(repo, 'Package.resolved'), '{}\n');
+  plant(path.join(repo, 'bin'), 'node', path.join(markers, 'node'));
+  const trusted = tmp('scannertools');
+  for (const name of ['osv-scanner', 'trivy']) fs.writeFileSync(path.join(trusted, name), `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(path.join(markers, 'ran-' + name))}, 'x');\nconsole.log('{}');\n`, { mode: 0o755 });
+  withPath([path.join(repo, 'bin'), trusted, '/usr/bin', '/bin'].join(path.delimiter), () => scan(repo, { audit: true, history: false }));
+  assert.equal(fs.existsSync(path.join(markers, 'node')), false, 'the planted node must not run');
+  assert.equal(fs.existsSync(path.join(markers, 'ran-osv-scanner')), true, 'the trusted scanners must still run');
+});
+
+test('git called from a fix worktree also skips PATH folders inside the main repository', { skip: posixOnly }, () => {
+  const main = tmp('wtmain');
+  const markers = tmp('wtmarkers');
+  const run = (cwd: string, ...args: string[]): void => { assert.equal(spawnSync('git', args, { cwd, encoding: 'utf8' }).status, 0, args.join(' ')); };
+  run(main, 'init', '-q');
+  run(main, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'x');
+  fs.mkdirSync(path.join(main, 'bin'));
+  plant(path.join(main, 'bin'), 'git', path.join(markers, 'git'));
+  const wt = path.join(tmp('wtparent'), 'wt');
+  run(main, 'worktree', 'add', '-q', wt, '-b', 'side');
+  const result = withPath([path.join(main, 'bin'), process.env['PATH'] ?? ''].join(path.delimiter), () => git(wt, ['--version']));
+  assert.deepEqual(fs.readdirSync(markers), [], 'the git planted in the main repository must not run');
+  assert.equal(result.status, 0);
 });

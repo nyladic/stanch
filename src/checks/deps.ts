@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { findTool } from '../exec.js';
+import { findTool, pathKey, trustedPath } from '../exec.js';
+import { copyEnv } from '../env.js';
 import type { Ctx, Finding, Severity } from '../types.js';
 import { mk } from '../finding.js';
 import { StanchError } from '../errors.js';
@@ -164,7 +165,7 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
   });
   if (!scannable.length) return [];
   const binary = findTool(osvBinary(ctx), ctx.root);
-  if (binary === null || spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+  if (binary === null || spawnSync(binary, ['--version'], { env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
     ctx.tools['osvScanner'] = 'not installed';
     for (const rel of scannable) notRun(rel, 'osv-scanner is not installed, so this lockfile was not checked for advisories');
     return [];
@@ -173,7 +174,7 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
   const npmRan = ctx.tools['npmAudit'] === 'ran' || ctx.tools['npmAudit'] === 'snapshot';
   const out: Finding[] = [];
   for (const rel of scannable) {
-    const run = spawnSync(binary, ['scan', '--format', 'json', '-L', rel], { cwd: ctx.root, encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
+    const run = spawnSync(binary, ['scan', '--format', 'json', '-L', rel], { cwd: ctx.root, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
     const packages = parseOsvReport(run.stdout);
     if (!packages) {
       ctx.tools['osvScanner'] = 'failed: no JSON';
@@ -216,10 +217,13 @@ function parseTrivyReport(text: string): OsvPackage[] | null {
   return [...byPackage.values()];
 }
 
+/** The environment for a scanner: PATH holds only folders outside the scanned project. */
+const toolEnv = (root: string): Record<string, string> => ({ ...copyEnv(), [pathKey()]: trustedPath(root) });
+
 function trivyFindings(ctx: Ctx, files: string[]): Finding[] {
   const notRun = (rel: string, message: string): number => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}` });
   const binary = findTool(emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN, ctx.root);
-  if (binary === null || spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+  if (binary === null || spawnSync(binary, ['--version'], { env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
     ctx.tools['trivy'] = 'not installed';
     for (const rel of files) notRun(rel, 'osv-scanner cannot read it and Trivy is not installed');
     return [];
@@ -227,7 +231,7 @@ function trivyFindings(ctx: Ctx, files: string[]): Finding[] {
   ctx.tools['trivy'] = 'ran';
   const out: Finding[] = [];
   for (const rel of files) {
-    const run = spawnSync(binary, ['fs', '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd: ctx.root, encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
+    const run = spawnSync(binary, ['fs', '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd: ctx.root, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
     const packages = parseTrivyReport(run.stdout);
     if (!packages) {
       ctx.tools['trivy'] = 'failed: no JSON';

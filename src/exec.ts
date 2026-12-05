@@ -45,7 +45,7 @@ function isInside(dir: string, root: string, flavor: typeof path.posix, fold: bo
  * as an absolute path from the current folder. A bare name is looked up only in absolute PATH entries that are not inside
  * `root`, the project being scanned.
  */
-export function findTool(name: string, root: string, options: FindOptions = {}): string | null {
+export function findTool(name: string, root: string | string[], options: FindOptions = {}): string | null {
   const platform = options.platform ?? process.platform;
   const win = platform === 'win32';
   const flavor = win ? path.win32 : path.posix;
@@ -56,15 +56,15 @@ export function findTool(name: string, root: string, options: FindOptions = {}):
   const names = win && !hasExt ? exts.map((ext) => name + ext) : [name];
   const isFile = options.isFile ?? ((file: string) => isRunnableFile(file, platform));
   const real = options.real ?? realOrSame;
-  const realRoot = real(flavor.resolve(root));
+  const realRoots = [root].flat().map((r) => real(flavor.resolve(r)));
   for (const dir of pathEnv.split(win ? ';' : ':')) {
     const trimmed = win ? dir.replace(/^"|"$/g, '') : dir;
     if (trimmed === '' || !flavor.isAbsolute(trimmed)) continue;
-    if (isInside(real(trimmed), realRoot, flavor, win)) continue;
+    if (realRoots.some((r) => isInside(real(trimmed), r, flavor, win))) continue;
     for (const candidate of names) {
       const full = flavor.join(trimmed, candidate);
       // The program's own final target must be outside too: a link in a trusted folder may point into the repository.
-      if (isFile(full) && !isInside(real(full), realRoot, flavor, win)) return full;
+      if (isFile(full) && !realRoots.some((r) => isInside(real(full), r, flavor, win))) return full;
     }
   }
   return null;
@@ -79,16 +79,16 @@ export function pathKey(): string {
  * A PATH for a child process: the folder of the running node first, so `#!/usr/bin/env node` finds that node, then only
  * the absolute PATH entries that are not inside `root`. Nothing the repository planted can be found through it.
  */
-export function trustedPath(root: string, options: FindOptions & { execPath?: string } = {}): string {
+export function trustedPath(root: string | string[], options: FindOptions & { execPath?: string } = {}): string {
   const platform = options.platform ?? process.platform;
   const win = platform === 'win32';
   const flavor = win ? path.win32 : path.posix;
   const real = options.real ?? realOrSame;
-  const realRoot = real(flavor.resolve(root));
+  const realRoots = [root].flat().map((r) => real(flavor.resolve(r)));
   const execDir = flavor.dirname(options.execPath ?? process.execPath);
   const entries = [execDir, ...(options.pathEnv ?? readEnv('PATH') ?? '').split(win ? ';' : ':')]
     .map((dir) => (win ? dir.replace(/^"|"$/g, '') : dir))
-    .filter((dir) => dir !== '' && flavor.isAbsolute(dir) && !isInside(real(dir), realRoot, flavor, win));
+    .filter((dir) => dir !== '' && flavor.isAbsolute(dir) && !realRoots.some((r) => isInside(real(dir), r, flavor, win)));
   return [...new Set(entries)].join(win ? ';' : ':');
 }
 
