@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Fix: Stanch stops, with a plain message, when `.stanch` or anything inside it is a link or not a plain folder or file, and creates its files without following links. Why: a repository that commits `.stanch` as a link to another folder, such as an ssh folder, had its files there rewritten masked and chmodded, and Stanch's own outputs were written through the link. The check covers every command and every read and write under `.stanch` and `.stanch-fix`.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.

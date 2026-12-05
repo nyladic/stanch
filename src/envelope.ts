@@ -5,7 +5,7 @@ import path from 'node:path';
 import { MODES } from './config.js';
 import { parseJson } from './parse.js';
 import { redactDeep } from './redact.js';
-import { posix, writeAtomic } from './fsutil.js';
+import { assertPlain, assertStanchTree, posix, writeAtomic } from './fsutil.js';
 import { maskSecrets } from './secret.js';
 import { TEMP_SUFFIX, JSON_SUFFIX } from './config.js';
 
@@ -32,6 +32,7 @@ function maskBrokenJson(file: string, raw: string): void {
 
 /** Read a JSON envelope, leaving only its masked form on disk. */
 export function readMaskedValue(file: string): MaskedRead {
+  assertPlain(file);
   let raw: string;
   try { raw = fs.readFileSync(file, 'utf8'); } catch (cause) { return { error: isMissing(cause) ? 'file missing' : 'unreadable' }; }
   const parsed = tryParse(raw);
@@ -77,5 +78,6 @@ function sweepDir(dir: string, isTop: boolean): void {
  * .stanch, so a changed plan, a changed branch or an interrupted write cannot leave a raw credential behind.
  */
 export function sweepStanch(dir: string): void {
+  assertStanchTree(dir);
   sweepDir(path.join(path.resolve(dir), '.stanch'), true);
 }
