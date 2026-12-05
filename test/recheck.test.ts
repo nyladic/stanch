@@ -508,3 +508,19 @@ test('a fixed answer with evidence in a different file that changed since the fu
   assert.equal(s.get(id)?.status, 'gone');
   s.close();
 });
+
+test('recheck: a re-check begun on a baseline from before the coverage rule cannot give a go after an upgrade', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir);
+  edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
+  const res = scan(dir, { ...scanOpts, recheck: true }); writeOutputs(dir, res);
+  assert.equal((res.map.scopePlan.recheck as Raw).state, 'active');
+  const checklist = (res.checklist?.items ?? []).map((i) => ({ id: i.id, answer: 'fixed', evidence: [{ file: i.file, line: i.line }] }));
+  aiRun(dir, res, {}, () => ({ checklist }));
+  // what an older build left behind: the baseline in earlier.json has no coverage version
+  const ep = path.join(dir, '.stanch/earlier.json');
+  const e = JSON.parse(fs.readFileSync(ep, 'utf8')); delete e.baseline.coverageVersion; fs.writeFileSync(ep, JSON.stringify(e));
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.markdown, /older version of Stanch/);
+});
