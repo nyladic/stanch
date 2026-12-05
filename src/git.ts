@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
+import { findTool, pathKey, trustedPath } from './exec.js';
 import type { SpawnSyncReturns } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -29,7 +30,10 @@ export function gitEnv(): Record<string, string> {
 }
 
 export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs }: { maxBuffer?: number; timeout?: number } = {}): SpawnSyncReturns<string> {
-  return spawnSync('git', [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: gitEnv(), encoding: 'utf8', maxBuffer, timeout });
+  // The repository is untrusted: git is found only outside it, and started by its full path with a PATH cleaned the same way.
+  const binary = findTool('git', root);
+  if (binary === null) return { pid: 0, output: [], stdout: '', stderr: 'git was not found on PATH outside the repository', status: null, signal: null, error: new Error('git was not found on PATH outside the repository') };
+  return spawnSync(binary, [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: { ...gitEnv(), [pathKey()]: trustedPath(root) }, encoding: 'utf8', maxBuffer, timeout });
 }
 
 export function isTopLevel(root: string): boolean {

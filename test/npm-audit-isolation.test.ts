@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { BUILT } from './helpers.js';
 import { scan } from '../src/scan.js';
 import { findTool, npmLauncher } from '../src/exec.js';
+import { git } from '../src/git.js';
 
 const posixOnly = process.platform === 'win32' && 'uses shell scripts and Unix file modes';
 const bin = path.join(BUILT, 'bin/stanch.js');
@@ -165,4 +166,60 @@ test('on Windows npm.cmd runs as node plus npm-cli.js, and a missing npm says so
   assert.match(npmLauncher(found, { platform: 'win32', exists: () => false }).file === undefined ? 'no file' : '', /no file/);
   assert.deepEqual(npmLauncher('/usr/bin/npm', { platform: 'linux' }), { file: '/usr/bin/npm', prefix: [] });
   assert.deepEqual(npmLauncher(null), { reason: 'npm was not found on PATH' });
+});
+
+/** Runs `run` with PATH set, restoring it after. */
+function withPath<T>(value: string, run: () => T): T {
+  const original = process.env['PATH'];
+  process.env['PATH'] = value;
+  try { return run(); } finally { if (original === undefined) delete process.env['PATH']; else process.env['PATH'] = original; }
+}
+
+test('a node planted in the repository is not started by npm, whose script says env node', { skip: posixOnly }, () => {
+  const repo = tmp('plantednode');
+  const markers = tmp('nodemarkers');
+  fs.mkdirSync(path.join(repo, 'bin'));
+  fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+  plant(path.join(repo, 'bin'), 'node', path.join(markers, 'node'));
+  const trusted = tmp('trustednpm');
+  fs.writeFileSync(path.join(trusted, 'npm'), '#!/usr/bin/env node\nconsole.log(\'{"vulnerabilities":{}}\');\n', { mode: 0o755 });
+  const res = withPath([path.join(repo, 'bin'), trusted, '/usr/bin', '/bin'].join(path.delimiter), () => scan(repo, { audit: true, history: false }));
+  assert.deepEqual(fs.readdirSync(markers), [], 'the planted node must not run');
+  assert.equal(res.scan.tools['npmAudit'], 'ran');
+});
+
+test('a trusted-looking npm that is a link into the repository is not accepted', { skip: posixOnly }, () => {
+  const repo = tmp('linknpm');
+  const markers = tmp('linkmarkers');
+  plant(repo, 'npm', path.join(markers, 'npm'));
+  const trusted = tmp('linkdir');
+  fs.symlinkSync(path.join(repo, 'npm'), path.join(trusted, 'npm'));
+  assert.equal(findTool('npm', repo, { pathEnv: trusted }), null);
+  fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+  const res = withPath(trusted, () => scan(repo, { audit: true, history: false }));
+  assert.deepEqual(fs.readdirSync(markers), []);
+  assert.match(res.scan.tools['npmAudit'] ?? '', /^failed: /);
+});
+
+test('a repository folder named ..tools is inside the repository, not outside it', () => {
+  const isFile = (file: string): boolean => file === '/repo/..tools/npm' || file === '/ok/npm';
+  const real = (dir: string): string => dir;
+  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/repo/..tools', isFile, real }), null);
+  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/repo/..tools:/ok', isFile, real }), '/ok/npm');
+  assert.equal(findTool('npm', '/repo/sub', { platform: 'linux', pathEnv: '/repo/sub/..tools', isFile, real }), null);
+});
+
+test('git is found outside the repository, so a planted git is never started, with history off or on', { skip: posixOnly }, () => {
+  const repo = tmp('plantedgit');
+  const markers = tmp('gitmarkers');
+  plant(repo, 'git', path.join(markers, 'git'));
+  const result = withPath([repo, process.env['PATH'] ?? ''].join(path.delimiter), () => git(repo, ['--version']));
+  assert.deepEqual(fs.readdirSync(markers), [], 'the planted git must not run');
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /^git version/);
+  const noGit = withPath(repo, () => git(repo, ['--version']));
+  assert.notEqual(noGit.status, 0);
+  assert.deepEqual(fs.readdirSync(markers), []);
 });

@@ -35,7 +35,9 @@ function realOrSame(dir: string): string {
 function isInside(dir: string, root: string, flavor: typeof path.posix, fold: boolean): boolean {
   const spell = (p: string): string => (fold ? p.toLowerCase() : p);
   const rel = flavor.relative(spell(root), spell(dir));
-  return rel === '' || (!rel.startsWith('..') && !flavor.isAbsolute(rel));
+  // By path component: a folder named `..tools` is inside, only a first component of exactly `..` leaves the root.
+  const first = rel.split(/[\\/]/)[0];
+  return rel === '' || (first !== '..' && !flavor.isAbsolute(rel));
 }
 
 /**
@@ -61,10 +63,33 @@ export function findTool(name: string, root: string, options: FindOptions = {}):
     if (isInside(real(trimmed), realRoot, flavor, win)) continue;
     for (const candidate of names) {
       const full = flavor.join(trimmed, candidate);
-      if (isFile(full)) return full;
+      // The program's own final target must be outside too: a link in a trusted folder may point into the repository.
+      if (isFile(full) && !isInside(real(full), realRoot, flavor, win)) return full;
     }
   }
   return null;
+}
+
+/** The name PATH has in this environment: Windows spells it as it likes, and a second spelling would shadow ours. */
+export function pathKey(): string {
+  return Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+}
+
+/**
+ * A PATH for a child process: the folder of the running node first, so `#!/usr/bin/env node` finds that node, then only
+ * the absolute PATH entries that are not inside `root`. Nothing the repository planted can be found through it.
+ */
+export function trustedPath(root: string, options: FindOptions & { execPath?: string } = {}): string {
+  const platform = options.platform ?? process.platform;
+  const win = platform === 'win32';
+  const flavor = win ? path.win32 : path.posix;
+  const real = options.real ?? realOrSame;
+  const realRoot = real(flavor.resolve(root));
+  const execDir = flavor.dirname(options.execPath ?? process.execPath);
+  const entries = [execDir, ...(options.pathEnv ?? readEnv('PATH') ?? '').split(win ? ';' : ':')]
+    .map((dir) => (win ? dir.replace(/^"|"$/g, '') : dir))
+    .filter((dir) => dir !== '' && flavor.isAbsolute(dir) && !isInside(real(dir), realRoot, flavor, win));
+  return [...new Set(entries)].join(win ? ';' : ':');
 }
 
 /** How to start npm. Node cannot start a `.cmd` file without a shell, so on Windows npm runs as node plus npm-cli.js. */

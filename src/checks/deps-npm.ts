@@ -2,8 +2,8 @@
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import os from 'node:os';
-import { findTool, npmLauncher } from '../exec.js';
-import { readEnv } from '../env.js';
+import { findTool, npmLauncher, pathKey, trustedPath } from '../exec.js';
+import { copyEnv, readEnv } from '../env.js';
 import { AUDIT_SNAPSHOT_ENV } from '../config.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -134,7 +134,7 @@ function readAuditText(ctx: Ctx, snapshot: string | undefined): string | null {
   }
   let result: SpawnSyncReturns<string>;
   try {
-    result = auditInIsolation(ctx.root, (cwd) => spawnSync(launcher.file, [...launcher.prefix, ...NPM_AUDIT_ARGS], { cwd, encoding: 'utf8', timeout: NPM_AUDIT_TIMEOUT_MS, maxBuffer: AUDIT_MAX_BUFFER, env: process.env }));
+    result = auditInIsolation(ctx.root, (cwd) => spawnSync(launcher.file, [...launcher.prefix, ...NPM_AUDIT_ARGS], { cwd, encoding: 'utf8', timeout: NPM_AUDIT_TIMEOUT_MS, maxBuffer: AUDIT_MAX_BUFFER, env: { ...copyEnv(), [pathKey()]: trustedPath(ctx.root) } }));
   } catch (error) {
     failAudit(ctx, `npm audit could not run: ${error instanceof StanchError ? error.message : errorDetail(error)}`);
     return null;
