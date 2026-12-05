@@ -5,6 +5,7 @@ import { readMaskedValue } from './envelope.js';
 import { ERROR_CODES, StanchError } from './errors.js';
 import { isRecord } from './parse.js';
 import { maskSecrets } from './secret.js';
+import { ownGet } from './text.js';
 import { isChecklistFile, isScopePlan, passNameOf } from './shapes.js';
 import type { ScopePlan } from './types.js';
 
@@ -72,7 +73,7 @@ export function progressLine(dir: string, kind: 'started' | 'done', batch: numbe
   const members = batches[batch - 1];
   if (!members) throw new StanchError(ERROR_CODES.invalidInput, `There is no review batch ${batch}; this plan has ${batches.length}.`, 'Give a batch number from 1 up.');
   if (kind === 'done') return `Review batch ${batch} of ${batches.length} done, ${findingsSoFar(dir, plan, batches)} findings so far.`;
-  const names = [...new Set(members.map((m) => NAMES[m.pass] ?? m.pass))];
+  const names = [...new Set(members.map((m) => ownGet(NAMES, m.pass) ?? m.pass))];
   return `Review batch ${batch} of ${batches.length} started: ${names.join(', ')}.`;
 }
 

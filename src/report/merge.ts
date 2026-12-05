@@ -16,7 +16,7 @@ const FAMILY_OF_CHECK = /^(?:ai\.[a-z-]+\.)?(secrets|db|auth)(?:[._]|$)/;
 // each other, and a shared key noun in resource or title. Two different tables never merge.
 const NOUNS: ReadonlySet<string> = new Set(['card', 'webhook', 'delete', 'bucket', 'policy', 'rls', 'storage', 'payment', 'refund', 'session', 'cookie', 'token', 'signup', 'login', 'password', 'upload', 'invoice', 'subscription', 'checkout', 'admin', 'redirect', 'cors']);
 
-const STEMS: Readonly<Record<string, string>> = { deletion: 'delete', deleted: 'delete', deletes: 'delete', deleting: 'delete', policies: 'policy', cards: 'card', webhooks: 'webhook', buckets: 'bucket', payments: 'payment', refunds: 'refund', tokens: 'token' };
+const STEMS: ReadonlyMap<string, string> = new Map(Object.entries({ deletion: 'delete', deleted: 'delete', deletes: 'delete', deleting: 'delete', policies: 'policy', cards: 'card', webhooks: 'webhook', buckets: 'bucket', payments: 'payment', refunds: 'refund', tokens: 'token' }));
 
 // Rule 3 (one problem, phrased several ways): findings from the AI passes that sit in one file within 3 lines
 // and share at least 2 significant words across check, resource and title are one problem seen by
@@ -35,7 +35,7 @@ const same = (a: Finding, b: Finding): boolean =>
   (a.check === b.check && a.resource === b.resource) ||
   (!!b.same_as && b.same_as === a.id && sameFile(a, b)) ||
   (!!a.same_as && a.same_as === b.id && sameFile(a, b));
-const words = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => STEMS[word] ?? word);
+const words = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => STEMS.get(word) ?? word);
 const nounsOf = (g: Finding): Set<string> => new Set(words(`${g.resource} ${g.title}`).filter((word) => NOUNS.has(word)));
 const isQualified = (resource: string): boolean => QUALIFIED_NAME.test(resource);
 const tableOf = (resource: string): string => resource.toLowerCase().split('.').at(-1) ?? '';

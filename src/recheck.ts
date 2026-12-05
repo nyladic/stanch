@@ -8,6 +8,7 @@ import { readMaskedValue } from './envelope.js';
 import { privateFile } from './fsutil.js';
 import { shard } from './plan.js';
 import { isRecord } from './parse.js';
+import { ownGet, ownSet } from './text.js';
 import { isPathHashes, mapPasses } from './shapes.js';
 import type { PathHash, Carried, ChecklistFile, ChecklistItem, Claim, Ctx, Finding, FullRunBaseline, PassPlan, ScopePlan, StoredFinding } from './types.js';
 
@@ -21,7 +22,7 @@ export const toMap = (records: readonly PathHash[]): Record<string, string> => O
 /** sha256 of the bytes of each file that can be read, by path. */
 export function hashFiles(root: string, rels: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const rel of rels) { try { out[rel] = sha256(fs.readFileSync(path.join(root, rel))); } catch { /* a missing file has no hash */ } }
+  for (const rel of rels) { try { ownSet(out, rel, sha256(fs.readFileSync(path.join(root, rel)))); } catch { /* a missing file has no hash */ } }
   return out;
 }
 
@@ -116,8 +117,8 @@ export function applyRecheck({ ctx, full, claims, baseline }: RecheckArgs): { pl
   if (baseline.planSignature !== planSignature(ctx)) return needsFull('The scan plan changed since the full check (new passes or entry points).', 0);
 
   const old = toMap(baseline.fileHashes);
-  const changed = planned.filter((rel) => old[rel] !== hashes[rel]);
-  const deleted = Object.keys(old).filter((rel) => !(rel in hashes)).sort();
+  const changed = planned.filter((rel) => ownGet(old, rel) !== ownGet(hashes, rel));
+  const deleted = Object.keys(old).filter((rel) => !Object.hasOwn(hashes, rel)).sort();
   if (changed.length + deleted.length > RECHECK_MAX_SHARE * Math.max(planned.length, Object.keys(old).length)) {
     return needsFull(`More than a third of the planned files changed (${changed.length + deleted.length} of ${Math.max(planned.length, Object.keys(old).length)}).`, changed.length + deleted.length);
   }
@@ -129,7 +130,7 @@ export function applyRecheck({ ctx, full, claims, baseline }: RecheckArgs): { pl
   const keptClaims = new Set(claims.filter((c) => { const o = oldClaims.get(c.claim_id); return o?.file === c.file && o.text === c.text; }).map((c) => c.claim_id));
   for (const claim of claims) if (!keptClaims.has(claim.claim_id) && plannedSet.has(claim.file)) reviewed.add(claim.file);
   const eligible = new Set(claims.filter((c) => keptClaims.has(c.claim_id) && !reviewed.has(c.file)).map((c) => c.claim_id));
-  const carriedFiles = planned.filter((rel) => !reviewed.has(rel)).map((rel): PathHash => ({ path: rel, hash: hashes[rel] ?? '' }));
+  const carriedFiles = planned.filter((rel) => !reviewed.has(rel)).map((rel): PathHash => ({ path: rel, hash: ownGet(hashes, rel) ?? '' }));
   const carriedSet = new Set(carriedFiles.map((c) => c.path));
 
   const narrow = (pass: PassPlan): PassPlan => { const files = pass.files.filter((rel) => reviewed.has(rel)); return files.length === 0 ? skippedPass() : { files, shards: shard(files) }; };
@@ -145,7 +146,7 @@ export function applyRecheck({ ctx, full, claims, baseline }: RecheckArgs): { pl
   const judged = baseline.judged.filter((j) => !claimIds.has(j.o.claim_id) || eligible.has(j.o.claim_id));
   const plan: ScopePlan = {
     ...hashed, mode: 'recheck', passes,
-    recheck: { state: 'active', baselineDate: baseline.date, baselineCommit: baseline.commit, changed, added: changed.filter((rel) => !(rel in old)), deleted, importers, reviewed: [...reviewed].sort(), carriedFiles },
+    recheck: { state: 'active', baselineDate: baseline.date, baselineCommit: baseline.commit, changed, added: changed.filter((rel) => !Object.hasOwn(old, rel)), deleted, importers, reviewed: [...reviewed].sort(), carriedFiles },
   };
   return { plan, carried: { fingerprint: null, date, findings: carriedFindings, judged, notCarried } };
 }
@@ -176,7 +177,7 @@ export function buildChecklist(root: string, baseline: FullRunBaseline | null, r
   const doNotRaise = inScope.filter((r) => r.status === 'wont_fix').map((r) => {
     const file = r.file ?? '';
     const before = baseline?.windows[r.id];
-    const changed = baseline === null ? true : before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : currentHash[file] !== oldHashes[file];
+    const changed = baseline === null ? true : before !== undefined ? windowHash(root, file, r.line ?? 1) !== before : ownGet(currentHash, file) !== ownGet(oldHashes, file);
     return { id: r.id, file, line: r.line ?? 1, check: r.check ?? '', resource: r.resource ?? '', title: r.title ?? '', changed };
   });
   return { fingerprint, items, doNotRaise };

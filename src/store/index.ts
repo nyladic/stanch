@@ -12,7 +12,7 @@ import { privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { parseStoreState } from '../parse.js';
 
-import { asText, collapse, errorMessage } from '../text.js';
+import { asText, collapse, errorMessage, ownGet } from '../text.js';
 import type { Finding, StoredFinding, StoreEvent, StoreState, RunRecord, Status, StoredFindingId } from '../types.js';
 import { SCHEMA, STATUSES, KEPT_RUNS, KEY_HASH_LENGTH, TITLE_MAX_LENGTH, DETAIL_MAX_LENGTH, MAX_LOCK_ATTEMPTS, CRASH_ENV } from '../config.js';
 import { INDEX_ID_DIGITS, INDEX_EVIDENCE_MAX_LENGTH, REPORT_SEVERITY_RANK } from '../config.js';
@@ -154,7 +154,7 @@ function removeStaleTemps(dir: string): void {
 
 /** Check that `id` may move to `status`, record it in the journal and apply it. The caller saves. */
 function changeStatus({ state, journal }: { state: StoreState; journal: Journal }, id: string, status: Status, detail: string): StoredFinding {
-  const record = state.findings[id];
+  const record = ownGet(state.findings, id);
   if (!record) throw new StanchError(ERROR_CODES.unknownFinding, `no finding ${id}`);
   if (!STATUSES.includes(status)) throw new StanchError(ERROR_CODES.invalidInput, `unknown status ${status}`);
   if (!NEXT[record.status].some((allowed) => allowed === status)) throw new StanchError(ERROR_CODES.illegalTransition, `illegal transition ${record.status} -> ${status} for ${id}`);
@@ -210,7 +210,7 @@ export function open(dir: string, { readonly = false }: { readonly?: boolean } =
   const list = (filter: { status?: Status } = {}): StoredFinding[] => listFindings(state, filter.status);
 
   return {
-    get: (id) => (state.findings[id] === undefined ? null : view(state.findings[id])),
+    get: (id) => { const record = ownGet(state.findings, id); return record === undefined ? null : view(record); },
     list,
     lastRun: () => state.runs[state.runs.length - 1] ?? null,
     next: () => list({ status: 'open' }).sort((a, b) => rankOf(b) - rankOf(a) || a.n - b.n)[0] ?? null,
@@ -338,8 +338,8 @@ function matchMovedFiles(context: SyncContext, items: RunItem[]): RunItem[] {
     const [old] = olds;
     const [first] = group;
     const oldFile = old?.file ?? '';
-    if (old && first && group.length === 1 && olds.length === 1 && (renames[oldFile] === first.file || !exists(oldFile))) {
-      context.journal.event({ id: old.id, type: 'moved', from: old.file, to: first.file, why: renames[oldFile] === first.file ? 'git rename' : 'old file gone' });
+    if (old && first && group.length === 1 && olds.length === 1 && (ownGet(renames, oldFile) === first.file || !exists(oldFile))) {
+      context.journal.event({ id: old.id, type: 'moved', from: old.file, to: first.file, why: ownGet(renames, oldFile) === first.file ? 'git rename' : 'old file gone' });
       keepRecord(context, old, first);
       context.result.moved.push(old.id);
     } else {

@@ -4,6 +4,7 @@ import type { ClaimAnswer, EnvelopeSpec, EnvelopeStatus, Finding } from '../type
 import { MAX_PROBLEMS_PER_DROP, MAX_SHOWN_OUTCOME_LENGTH } from '../config.js';
 import { isRecord } from '../parse.js';
 import { maskThenCut } from '../secret.js';
+import { ownGet } from '../text.js';
 
 // Phase 3 moves these into config.ts.
 const ENVELOPE_VERSION = '0.1';
@@ -137,7 +138,7 @@ const CLASS_FROM_PASS_NAME: Record<string, string> = { access: 'auth' };
 
 function withClassName(candidate: unknown, index: number, notes: string[]): unknown {
   if (!isRecord(candidate)) return candidate;
-  const named = typeof candidate['class'] === 'string' ? CLASS_FROM_PASS_NAME[candidate['class']] : undefined;
+  const named = typeof candidate['class'] === 'string' ? ownGet(CLASS_FROM_PASS_NAME, candidate['class']) : undefined;
   if (!named) return candidate;
   notes.push(`findings[${index}].class ${String(candidate['class'])} read as ${named}`);
   return { ...candidate, class: named };

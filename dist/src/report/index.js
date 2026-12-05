@@ -13,7 +13,7 @@ import { planProblems } from '../plan.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
 import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
-import { asText } from '../text.js';
+import { asText, ownGet } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import fs from 'node:fs';
@@ -121,7 +121,7 @@ function readRecheck(dir, stanchDir, map, currentFingerprint) {
     else if (carried.notCarried > 0)
         gaps.push(didNotFinish('re-check', `${carried.notCarried} earlier finding${plural(carried.notCarried)} sit in files that were not planned, so they could not be carried`));
     const now = hashFiles(dir, plan.carriedFiles.map((c) => c.path));
-    const moved = plan.carriedFiles.filter((c) => now[c.path] !== c.hash).map((c) => c.path);
+    const moved = plan.carriedFiles.filter((c) => ownGet(now, c.path) !== c.hash).map((c) => c.path);
     if (moved.length > 0)
         gaps.push({ unfinished: ['carried files'], notRun: moved.slice(0, MAX_SHOWN_PROBLEMS * 4).map((file) => `carried file ${file} no longer matches the hash it had at the full check, so its earlier review does not count`) });
     return { gaps: joinGaps(...gaps), carried, checklist };
@@ -515,7 +515,7 @@ export function buildReport(dir = '.', options = {}) {
     const second = new Set(isScopePlan(map.plan) ? roundsOf(map.plan)[1].map((p) => `${p.pass}:${p.n}`) : []);
     const baseline = readEarlier(path.resolve(dir), currentFingerprint);
     const baselineHashes = toMap(baseline?.fileHashes ?? []);
-    const moved = (file) => baseline !== null && hashFiles(path.resolve(dir), [file])[file] !== baselineHashes[file]; // changed, new or deleted since the last full check
+    const moved = (file) => baseline !== null && ownGet(hashFiles(path.resolve(dir), [file]), file) !== ownGet(baselineHashes, file); // changed, new or deleted since the last full check
     const passes = readAiPasses({ stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second, moved });
     const binding = bindSameAs(passes.findings, recheck.checklist?.items ?? [], scan.findings);
     passes.confirmed.push(...binding.bound.filter((item) => !passes.confirmed.some((c) => c.id === item.id)));

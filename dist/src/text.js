@@ -37,5 +37,14 @@ export function errorDetail(error) {
 export const withUnixLineEndings = (text) => text.replace(/\r\n/g, '\n');
 /** Text with every regular expression special character escaped, so it matches only itself. */
 export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+/**
+ * The value stored under `key` in a plain object used as a map, or undefined. Keys here can come from the scanned repository
+ * (a file named constructor, a check named toString), and a plain lookup would answer with a function from Object.prototype.
+ */
+export const ownGet = (map, key) => (Object.hasOwn(map, key) ? map[key] : undefined);
+/** Set `key` on a plain object used as a map. A key such as __proto__ becomes an ordinary entry, where plain assignment would drop it. */
+export function ownSet(map, key, value) {
+    Object.defineProperty(map, key, { value, enumerable: true, writable: true, configurable: true });
+}
 /** A pattern for `name` as a whole identifier, not part of a longer name or a property access. */
 export const identifierPattern = (name) => new RegExp(`(?<![\\w$.])${escapeRegExp(name)}(?![\\w$])`);
