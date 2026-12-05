@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { findTool } from '../exec.js';
 import { mk } from '../finding.js';
 import { StanchError } from '../errors.js';
 import { isRecord, parseJson } from '../parse.js';
@@ -140,8 +141,8 @@ function osvFindings(ctx, lockfiles) {
     });
     if (!scannable.length)
         return [];
-    const binary = osvBinary(ctx);
-    if (spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+    const binary = findTool(osvBinary(ctx), ctx.root);
+    if (binary === null || spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
         ctx.tools['osvScanner'] = 'not installed';
         for (const rel of scannable)
             notRun(rel, 'osv-scanner is not installed, so this lockfile was not checked for advisories');
@@ -198,8 +199,8 @@ function parseTrivyReport(text) {
 }
 function trivyFindings(ctx, files) {
     const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}` });
-    const binary = emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN;
-    if (spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+    const binary = findTool(emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN, ctx.root);
+    if (binary === null || spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
         ctx.tools['trivy'] = 'not installed';
         for (const rel of files)
             notRun(rel, 'osv-scanner cannot read it and Trivy is not installed');

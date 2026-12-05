@@ -1,0 +1,168 @@
+// The scanned repository is attacker-controlled. Its `.npmrc` must not choose npm audit's registry or receive a token,
+// and no tool Stanch starts may be a file the repository planted. Servers run here, and npm runs in a child process.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { BUILT } from './helpers.js';
+import { scan } from '../src/scan.js';
+import { findTool, npmLauncher } from '../src/exec.js';
+
+const posixOnly = process.platform === 'win32' && 'uses shell scripts and Unix file modes';
+const bin = path.join(BUILT, 'bin/stanch.js');
+const tmp = (name: string): string => fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${name}-`));
+
+const PACKAGE = '{"name":"p","version":"1.0.0","dependencies":{"left-pad":"1.3.0"}}\n';
+const LOCK = JSON.stringify({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'p', version: '1.0.0', dependencies: { 'left-pad': '1.3.0' } }, 'node_modules/left-pad': { version: '1.3.0' } } }) + '\n';
+
+interface Recorder { port: number; requests: { url: string; auth: string }[]; close: () => Promise<void> }
+function recorder(): Promise<Recorder> {
+  const requests: { url: string; auth: string }[] = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ url: req.url ?? '', auth: req.headers.authorization ?? '' });
+    req.resume();
+    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end('{}'); });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      resolve({ port, requests, close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => { done(); }); }) });
+    });
+  });
+}
+const runScan = (dir: string, env: Record<string, string>): Promise<{ code: number | null; out: string }> => new Promise((resolve) => {
+  const child = spawn('node', [bin, 'scan', dir, '--no-history'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+  child.stderr.on('data', (d: Buffer) => { out += d.toString(); });
+  child.on('close', (code) => { resolve({ code, out }); });
+});
+const cleanEnv = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).flatMap(([k, v]): [string, string][] => (v === undefined || k === 'STANCH_AUDIT_SNAPSHOT' || k.toLowerCase().startsWith('npm_config_') ? [] : [[k, v]])));
+const hasNpm = findTool('npm', '/nonexistent-root') !== null;
+const skipNpm = posixOnly || (!hasNpm && 'npm is not installed');
+
+test('a repo .npmrc cannot choose the registry or receive a token, and the audit still reaches the user registry', { skip: skipNpm }, async () => {
+  const evil = await recorder();
+  const user = await recorder();
+  try {
+    const repo = tmp('npmrc');
+    fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+    fs.writeFileSync(path.join(repo, '.npmrc'), `registry=http://127.0.0.1:${evil.port}/\n//127.0.0.1:${evil.port}/:_authToken=\${STANCH_TEST_TOKEN}\n`);
+    const userConfig = path.join(tmp('userrc'), 'user.npmrc');
+    fs.writeFileSync(userConfig, `registry=http://127.0.0.1:${user.port}/\n`);
+    const env = { ...cleanEnv(), STANCH_TEST_TOKEN: 'tok-from-the-environment', npm_config_userconfig: userConfig, npm_config_cache: tmp('npmcache'), npm_config_fund: 'false', npm_config_update_notifier: 'false' };
+    const run = await runScan(repo, env);
+    assert.equal(run.code, 0, run.out);
+    assert.deepEqual(evil.requests, [], 'the repository registry must not be contacted');
+    assert.ok(user.requests.length >= 1, 'the audit must go to the registry the user configured');
+    assert.ok(user.requests.every((r) => !r.auth.includes('tok-from-the-environment')));
+    const scanJson = JSON.parse(fs.readFileSync(path.join(repo, '.stanch', 'scan.json'), 'utf8')) as { tools: Record<string, string> };
+    assert.equal(scanJson.tools['npmAudit'], 'ran');
+    assert.equal(fs.readFileSync(path.join(repo, '.npmrc'), 'utf8').includes(String(evil.port)), true, 'the repo file is not changed');
+  } finally { await evil.close(); await user.close(); }
+});
+
+/** A fake npm that records where it ran and what that folder held, then answers like an audit with nothing found. */
+function fakeNpm(record: string): string {
+  const file = path.join(tmp('fakenpm'), 'npm');
+  fs.writeFileSync(file, `#!${process.execPath}\nconst fs = require('node:fs');\nfs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ cwd: process.cwd(), files: fs.readdirSync(process.cwd()).sort(), npmrc: fs.readFileSync('.npmrc', 'utf8'), pkg: fs.readFileSync('package.json', 'utf8'), lock: fs.readFileSync('package-lock.json', 'utf8') }));\nconsole.log('{"vulnerabilities":{}}');\n`, { mode: 0o755 });
+  return file;
+}
+
+test('npm audit runs in a fresh folder holding only package.json, the lockfile and an empty .npmrc, then removes it', { skip: posixOnly }, () => {
+  const repo = tmp('stage');
+  fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+  fs.writeFileSync(path.join(repo, '.npmrc'), 'registry=http://127.0.0.1:1/\n');
+  fs.writeFileSync(path.join(repo, 'index.js'), 'x\n');
+  const record = path.join(tmp('rec'), 'rec.json');
+  const res = scan(repo, { audit: true, history: false, npmBin: fakeNpm(record) });
+  assert.equal(res.scan.tools['npmAudit'], 'ran');
+  const seen = JSON.parse(fs.readFileSync(record, 'utf8')) as { cwd: string; files: string[]; npmrc: string; pkg: string; lock: string };
+  assert.notEqual(path.resolve(seen.cwd), path.resolve(repo));
+  assert.deepEqual(seen.files, ['.npmrc', 'package-lock.json', 'package.json']);
+  assert.equal(seen.npmrc, '');
+  assert.equal(seen.pkg, PACKAGE);
+  assert.equal(seen.lock, LOCK);
+  assert.equal(fs.existsSync(seen.cwd), false, 'the temporary folder is removed');
+});
+
+test('a package.json that is a link is not copied, and npm never runs', { skip: posixOnly }, () => {
+  const repo = tmp('linked');
+  const secret = path.join(tmp('secret'), 'id');
+  fs.writeFileSync(secret, 'private key text\n');
+  fs.symlinkSync(secret, path.join(repo, 'package.json'));
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+  const record = path.join(tmp('rec'), 'rec.json');
+  const res = scan(repo, { audit: true, history: false, npmBin: fakeNpm(record) });
+  assert.equal(fs.existsSync(record), false);
+  assert.match(res.scan.tools['npmAudit'] ?? '', /^failed: .*package\.json is a link or not a plain file/);
+});
+
+/** An executable the repository planted: it leaves a marker outside the repo when started. */
+function plant(repo: string, name: string, marker: string): void {
+  fs.writeFileSync(path.join(repo, name), `#!/bin/sh\necho started > ${JSON.stringify(marker)}\necho '{}'\n`, { mode: 0o755 });
+}
+
+test('a tool planted in the repository is never started, even with an empty or dot PATH entry', { skip: posixOnly }, () => {
+  const repo = tmp('planted');
+  const markers = tmp('markers');
+  fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+  fs.writeFileSync(path.join(repo, 'requirements.txt'), 'flask==0.12\n');
+  fs.writeFileSync(path.join(repo, 'Package.resolved'), '{}\n');
+  fs.writeFileSync(path.join(repo, 'App.swift'), 'import Foundation\n');
+  for (const name of ['npm', 'osv-scanner', 'trivy']) plant(repo, name, path.join(markers, name));
+  const originalPath = process.env['PATH'];
+  const originalCwd = process.cwd();
+  process.env['PATH'] = [repo, '', '.', originalPath ?? ''].join(path.delimiter);
+  process.chdir(repo);
+  try { scan(repo, { audit: true, history: false }); } finally { process.chdir(originalCwd); if (originalPath === undefined) delete process.env['PATH']; else process.env['PATH'] = originalPath; }
+  assert.deepEqual(fs.readdirSync(markers), []);
+});
+
+test('findTool skips empty, relative and in-repo PATH entries on Unix', () => {
+  const isFile = (file: string): boolean => ['/repo/npm', '/repo/bin/npm', '/usr/bin/npm', './npm', '/home/u/.local/bin/trivy'].includes(file);
+  const real = (dir: string): string => dir;
+  const pathEnv = ['', '.', 'bin', '/repo', '/repo/bin', '/usr/bin', '/home/u/.local/bin'].join(':');
+  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv, isFile, real }), '/usr/bin/npm');
+  assert.equal(findTool('trivy', '/repo', { platform: 'linux', pathEnv, isFile, real }), '/home/u/.local/bin/trivy');
+  assert.equal(findTool('osv-scanner', '/repo', { platform: 'linux', pathEnv, isFile, real }), null);
+  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/repo', isFile, real }), null);
+});
+
+test('findTool follows a link into the repository, so a PATH folder that points inside it is skipped', () => {
+  const isFile = (file: string): boolean => file === '/tools/npm';
+  const real = (dir: string): string => (dir === '/tools' ? '/repo/hidden' : dir);
+  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/tools', isFile, real }), null);
+});
+
+test('findTool on Windows adds PATHEXT, skips the repo folder and a relative entry, and keeps case-insensitive roots', () => {
+  const files = ['c:\\repo\\npm.exe', 'c:\\repo\\sub\\osv-scanner.exe', 'c:\\tools\\npm.cmd', 'c:\\tools\\trivy.exe'];
+  const isFile = (file: string): boolean => files.includes(file.toLowerCase()); // Windows file names ignore case
+  const real = (dir: string): string => dir;
+  const pathEnv = ['', '.', 'C:\\REPO\\sub', 'C:\\repo', '"C:\\Tools"'].join(';');
+  const o = { platform: 'win32' as const, pathEnv, pathExt: '.COM;.EXE;.BAT;.CMD', isFile, real };
+  assert.equal(findTool('npm', 'C:\\Repo', o), 'C:\\Tools\\npm.CMD');
+  assert.equal(findTool('osv-scanner', 'C:\\Repo', o), null);
+  assert.equal(findTool('trivy', 'C:\\Repo', o), 'C:\\Tools\\trivy.EXE');
+});
+
+test('an explicit path with a folder part is used as the user gave it', () => {
+  assert.equal(findTool('/opt/tools/osv', '/repo', { platform: 'linux' }), '/opt/tools/osv');
+  assert.equal(findTool('C:\\tools\\osv.exe', 'C:\\repo', { platform: 'win32' }), 'C:\\tools\\osv.exe');
+});
+
+test('on Windows npm.cmd runs as node plus npm-cli.js, and a missing npm says so', () => {
+  const found = 'C:\\Program Files\\nodejs\\npm.cmd';
+  const cli = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js';
+  assert.deepEqual(npmLauncher(found, { platform: 'win32', exists: (f) => f === cli, execPath: 'C:\\node.exe' }), { file: 'C:\\node.exe', prefix: [cli] });
+  assert.match(npmLauncher(found, { platform: 'win32', exists: () => false }).file === undefined ? 'no file' : '', /no file/);
+  assert.deepEqual(npmLauncher('/usr/bin/npm', { platform: 'linux' }), { file: '/usr/bin/npm', prefix: [] });
+  assert.deepEqual(npmLauncher(null), { reason: 'npm was not found on PATH' });
+});

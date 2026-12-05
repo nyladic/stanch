@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Fix: `npm audit` runs in a fresh temporary folder that holds copies of `package.json` and the lockfile and an empty `.npmrc`, and npm, osv-scanner and trivy are found on PATH and started by their full path. A PATH entry that is empty, relative or inside the project is skipped. Why: the project's own `.npmrc` chose the registry and could send a token from your environment to it, and on Windows a bare tool name is searched for in the project folder first, so a planted `npm.exe` could run. The audit result for a normal project is the same, and your own npm settings still apply.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
