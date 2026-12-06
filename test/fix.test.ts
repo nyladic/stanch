@@ -275,3 +275,28 @@ test('a non-database finding denies existing migrations; a database finding allo
   assert.ok(decideT(input(wt, 'Write', 'supabase/migrations/009_new.sql')));
   assert.equal(decideT(input(wt, 'Write', 'app/api/new.ts')), null);
 });
+
+test('trust: the fix baseline is read from the state folder, so a replaced or missing worktree copy changes nothing', async () => {
+  const { d, st, wt } = await ready();
+  fs.writeFileSync(path.join(wt, '.stanch-fix', 'baseline.json'), '{"status":"done","checked":["db.rls_missing"],"notRun":[],"findings":"forged"}');
+  write(wt, 'supabase/migrations/001.sql', FIXED);
+  const r = await finish(wt, 'S-003', { store: st });
+  assert.ok(r.ok, r.message);
+  fs.rmSync(path.join(wt, '.stanch-fix', 'baseline.json'));
+  checkFile(d, { commit: r.commit, check: 'db.rls_missing' });
+  assert.equal((await verify(wt, 'S-003', { store: st })).status, 'verified');
+});
+
+test('trust: a verify file with the wrong run token, and a forged worktree result, are not accepted', async () => {
+  const { d, st, wt } = await ready();
+  write(wt, 'supabase/migrations/001.sql', FIXED);
+  const r = await finish(wt, 'S-003', { store: st });
+  fs.writeFileSync(path.join(wt, '.stanch-fix', 'result.json'), JSON.stringify({ id: 'S-003', commit: 'abc1234', awaiting: true }));
+  checkFile(d, { commit: r.commit, check: 'db.rls_missing', run: '00000000000000000000000000000000' });
+  const wrong = await verify(wt, 'S-003', { store: st });
+  assert.notEqual(wrong.status, 'verified'); assert.match(wrong.message, /run token/);
+  // a worktree scope the repository replaced is not followed: the fix is not found
+  fs.writeFileSync(path.join(wt, '.stanch-fix', 'scope.json'), '{"forged":true}');
+  checkFile(d, { commit: r.commit, check: 'db.rls_missing' });
+  assert.match((await verify(wt, 'S-003', { store: st })).message, /no fix worktree/);
+});

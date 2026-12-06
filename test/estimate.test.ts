@@ -7,7 +7,7 @@ import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
 import { MEASURED_RUNS, estimateFor } from '../src/estimate.js';
 import { batchesOf } from '../src/progress.js';
-import { aiEnv, tmpProject, repo, PASSES, BUILT, ROOT, type Raw } from './helpers.js';
+import { aiEnv, scanEnv, tmpProject, repo, PASSES, BUILT, ROOT, type Raw } from './helpers.js';
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const files = (): Record<string, string> => { const o: Record<string, string> = { 'package.json': PKG }; for (let i = 0; i < 8; i++) o[`lib/m${i}.ts`] = `// stripe\nexport const v${i} = ${i};\n`; return o; };
@@ -57,7 +57,7 @@ test('progress: batch lines count shard files and findings already written', () 
   const plan: Raw = { mode: 'full', passes: { access: { files: [], shards: sh(3) }, 'money-data': { files: [], shards: sh(1) }, flows: { files: [], shards: sh(1) }, claims: { files: [], shards: sh(1) }, logic: { files: [], shards: sh(1) }, general: { files: [], shards: sh(3) } } };
   assert.deepEqual(batchesOf(plan).map((b) => b.length), [5, 5]);
   const w = (name: string, n: number, extra: Raw = {}) => [name, aiEnv('x', Array.from({ length: n }, (_, i) => ({ id: 'A' + i, check: 'ai.x', resource: 'r' + i, class: 'config', severity: 'low', confidence: 'likely', file: 'f.ts', line: 1, title: 't', evidence: 'e', fix: 'x', sources: ['ai:x'] })), extra)] as const;
-  const dir = tmpProject({ 'map.json': { claims: [], scopePlan: plan }, ...Object.fromEntries([w('ai-access-1.json', 2, { shard: 1 }), w('ai-access-2.json', 1, { shard: 2 }), w('ai-money-data.json', 0)]) });
+  const dir = tmpProject({ 'scan.json': scanEnv(), 'map.json': { claims: [], scopePlan: plan }, ...Object.fromEntries([w('ai-access-1.json', 2, { shard: 1 }), w('ai-access-2.json', 1, { shard: 2 }), w('ai-money-data.json', 0)]) });
   const run = (...a: string[]) => cli('progress', dir, ...a);
   assert.equal(run('started', '1').stdout, 'Review batch 1 of 2 started: access, money and data, flows.\n');
   assert.equal(run('done', '1').stdout, 'Review batch 1 of 2 done, 3 findings so far.\n');

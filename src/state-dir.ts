@@ -31,6 +31,24 @@ function privateToUser(dir: string): boolean {
   return st.uid === uid() && (st.mode & 0o022) === 0;
 }
 
+/** Another user who can write to a folder on the way to the state folder can rename it away and put their own in its place, unless the folder is sticky. Root and this user are the only trusted owners. */
+function ancestorUnsafe(abs: string): string | null {
+  if (process.platform === 'win32') return null;
+  let cur = path.dirname(abs);
+  for (;;) {
+    const st = fs.statSync(cur);
+    if ((st.uid !== uid() && st.uid !== 0) || ((st.mode & 0o022) !== 0 && (st.mode & 0o1000) === 0)) return cur;
+    const up = path.dirname(cur);
+    if (up === cur) return null;
+    cur = up;
+  }
+}
+/** Windows has no mode bits to read here, so the folder must sit in this user's profile, whose access list is the user's by default. */
+export function windowsLocationOk(realBase: string, profiles: readonly (string | undefined)[]): boolean {
+  const norm = (p: string): string => path.win32.resolve(p).toLowerCase();
+  return profiles.some((p) => p !== undefined && p !== '' && path.win32.relative(norm(p), norm(realBase)).split('\\')[0] !== '..' && !path.win32.isAbsolute(path.win32.relative(norm(p), norm(realBase))));
+}
+
 function stateBase(): string {
   const set = nonEmpty(process.env['STANCH_STATE_DIR']);
   if (set !== undefined) return set;
@@ -49,6 +67,9 @@ export function stateDir(projectDir: string): string {
   fs.mkdirSync(base, { recursive: true, mode: MODES.dir });
   const realBase = fs.realpathSync(base);
   if (inside(realBase, root)) return refuse('it is inside the project being checked');
+  if (process.platform === 'win32' && !windowsLocationOk(realBase, [os.homedir(), process.env['LOCALAPPDATA']])) return refuse('on Windows it must be inside your user profile, where only you have access');
+  const unsafe = ancestorUnsafe(realBase);
+  if (unsafe !== null) return refuse(`another user could replace the folder ${path.basename(unsafe) || unsafe} above it`);
   if (!privateToUser(realBase)) return refuse('it is not owned by you or other users can write to it');
   const dir = path.join(realBase, crypto.createHash('sha256').update(root).digest('hex').slice(0, 16));
   try { if (fs.lstatSync(dir).isSymbolicLink()) return refuse('the project folder in it is a link'); } catch { /* not there yet */ }

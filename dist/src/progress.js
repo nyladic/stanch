@@ -37,14 +37,22 @@ function readPlan(dir) {
         throw new StanchError(ERROR_CODES.invalidInput, 'There is no scope plan in .stanch/map.json.', 'Run stanch scan first.');
     return plan;
 }
+/** The run token of the scan in the trusted state folder, or null. The fingerprint can be worked out from the repository; only this scan's agents were given the token. */
+function scanRun(dir) {
+    const scan = readMaskedValue(path.join(stateDir(dir), FILES.scan)).data;
+    return isRecord(scan) && typeof scan['run'] === 'string' ? scan['run'] : null;
+}
 /** The envelope of a finished shard of this scan, or null when it is missing or belongs to another scan. */
 function readShardEnvelope(dir, plan, pass, n) {
+    const run = scanRun(dir);
+    if (run === null)
+        return null;
     const planned = passNameOf(pass);
     const count = planned === undefined ? 0 : plan.passes[planned].shards.length;
     const names = count > 1 ? [`ai-${pass}-${n}.json`] : [`ai-${pass}.json`, `ai-${pass}-1.json`];
     for (const name of names) {
         const read = readMaskedValue(path.join(dir, STANCH_DIR, name));
-        if (isRecord(read.data) && read.data['fingerprint'] === plan.fingerprint && Array.isArray(read.data['findings']))
+        if (isRecord(read.data) && read.data['fingerprint'] === plan.fingerprint && read.data['run'] === run && Array.isArray(read.data['findings']))
             return read.data;
     }
     return null;
