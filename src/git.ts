@@ -29,13 +29,19 @@ export function gitEnv(): Record<string, string> {
   return env;
 }
 
-/** `root`, plus the main repository when `root` is a linked worktree, so a tool planted in either is never found. */
-function untrustedRoots(root: string): string[] {
+/**
+ * `root`, plus the repository that owns it when `root` is a linked worktree or a submodule, so a tool planted in either is
+ * never found. A worktree's gitdir is `<main>/.git/worktrees/x` and a submodule's is `<parent>/.git/modules/x`, which may
+ * itself hold worktrees; the first marker from the left names the outermost owner.
+ */
+export function untrustedRoots(root: string): string[] {
   try {
     const link = fs.readFileSync(path.join(root, '.git'), 'utf8');
     const target = /^gitdir:\s*(.+?)\s*$/m.exec(link)?.[1];
-    const marker = target === undefined ? -1 : target.lastIndexOf(`${path.sep}.git${path.sep}worktrees${path.sep}`);
-    if (target !== undefined && marker > 0) return [root, path.resolve(root, target.slice(0, marker))];
+    if (target !== undefined) {
+      const marks = ['worktrees', 'modules'].map((kind) => target.indexOf(`${path.sep}.git${path.sep}${kind}${path.sep}`)).filter((at) => at > 0);
+      if (marks.length) return [root, path.resolve(root, target.slice(0, Math.min(...marks)))];
+    }
   } catch { /* a plain repository has a .git folder, not a file */ }
   return [root];
 }

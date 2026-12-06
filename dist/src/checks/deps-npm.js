@@ -1,8 +1,8 @@
 // Reads `npm audit` (or a saved copy of its JSON) and turns each vulnerable package into a finding.
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
-import { findTool, npmLauncher } from '../exec.js';
-import { readEnv } from '../env.js';
+import { findTool, npmLauncher, pathKey, trustedPath } from '../exec.js';
+import { copyEnv, readEnv } from '../env.js';
 import { AUDIT_SNAPSHOT_ENV } from '../config.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -91,6 +91,9 @@ export function auditInIsolation(root, run) {
                 throw new StanchError(ERROR_CODES.invalidInput, `${name} is a link or not a plain file, so npm audit did not read it`);
             fs.copyFileSync(from, path.join(dir, name), fs.constants.COPYFILE_EXCL);
         }
+        // A lockfile alone leaves npm without a project, and npm then looks in parent folders for one.
+        if (!fs.existsSync(path.join(dir, PACKAGE_JSON)))
+            fs.writeFileSync(path.join(dir, PACKAGE_JSON), `${JSON.stringify({ name: 'stanch-audit', version: '0.0.0', private: true })}\n`);
         fs.writeFileSync(path.join(dir, '.npmrc'), '');
         return run(dir);
     }
@@ -118,7 +121,7 @@ function readAuditText(ctx, snapshot) {
     }
     let result;
     try {
-        result = auditInIsolation(ctx.root, (cwd) => spawnSync(launcher.file, [...launcher.prefix, ...NPM_AUDIT_ARGS], { cwd, encoding: 'utf8', timeout: NPM_AUDIT_TIMEOUT_MS, maxBuffer: AUDIT_MAX_BUFFER, env: process.env }));
+        result = auditInIsolation(ctx.root, (cwd) => spawnSync(launcher.file, [...launcher.prefix, ...NPM_AUDIT_ARGS], { cwd, encoding: 'utf8', timeout: NPM_AUDIT_TIMEOUT_MS, maxBuffer: AUDIT_MAX_BUFFER, env: { ...copyEnv(), [pathKey()]: trustedPath(ctx.root) } }));
     }
     catch (error) {
         failAudit(ctx, `npm audit could not run: ${error instanceof StanchError ? error.message : errorDetail(error)}`);

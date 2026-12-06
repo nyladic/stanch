@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
+import { findTool, pathKey, trustedPath } from './exec.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { withUnixLineEndings } from './text.js';
@@ -20,8 +21,31 @@ export function gitEnv() {
     env['GIT_TERMINAL_PROMPT'] = '0';
     return env;
 }
+/**
+ * `root`, plus the repository that owns it when `root` is a linked worktree or a submodule, so a tool planted in either is
+ * never found. A worktree's gitdir is `<main>/.git/worktrees/x` and a submodule's is `<parent>/.git/modules/x`, which may
+ * itself hold worktrees; the first marker from the left names the outermost owner.
+ */
+export function untrustedRoots(root) {
+    try {
+        const link = fs.readFileSync(path.join(root, '.git'), 'utf8');
+        const target = /^gitdir:\s*(.+?)\s*$/m.exec(link)?.[1];
+        if (target !== undefined) {
+            const marks = ['worktrees', 'modules'].map((kind) => target.indexOf(`${path.sep}.git${path.sep}${kind}${path.sep}`)).filter((at) => at > 0);
+            if (marks.length)
+                return [root, path.resolve(root, target.slice(0, Math.min(...marks)))];
+        }
+    }
+    catch { /* a plain repository has a .git folder, not a file */ }
+    return [root];
+}
 export function git(root, args, { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs } = {}) {
-    return spawnSync('git', [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: gitEnv(), encoding: 'utf8', maxBuffer, timeout });
+    // The repository is untrusted: git is found only outside it, and started by its full path with a PATH cleaned the same way.
+    const roots = untrustedRoots(root);
+    const binary = findTool('git', roots);
+    if (binary === null)
+        return { pid: 0, output: [], stdout: '', stderr: 'git was not found on PATH outside the repository', status: null, signal: null, error: new Error('git was not found on PATH outside the repository') };
+    return spawnSync(binary, [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: { ...gitEnv(), [pathKey()]: trustedPath(roots) }, encoding: 'utf8', maxBuffer, timeout });
 }
 export function isTopLevel(root) {
     const result = git(root, ['rev-parse', '--show-toplevel'], { timeout: GIT_GIT_TIMEOUTS_MS.topLevel });

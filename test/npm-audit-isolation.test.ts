@@ -253,3 +253,17 @@ test('git called from a fix worktree also skips PATH folders inside the main rep
   assert.deepEqual(fs.readdirSync(markers), [], 'the git planted in the main repository must not run');
   assert.equal(result.status, 0);
 });
+
+test('a lockfile without package.json still audits in a folder that holds a minimal package.json of its own', { skip: posixOnly }, () => {
+  const repo = tmp('nopkg');
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
+  const record = path.join(tmp('rec'), 'rec.json');
+  const file = path.join(tmp('fakenpm'), 'npm');
+  fs.writeFileSync(file, `#!${process.execPath}\nconst fs = require('node:fs');\nfs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ files: fs.readdirSync(process.cwd()).sort(), pkg: fs.existsSync('package.json') ? fs.readFileSync('package.json', 'utf8') : null }));\nconsole.log('{"vulnerabilities":{}}');\n`, { mode: 0o755 });
+  const res = scan(repo, { audit: true, history: false, npmBin: file });
+  assert.equal(res.scan.tools['npmAudit'], 'ran');
+  const seen = JSON.parse(fs.readFileSync(record, 'utf8')) as { files: string[]; pkg: string | null };
+  assert.deepEqual(seen.files, ['.npmrc', 'package-lock.json', 'package.json']);
+  assert.deepEqual(JSON.parse(seen.pkg ?? 'null'), { name: 'stanch-audit', version: '0.0.0', private: true });
+  assert.equal(fs.existsSync(path.join(repo, 'package.json')), false, 'the repository is not changed');
+});

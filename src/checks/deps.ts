@@ -1,4 +1,7 @@
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { findTool, pathKey, trustedPath } from '../exec.js';
 import { copyEnv } from '../env.js';
 import type { Ctx, Finding, Severity } from '../types.js';
@@ -149,6 +152,29 @@ function parseOsvReport(text: string): OsvPackage[] | null {
 
 const osvBinary = (ctx: Ctx): string => emptyToUndefined(ctx.opts.osvBin) ?? OSV_DEFAULT_BIN;
 
+/**
+ * Run a scanner from an empty temp folder that holds only a copy of the one file it scans, at the same relative path, and
+ * an empty config file. The repository's own osv-scanner.toml, trivy.yaml and .trivyignore are then never read, and the
+ * caller also passes the empty files by flag. A file that is a link or cannot be copied throws, and the caller reports
+ * the check as not run. The folder is always removed.
+ */
+function inIsolatedFolder(root: string, rel: string, run: (cwd: string, emptyFile: string) => SpawnSyncReturns<string>): SpawnSyncReturns<string> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-scan-'));
+  try {
+    const from = path.join(root, rel);
+    if (!fs.lstatSync(from).isFile()) throw new Error('it is a link or not a plain file');
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.copyFileSync(from, path.join(dir, rel), fs.constants.COPYFILE_EXCL);
+    const emptyFile = path.join(dir, '.stanch-empty');
+    fs.writeFileSync(emptyFile, '');
+    return run(dir, emptyFile);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const isolationFailure = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? 'unknown error';
+
 function osvFinding(ctx: Ctx, pkg: OsvPackage, lockfile: string): Finding | null {
   const top = SEVERITY_ORDER.find((severity) => pkg.severities.includes(severity)) ?? 'medium';
   if (top === 'low') return null;
@@ -174,7 +200,13 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
   const npmRan = ctx.tools['npmAudit'] === 'ran' || ctx.tools['npmAudit'] === 'snapshot';
   const out: Finding[] = [];
   for (const rel of scannable) {
-    const run = spawnSync(binary, ['scan', '--format', 'json', '-L', rel], { cwd: ctx.root, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
+    let run: SpawnSyncReturns<string>;
+    try {
+      run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => spawnSync(binary, ['scan', '--config', empty, '--format', 'json', '-L', rel], { cwd, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
+    } catch (error) {
+      notRun(rel, `osv-scanner could not run in isolation (${isolationFailure(error)}), so this lockfile was not checked for advisories`);
+      continue;
+    }
     const packages = parseOsvReport(run.stdout);
     if (!packages) {
       ctx.tools['osvScanner'] = 'failed: no JSON';
@@ -231,7 +263,13 @@ function trivyFindings(ctx: Ctx, files: string[]): Finding[] {
   ctx.tools['trivy'] = 'ran';
   const out: Finding[] = [];
   for (const rel of files) {
-    const run = spawnSync(binary, ['fs', '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd: ctx.root, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
+    let run: SpawnSyncReturns<string>;
+    try {
+      run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => spawnSync(binary, ['fs', '--config', empty, '--ignorefile', empty, '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
+    } catch (error) {
+      notRun(rel, `trivy could not run in isolation (${isolationFailure(error)})`);
+      continue;
+    }
     const packages = parseTrivyReport(run.stdout);
     if (!packages) {
       ctx.tools['trivy'] = 'failed: no JSON';

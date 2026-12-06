@@ -108,6 +108,8 @@ export function auditInIsolation<T>(root: string, run: (cwd: string) => T): T {
       if (!stat.isFile()) throw new StanchError(ERROR_CODES.invalidInput, `${name} is a link or not a plain file, so npm audit did not read it`);
       fs.copyFileSync(from, path.join(dir, name), fs.constants.COPYFILE_EXCL);
     }
+    // A lockfile alone leaves npm without a project, and npm then looks in parent folders for one.
+    if (!fs.existsSync(path.join(dir, PACKAGE_JSON))) fs.writeFileSync(path.join(dir, PACKAGE_JSON), `${JSON.stringify({ name: 'stanch-audit', version: '0.0.0', private: true })}\n`);
     fs.writeFileSync(path.join(dir, '.npmrc'), '');
     return run(dir);
   } finally {

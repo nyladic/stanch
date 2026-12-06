@@ -30,7 +30,9 @@ function realOrSame(dir) {
 function isInside(dir, root, flavor, fold) {
     const spell = (p) => (fold ? p.toLowerCase() : p);
     const rel = flavor.relative(spell(root), spell(dir));
-    return rel === '' || (!rel.startsWith('..') && !flavor.isAbsolute(rel));
+    // By path component: a folder named `..tools` is inside, only a first component of exactly `..` leaves the root.
+    const first = rel.split(/[\\/]/)[0];
+    return rel === '' || (first !== '..' && !flavor.isAbsolute(rel));
 }
 /**
  * The full path of a tool, or null when PATH has none. `name` with a folder part is the user's own choice and is returned
@@ -49,20 +51,41 @@ export function findTool(name, root, options = {}) {
     const names = win && !hasExt ? exts.map((ext) => name + ext) : [name];
     const isFile = options.isFile ?? ((file) => isRunnableFile(file, platform));
     const real = options.real ?? realOrSame;
-    const realRoot = real(flavor.resolve(root));
+    const realRoots = [root].flat().map((r) => real(flavor.resolve(r)));
     for (const dir of pathEnv.split(win ? ';' : ':')) {
         const trimmed = win ? dir.replace(/^"|"$/g, '') : dir;
         if (trimmed === '' || !flavor.isAbsolute(trimmed))
             continue;
-        if (isInside(real(trimmed), realRoot, flavor, win))
+        if (realRoots.some((r) => isInside(real(trimmed), r, flavor, win)))
             continue;
         for (const candidate of names) {
             const full = flavor.join(trimmed, candidate);
-            if (isFile(full))
+            // The program's own final target must be outside too: a link in a trusted folder may point into the repository.
+            if (isFile(full) && !realRoots.some((r) => isInside(real(full), r, flavor, win)))
                 return full;
         }
     }
     return null;
+}
+/** The name PATH has in this environment: Windows spells it as it likes, and a second spelling would shadow ours. */
+export function pathKey() {
+    return Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+}
+/**
+ * A PATH for a child process: the folder of the running node first, so `#!/usr/bin/env node` finds that node, then only
+ * the absolute PATH entries that are not inside `root`. Nothing the repository planted can be found through it.
+ */
+export function trustedPath(root, options = {}) {
+    const platform = options.platform ?? process.platform;
+    const win = platform === 'win32';
+    const flavor = win ? path.win32 : path.posix;
+    const real = options.real ?? realOrSame;
+    const realRoots = [root].flat().map((r) => real(flavor.resolve(r)));
+    const execDir = flavor.dirname(options.execPath ?? process.execPath);
+    const entries = [execDir, ...(options.pathEnv ?? readEnv('PATH') ?? '').split(win ? ';' : ':')]
+        .map((dir) => (win ? dir.replace(/^"|"$/g, '') : dir))
+        .filter((dir) => dir !== '' && flavor.isAbsolute(dir) && !realRoots.some((r) => isInside(real(dir), r, flavor, win)));
+    return [...new Set(entries)].join(win ? ';' : ':');
 }
 export function npmLauncher(found, options = {}) {
     if (found === null)

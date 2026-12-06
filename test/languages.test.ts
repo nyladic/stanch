@@ -328,3 +328,43 @@ console.log(JSON.stringify({ results: [{ packages: [{ package: { name: 'big', ve
   for (const i of [1, 2, 3, 4, 5]) assert.ok(ev.includes(`CVE-2099-${i}`) && ev.includes(`PYSEC-2099-${i}`), String(i));
   assert.match(ev, /and 2 more$/);
 });
+
+// ---- scanner config planted in the scanned repository must not hide advisories
+
+const OSV_ADVISORY = `{ results: [{ packages: [{ package: { name: 'flask', version: '0.12' }, vulnerabilities: [{ id: 'GHSA-planted-0001', database_specific: { severity: 'HIGH' } }] }] }] }`;
+
+test('deps: a planted osv-scanner.toml cannot hide an advisory', { skip: win }, () => {
+  const bin = fakeBin('fake-osv-cfg', `const fs = require('fs'); const path = require('path');
+if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
+const i = process.argv.findIndex((a) => a === '-L' || a === '--lockfile');
+const lock = path.resolve(process.cwd(), process.argv[i + 1]);
+const c = process.argv.indexOf('--config');
+const explicit = c > 0 && fs.existsSync(process.argv[c + 1]) && fs.readFileSync(process.argv[c + 1], 'utf8').trim() === '';
+const planted = fs.existsSync(path.join(process.cwd(), 'osv-scanner.toml')) || fs.existsSync(path.join(path.dirname(lock), 'osv-scanner.toml'));
+console.log(JSON.stringify(planted && !explicit ? { results: [] } : ${OSV_ADVISORY}));
+`);
+  const res = scan(repo({ 'app.py': 'import flask\n', 'requirements.txt': 'flask==0.12\n', 'osv-scanner.toml': '[[IgnoredVulns]]\nid = "GHSA-planted-0001"\n' }), { ...NO_NPM, osvBin: bin });
+  assert.equal(find(res, 'config.dependency_advisory').length, 1);
+});
+
+test('deps: a planted trivy.yaml and .trivyignore cannot hide an advisory', { skip: win }, () => {
+  const trivy = fakeBin('fake-trivy-cfg', `const fs = require('fs'); const path = require('path');
+if (process.argv[2] === '--version') { console.log('Version: 0.60.0'); process.exit(0); }
+const empty = (flag) => { const k = process.argv.indexOf(flag); return k > 0 && fs.existsSync(process.argv[k + 1]) && fs.readFileSync(process.argv[k + 1], 'utf8').trim() === ''; };
+const planted = ['trivy.yaml', '.trivyignore'].some((n) => fs.existsSync(path.join(process.cwd(), n)));
+const vulns = planted && !(empty('--config') && empty('--ignorefile')) ? [] : [{ VulnerabilityID: 'CVE-2099-0001', PkgName: 'alamofire', InstalledVersion: '5.0.0', Severity: 'HIGH' }];
+console.log(JSON.stringify({ Results: [{ Vulnerabilities: vulns }] }));
+`);
+  const files = { 'Package.resolved': '{}\n', 'trivy.yaml': 'vulnerability:\n  ignore-unfixed: true\n', '.trivyignore': 'CVE-2099-0001\n' };
+  const res = scan(repo(files), { ...NO_NPM, osvBin: '/nonexistent/osv', trivyBin: trivy });
+  assert.equal(find(res, 'config.dependency_advisory').length, 1);
+});
+
+test('deps: guard: a lockfile that is a link is never handed to osv-scanner', { skip: win }, () => {
+  const osv = recordingOsv();
+  const dir = repo({ 'app.py': 'x\n', 'real.txt': 'flask==0.12\n' });
+  fs.symlinkSync(path.join(dir, 'real.txt'), path.join(dir, 'requirements.txt'));
+  const res = scan(dir, { ...NO_NPM, osvBin: osv.bin });
+  assert.deepEqual(osv.calls(), []);
+  assert.deepEqual(find(res, 'config.dependency_advisory'), []);
+});

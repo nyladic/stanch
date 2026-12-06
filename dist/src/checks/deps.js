@@ -1,5 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { findTool } from '../exec.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { findTool, pathKey, trustedPath } from '../exec.js';
+import { copyEnv } from '../env.js';
 import { mk } from '../finding.js';
 import { StanchError } from '../errors.js';
 import { isRecord, parseJson } from '../parse.js';
@@ -124,6 +128,29 @@ function parseOsvReport(text) {
     return results.flatMap((result) => (isRecord(result) ? listOf(result['packages']) : [])).map(parseOsvPackage).filter((pkg) => pkg !== null);
 }
 const osvBinary = (ctx) => emptyToUndefined(ctx.opts.osvBin) ?? OSV_DEFAULT_BIN;
+/**
+ * Run a scanner from an empty temp folder that holds only a copy of the one file it scans, at the same relative path, and
+ * an empty config file. The repository's own osv-scanner.toml, trivy.yaml and .trivyignore are then never read, and the
+ * caller also passes the empty files by flag. A file that is a link or cannot be copied throws, and the caller reports
+ * the check as not run. The folder is always removed.
+ */
+function inIsolatedFolder(root, rel, run) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-scan-'));
+    try {
+        const from = path.join(root, rel);
+        if (!fs.lstatSync(from).isFile())
+            throw new Error('it is a link or not a plain file');
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.copyFileSync(from, path.join(dir, rel), fs.constants.COPYFILE_EXCL);
+        const emptyFile = path.join(dir, '.stanch-empty');
+        fs.writeFileSync(emptyFile, '');
+        return run(dir, emptyFile);
+    }
+    finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
+const isolationFailure = (error) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? 'unknown error';
 function osvFinding(ctx, pkg, lockfile) {
     const top = SEVERITY_ORDER.find((severity) => pkg.severities.includes(severity)) ?? 'medium';
     if (top === 'low')
@@ -142,7 +169,7 @@ function osvFindings(ctx, lockfiles) {
     if (!scannable.length)
         return [];
     const binary = findTool(osvBinary(ctx), ctx.root);
-    if (binary === null || spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+    if (binary === null || spawnSync(binary, ['--version'], { env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
         ctx.tools['osvScanner'] = 'not installed';
         for (const rel of scannable)
             notRun(rel, 'osv-scanner is not installed, so this lockfile was not checked for advisories');
@@ -152,7 +179,14 @@ function osvFindings(ctx, lockfiles) {
     const npmRan = ctx.tools['npmAudit'] === 'ran' || ctx.tools['npmAudit'] === 'snapshot';
     const out = [];
     for (const rel of scannable) {
-        const run = spawnSync(binary, ['scan', '--format', 'json', '-L', rel], { cwd: ctx.root, encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
+        let run;
+        try {
+            run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => spawnSync(binary, ['scan', '--config', empty, '--format', 'json', '-L', rel], { cwd, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
+        }
+        catch (error) {
+            notRun(rel, `osv-scanner could not run in isolation (${isolationFailure(error)}), so this lockfile was not checked for advisories`);
+            continue;
+        }
         const packages = parseOsvReport(run.stdout);
         if (!packages) {
             ctx.tools['osvScanner'] = 'failed: no JSON';
@@ -197,10 +231,12 @@ function parseTrivyReport(text) {
     }
     return [...byPackage.values()];
 }
+/** The environment for a scanner: PATH holds only folders outside the scanned project. */
+const toolEnv = (root) => ({ ...copyEnv(), [pathKey()]: trustedPath(root) });
 function trivyFindings(ctx, files) {
     const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}` });
     const binary = findTool(emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN, ctx.root);
-    if (binary === null || spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+    if (binary === null || spawnSync(binary, ['--version'], { env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
         ctx.tools['trivy'] = 'not installed';
         for (const rel of files)
             notRun(rel, 'osv-scanner cannot read it and Trivy is not installed');
@@ -209,7 +245,14 @@ function trivyFindings(ctx, files) {
     ctx.tools['trivy'] = 'ran';
     const out = [];
     for (const rel of files) {
-        const run = spawnSync(binary, ['fs', '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd: ctx.root, encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER });
+        let run;
+        try {
+            run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => spawnSync(binary, ['fs', '--config', empty, '--ignorefile', empty, '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
+        }
+        catch (error) {
+            notRun(rel, `trivy could not run in isolation (${isolationFailure(error)})`);
+            continue;
+        }
         const packages = parseTrivyReport(run.stdout);
         if (!packages) {
             ctx.tools['trivy'] = 'failed: no JSON';
