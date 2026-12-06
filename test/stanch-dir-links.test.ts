@@ -174,3 +174,34 @@ test('harden refuses a tree holding a hard link, a link or a folder link, and ch
     assert.equal(fs.statSync(path.join(fix, 'result.json')).mode & 0o777, 0o644, `${name}: a mode was changed before the refusal`);
   }
 });
+
+test('repoPath and recheck hashing refuse a ../, an absolute and a link-out path from a carried file', { skip }, async () => {
+  const { repoPath } = await import('../src/fsutil.js');
+  const { hashFiles, windowHash } = await import('../src/recheck.js');
+  const outside = outsideFolder();
+  const proj = project();
+  fs.writeFileSync(path.join(proj, 'ok.txt'), 'in\n');
+  fs.symlinkSync(path.join(outside, 'notes.txt'), path.join(proj, 'out-file'));
+  fs.symlinkSync(outside, path.join(proj, 'out-dir'), 'dir');
+  const bad = [`../${path.basename(outside)}/notes.txt`, path.join(outside, 'notes.txt'), 'out-file', 'out-dir/notes.txt', 'a/../../x', ''];
+  for (const rel of bad) {
+    assert.equal(repoPath(proj, rel), null, rel);
+    assert.deepEqual(hashFiles(proj, [rel]), {}, rel);
+    assert.equal(windowHash(proj, rel, 1), null, rel);
+  }
+  assert.ok(repoPath(proj, 'ok.txt'));
+  assert.equal(Object.keys(hashFiles(proj, ['ok.txt', 'missing.txt'])).join(), 'ok.txt');
+  assert.ok(windowHash(proj, 'ok.txt', 1));
+});
+
+test('harden changes modes through the checked descriptors and still tightens a plain tree', { skip: skip || process.platform === 'win32' }, async () => {
+  const { harden } = await import('../src/fsutil.js');
+  const proj = project();
+  const fix = path.join(proj, '.stanch-fix');
+  fs.mkdirSync(path.join(fix, 'a'), { recursive: true, mode: 0o755 });
+  fs.writeFileSync(path.join(fix, 'a', 'r.json'), '{}', { mode: 0o644 });
+  harden(fix);
+  assert.equal(fs.statSync(path.join(fix, 'a', 'r.json')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(fix, 'a')).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(fix).mode & 0o777, 0o700);
+});

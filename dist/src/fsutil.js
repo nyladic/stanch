@@ -120,28 +120,101 @@ export function ignoreAll(dir) {
 export function privateFile(file, data) {
     writeNoFollow(file, data, fs.constants.O_TRUNC);
 }
-/** Tighten a folder and everything under it, including files that agents wrote with the umask. */
+/**
+ * Open and check every entry under `dir` through its own descriptor (O_NOFOLLOW), so the checks and the later fchmod act
+ * on the same objects. Throws on the first thing a chmod could reach outside the tree: a link, a file with another name
+ * elsewhere, another device. Nothing is changed here.
+ */
+function holdTree(dir, device, top, held) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        const shown = path.relative(path.dirname(top), p).split(path.sep).join('/');
+        let fd;
+        try {
+            fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW | fs.constants.O_NONBLOCK);
+        }
+        catch (cause) {
+            if (cause instanceof Error && 'code' in cause && (cause.code === 'ELOOP' || cause.code === 'EMLINK'))
+                throw unsafePath(shown, 'is a link');
+            throw cause;
+        }
+        const st = fs.fstatSync(fd);
+        const rec = { fd, st, shown, dir: st.isDirectory() };
+        held.push(rec);
+        if (st.dev !== device)
+            throw unsafePath(shown, 'is on another device');
+        if (rec.dir) {
+            holdTree(p, device, top, held);
+            const now = fs.lstatSync(p);
+            if (now.ino !== st.ino || now.dev !== st.dev)
+                throw unsafePath(shown, 'changed while it was checked');
+        }
+        else if (!st.isFile())
+            throw unsafePath(shown, 'is not a plain file');
+        else if (st.nlink > 1)
+            throw unsafePath(shown, 'is a hard link');
+    }
+}
+/**
+ * Tighten a folder and everything under it, including files that agents wrote with the umask. The repository controls what
+ * is in the tree, so all of it is opened and checked first, nothing is changed when any part could lead outside it, and
+ * the modes are then set with fchmod on the descriptors that were checked.
+ */
 export function harden(dir) {
     assertPlain(dir);
     if (!posix)
         return;
+    let topFd;
     try {
-        fs.chmodSync(dir, MODES.dir);
+        topFd = fs.openSync(dir, fs.constants.O_RDONLY | NOFOLLOW | fs.constants.O_DIRECTORY);
     }
     catch {
         return;
     }
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isSymbolicLink())
-            continue;
-        if (e.isDirectory())
-            harden(p);
-        else
+    const held = [];
+    try {
+        const top = fs.fstatSync(topFd);
+        holdTree(dir, top.dev, dir, held);
+        try {
+            fs.fchmodSync(topFd, MODES.dir);
+        }
+        catch {
+            return;
+        }
+        for (const h of held)
             try {
-                fs.chmodSync(p, MODES.file);
+                fs.fchmodSync(h.fd, h.dir ? MODES.dir : MODES.file);
             }
-            catch { /* gone */ }
+            catch { /* not ours */ }
+    }
+    finally {
+        for (const h of held)
+            try {
+                fs.closeSync(h.fd);
+            }
+            catch { /* closed */ }
+        fs.closeSync(topFd);
+    }
+}
+/**
+ * The absolute path of a repo-relative `rel` that came from a file inside the repo, or null when it is absolute, climbs
+ * out with `..`, or resolves (through links) outside the repo. A missing file has no real path and is returned as is,
+ * since reading it fails anyway. Every read of such a path goes through here.
+ */
+export function repoPath(root, rel) {
+    if (typeof rel !== 'string' || rel === '' || rel.includes('\0') || path.isAbsolute(rel) || path.win32.isAbsolute(rel))
+        return null;
+    const base = path.resolve(root);
+    const full = path.resolve(base, rel);
+    const inside = (p, b) => p === b || p.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+    if (!inside(full, base))
+        return null;
+    try {
+        const real = fs.realpathSync(full);
+        return inside(real, fs.realpathSync(base)) ? real : null;
+    }
+    catch {
+        return full;
     }
 }
 /** Create a file that must not exist yet, so a link or a file planted at the name is never opened. */
