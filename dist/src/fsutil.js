@@ -197,24 +197,70 @@ export function harden(dir) {
     }
 }
 /**
- * The absolute path of a repo-relative `rel` that came from a file inside the repo, or null when it is absolute, climbs
- * out with `..`, or resolves (through links) outside the repo. A missing file has no real path and is returned as is,
- * since reading it fails anyway. Every read of such a path goes through here.
+ * The ONE way Stanch reads a file of the scanned repository. The repository is attacker-controlled: a tracked link, a
+ * `..`, an absolute path or a link in a parent folder must never make a read leave it. Every component under `root` is
+ * checked with lstat (a link anywhere, even one that stays inside the repo, is refused), the file is opened with
+ * O_NOFOLLOW, and fstat on that very descriptor must say it is a plain file. Returns the open descriptor, or throws.
+ * Not covered: a local user who swaps a checked parent folder for a link between the check and the open (docs/security.md).
  */
-export function repoPath(root, rel) {
+export function openInside(root, rel) {
+    const refuse = (why) => new Error(`${rel === '' ? '(empty path)' : rel.replace(/[^\x20-\x7e]/g, '?')} ${why}`);
     if (typeof rel !== 'string' || rel === '' || rel.includes('\0') || path.isAbsolute(rel) || path.win32.isAbsolute(rel))
-        return null;
+        throw refuse('is not a path inside the repository');
     const base = path.resolve(root);
-    const full = path.resolve(base, rel);
-    const inside = (p, b) => p === b || p.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
-    if (!inside(full, base))
-        return null;
+    const parts = path.relative(base, path.resolve(base, rel)).split(path.sep);
+    if (parts[0] === '..' || parts[0] === '' || path.isAbsolute(parts[0] ?? ''))
+        throw refuse('climbs out of the repository');
+    let here = base;
+    for (const [i, part] of parts.entries()) {
+        here = path.join(here, part);
+        const st = fs.lstatSync(here);
+        if (st.isSymbolicLink())
+            throw refuse('is or goes through a link');
+        if (i < parts.length - 1 && !st.isDirectory())
+            throw refuse('is not under a real folder');
+    }
+    const fd = fs.openSync(here, fs.constants.O_RDONLY | NOFOLLOW | fs.constants.O_NONBLOCK);
     try {
-        const real = fs.realpathSync(full);
-        return inside(real, fs.realpathSync(base)) ? real : null;
+        if (!fs.fstatSync(fd).isFile())
+            throw refuse('is not a plain file');
+    }
+    catch (cause) {
+        fs.closeSync(fd);
+        throw cause;
+    }
+    return fd;
+}
+/** The size and bytes of a repo file through `openInside`. Throws like it does, and when the file is over `maxBytes`. */
+export function readInside(root, rel, maxBytes = Number.MAX_SAFE_INTEGER) {
+    const fd = openInside(root, rel);
+    try {
+        if (fs.fstatSync(fd).size > maxBytes)
+            throw new Error(`${rel} is larger than ${maxBytes} bytes`);
+        return fs.readFileSync(fd);
+    }
+    finally {
+        fs.closeSync(fd);
+    }
+}
+/** The size of a repo file through `openInside`, or throws. */
+export function sizeInside(root, rel) {
+    const fd = openInside(root, rel);
+    try {
+        return fs.fstatSync(fd).size;
+    }
+    finally {
+        fs.closeSync(fd);
+    }
+}
+/** True when `rel` is a plain file of the repo that `openInside` would open. Never follows a link. */
+export function isFileInside(root, rel) {
+    try {
+        fs.closeSync(openInside(root, rel));
+        return true;
     }
     catch {
-        return full;
+        return false;
     }
 }
 /** Create a file that must not exist yet, so a link or a file planted at the name is never opened. */

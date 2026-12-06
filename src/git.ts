@@ -1,8 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
 import type { SpawnSyncReturns } from 'node:child_process';
-import path from 'node:path';
-import fs from 'node:fs';
+import { isFileInside } from './fsutil.js';
 import { withUnixLineEndings } from './text.js';
 import { canonicalPath, isSamePath } from './paths.js';
 import { GIT_DEFAULTS, MAX_HISTORY_LINE_LENGTH, MAX_HISTORY_ERROR_LENGTH } from './config.js';
@@ -47,7 +46,7 @@ export function hasCommitIdentity(dir: string): boolean {
 export function listFiles(root: string): string[] | null {
   const result = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
   if (result.status !== 0) return null;
-  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => fs.existsSync(path.join(root, file)));
+  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => isFileInside(root, file));
 }
 
 export interface HistoryAdd { commit: string; file: string; line: number; text: string }

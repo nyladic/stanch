@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 1. Fix: Stanch stops, with a plain message, when `.stanch` or anything inside it is a link or not a plain folder or file, and creates its files without following links. Why: a repository that commits `.stanch` as a link to another folder, such as an ssh folder, had its files there rewritten masked and chmodded, and Stanch's own outputs were written through the link. The check covers every command and every read and write under `.stanch` and `.stanch-fix`.
+2. Fix: every read of a repository file goes through one function that refuses a link, a `..`, an absolute path and anything that is not a plain file, and a fix scope's `projectDir` is accepted only when it names the folder the command was started for. Why: a tracked symlink to a file outside the repository was read by a scan, and a planted `scope.json` could point `fix-finish` and `fix-verify` at any folder. A tracked link is now skipped as unreadable.
 
 ## [0.3.0] - 2026-12-04
 

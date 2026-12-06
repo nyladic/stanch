@@ -175,8 +175,8 @@ test('harden refuses a tree holding a hard link, a link or a folder link, and ch
   }
 });
 
-test('repoPath and recheck hashing refuse a ../, an absolute and a link-out path from a carried file', { skip }, async () => {
-  const { repoPath } = await import('../src/fsutil.js');
+test('openInside and recheck hashing refuse a ../, an absolute and a link-out path from a carried file', { skip }, async () => {
+  const { isFileInside } = await import('../src/fsutil.js');
   const { hashFiles, windowHash } = await import('../src/recheck.js');
   const outside = outsideFolder();
   const proj = project();
@@ -185,11 +185,11 @@ test('repoPath and recheck hashing refuse a ../, an absolute and a link-out path
   fs.symlinkSync(outside, path.join(proj, 'out-dir'), 'dir');
   const bad = [`../${path.basename(outside)}/notes.txt`, path.join(outside, 'notes.txt'), 'out-file', 'out-dir/notes.txt', 'a/../../x', ''];
   for (const rel of bad) {
-    assert.equal(repoPath(proj, rel), null, rel);
+    assert.equal(isFileInside(proj, rel), false, rel);
     assert.deepEqual(hashFiles(proj, [rel]), {}, rel);
     assert.equal(windowHash(proj, rel, 1), null, rel);
   }
-  assert.ok(repoPath(proj, 'ok.txt'));
+  assert.ok(isFileInside(proj, 'ok.txt'));
   assert.equal(Object.keys(hashFiles(proj, ['ok.txt', 'missing.txt'])).join(), 'ok.txt');
   assert.ok(windowHash(proj, 'ok.txt', 1));
 });

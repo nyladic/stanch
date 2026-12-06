@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readEnv } from '../env.js';
 import { AUDIT_SNAPSHOT_ENV } from '../config.js';
 import fs from 'node:fs';
-import path from 'node:path';
+import { readInside } from '../fsutil.js';
 import { mk, isTestPath } from '../finding.js';
 import { isJs } from '../context.js';
 import { StanchError } from '../errors.js';
@@ -90,7 +90,7 @@ const UNKNOWN_LOCK = { version: null, dev: null };
 function readLockPackages(root) {
     let json;
     try {
-        json = parseJson(fs.readFileSync(path.join(root, LOCKFILE_NAME), 'utf8'));
+        json = parseJson(readInside(root, LOCKFILE_NAME).toString('utf8'));
     }
     catch (error) {
         // No readable lockfile only means the lookup has no answers; the advisory then falls back to package.json.
