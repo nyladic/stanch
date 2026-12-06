@@ -2,10 +2,10 @@ import test from 'node:test';
 import { STRIPE_LIVE_HISTORY } from './fake-secrets.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scanFx, fxFilled, checks, find, type Raw } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 test('service role in a browser-reachable file is critical, traced through imports', () => {
   const r = scanFx(fxFilled('secrets-pos'));
@@ -46,7 +46,7 @@ test('test keys are low, and a live key keeps its severity even in a test path',
   assert.ok(all.filter((f) => f.file === 'app/page.tsx').every((f) => f.severity === 'low'));
 });
 test('git history: removed live key is high, names the commit, no duplicate of tree keys', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-hist-'));
+  const dir = tempDir('hist');
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
   const g = (...a: Raw[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: dir, env, stdio: 'pipe' }).toString();
   g('init', '-q');

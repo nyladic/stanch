@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { isCode } from '../src/context.js';
 import { escapeRegExp } from '../src/text.js';
 import { repo, scanFx, find, type Raw } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 const mapOf = (res: Raw): Raw => res.map;
 const planOf = (res: Raw): Raw => res.map.scopePlan;
@@ -165,13 +165,13 @@ test('plan: a Next.js plan is unchanged by the new ranking', () => {
 // ---- D: advisories
 
 function fakeBin(name: string, body: string): string {
-  const bin = path.join(os.tmpdir(), `${name}-${process.pid}-${Math.random().toString(36).slice(2)}.js`);
+  const bin = path.join(tempDir('f'), `${name}-${process.pid}-${Math.random().toString(36).slice(2)}.js`);
   fs.writeFileSync(bin, `#!/usr/bin/env node\n${body}`);
   fs.chmodSync(bin, 0o755);
   return bin;
 }
 function recordingOsv(): { bin: string; calls: () => string[] } {
-  const log = path.join(os.tmpdir(), `osv-calls-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
+  const log = path.join(tempDir('f'), `osv-calls-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
   const bin = fakeBin('fake-osv', `const fs = require('fs');
 if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
 const i = process.argv.findIndex((a) => a === '-L' || a === '--lockfile');

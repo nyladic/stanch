@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { mergeFindings, buildReport } from '../src/report/index.js';
-import { f, scanEnv, aiEnv, allAi, tmpProject, repo, type Raw } from './helpers.js';
+import { f, scanEnv, aiEnv, allAi, tmpProject, repo, tempDir, type Raw } from './helpers.js';
 
 const ai = (o: Raw) => f({ id: 'A-1', sources: ['ai:access'], ...o });
 const PKG = (o: Raw) => JSON.stringify({ name: 'x', ...o });
@@ -12,7 +12,7 @@ const PKG = (o: Raw) => JSON.stringify({ name: 'x', ...o });
 // ---- advisories
 const adv = (name: Raw, sev = 'high') => ({ [name]: { name, severity: sev, isDirect: false, range: '<9', via: [{ source: 1, name, title: 'Bad', url: 'https://github.com/advisories/GHSA-aaaa-bbbb-cccc', severity: sev }] } });
 function advisory(files: Raw, vulns: Raw) {
-  const dir = repo(files); const snap = path.join(dir, '..', `snap-${path.basename(dir)}.json`);
+  const dir = repo(files); const snap = path.join(tempDir('snap'), 'audit.json');
   fs.writeFileSync(snap, JSON.stringify({ vulnerabilities: vulns }));
   return scan(dir, { history: false, auditSnapshot: snap }).scan.findings.filter((x) => x.check === 'config.dependency_advisory');
 }

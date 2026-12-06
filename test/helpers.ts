@@ -5,6 +5,22 @@ import os from 'node:os';
 import { scan } from '../src/scan.js';
 import { FAKES } from './fake-secrets.js';
 /** Compiled tests live in dist-test/test, so the repository root is two levels up. */
+const made = new Set<string>();
+const rm = (p: string): void => { try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* best effort */ } };
+// A fix run puts its worktrees beside the project folder, in <parent>/.stanch-worktrees/<folder>-<id>. Remove those with the folder.
+const worktreesOf = (d: string): string[] => { const w = path.join(path.dirname(d), '.stanch-worktrees'); try { return fs.readdirSync(w).filter((n) => n.startsWith(`${path.basename(d)}-`)).map((n) => path.join(w, n)); } catch { return []; } };
+const sweep = (): void => { for (const d of made) { worktreesOf(d).forEach(rm); rm(d); } made.clear(); };
+process.on('exit', sweep);
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { sweep(); process.exit(128); });
+/** The one way a test makes a temp folder (lesson 42). Removed when the test process exits, whether tests pass, fail, throw or are interrupted. Fake tool scripts and snapshots go inside it. */
+export function tempDir(prefix: string): string {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${prefix}-`));
+  made.add(d);
+  return d;
+}
+/** Remove one temp folder early (a test that is done with a big tree). */
+export function dropTemp(d: string): void { worktreesOf(d).forEach(rm); rm(d); made.delete(d); }
+
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The compiled copy of the code under test (dist-test), which holds bin/ and src/. */
 export const BUILT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -14,7 +30,7 @@ export const fx = (name: string): string => path.join(ROOT, 'test', 'fixtures', 
  * so the fixture files hold no key-shaped text. Use it for every fixture that holds placeholders.
  */
 export function fxFilled(name: string): string {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-fx-'));
+  const d = tempDir('fx');
   fs.cpSync(fx(name), d, { recursive: true });
   const walk = (dir: string): void => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -63,7 +79,7 @@ const FULL_PLAN = (): Raw => ({ mode: 'full', passes: Object.fromEntries(PASSES.
  * with a scope plan bound to it is added unless the test gives its own map.json (a scopePlan without a fingerprint gets it).
  */
 export function tmpProject(files: Raw): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-'));
+  const dir = tempDir('tmp');
   fs.mkdirSync(path.join(dir, '.stanch'));
   const fp = computeFingerprint(dir);
   const bind = (v: Raw): Raw => (typeof v === 'string' ? v.split(FP).join(fp) : JSON.parse(JSON.stringify(v).split(FP).join(fp)));
@@ -85,7 +101,7 @@ export function tmpProject(files: Raw): string {
 import { execFileSync } from 'node:child_process';
 /** Build a temp project from {path: text}. opts.git commits everything (force-added). */
 export function repo(files: Record<string, string>, { git = false }: { git?: boolean } = {}): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-repo-'));
+  const dir = tempDir('repo');
   for (const [n, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), c); }
   if (git) {
     const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: dir, stdio: 'ignore' });

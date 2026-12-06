@@ -3,14 +3,14 @@ import { STRIPE_LIVE_CANARY_STORE } from './fake-secrets.js';
 import { BUILT, type Raw } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { open } from '../src/store/index.js';
 import { buildReport } from '../src/report/index.js';
 import { f, scanEnv, allAi, tmpProject, bindProject } from './helpers.js';
+import { tempDir } from './helpers.js';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-store-'));
+const tmp = () => tempDir('store');
 const fnd = (o: Raw = {}) => ({ ...f(), evidences: [o.evidence ?? 'create table orders (id int)'], ...o });
 const run = (s: Raw, findings: Raw[], { complete = true, files, renames, exists }: Raw = {}) =>
   s.syncRun({ complete, renames, exists: exists ?? (() => true) }, findings, { files: files ?? findings.map((g: Raw) => g.file) });

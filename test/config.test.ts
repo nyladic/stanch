@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scanFx, checks, find } from './helpers.js';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { fx } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 test('any origin with credentials is high, whatever the route returns', () => {
   const r = scanFx('config-pos');
@@ -18,7 +18,7 @@ test('negative: wildcard without credentials, credentials with a fixed origin', 
 });
 test('npm audit: snapshot is used, no lockfile is noted, live failure is partial', () => {
   const snap = JSON.stringify({ vulnerabilities: { 'left-pad': { name: 'left-pad', severity: 'high', isDirect: true, range: '<2', via: [{ source: 1, name: 'left-pad', title: 'Bad thing', url: 'https://github.com/advisories/GHSA-aaaa-bbbb-cccc', severity: 'high' }] } } });
-  const p = path.join(os.tmpdir(), `audit-snap-${process.pid}.json`); fs.writeFileSync(p, snap);
+  const p = path.join(tempDir('f'), `audit-snap-${process.pid}.json`); fs.writeFileSync(p, snap);
   const r = scan(fx('config-lock'), { history: false, auditSnapshot: p });
   const d = find(r, 'config.dependency_advisory');
   assert.equal(d.length, 1); assert.equal(d[0]!.resource, 'left-pad'); assert.equal(d[0]!.severity, 'high');

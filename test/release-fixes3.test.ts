@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
@@ -13,6 +12,7 @@ import { missingShards } from '../src/plan.js';
 import type { Raw } from './helpers.js';
 import { repo, f, aiEnv } from './helpers.js';
 import { fakeStore, finding } from './fake-store.js';
+import { tempDir } from './helpers.js';
 
 // the flow results are a union of ok and failure shapes; the tests read either side, so they are typed loosely here
 const prepare = (...a: Parameters<typeof prepare0>): Promise<Raw> => prepare0(...a);
@@ -21,7 +21,7 @@ const verify = (...a: Parameters<typeof verify0>): Promise<Raw> => verify0(...a)
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const LOCK = '{"name":"x","lockfileVersion":3,"packages":{}}';
-const snap = () => { const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
+const snap = () => { const p = path.join(tempDir('snap'), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
 const sd = (dir: string, rel: string) => path.join(dir, '.stanch', rel);
 const read = (dir: string, rel: string) => { try { return fs.readFileSync(sd(dir, rel), 'utf8'); } catch { return ''; } };
 const mode = (p: string) => fs.statSync(p).mode & 0o777;

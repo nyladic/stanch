@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers.js';
 import { f, scanEnv, allAi, tmpProject } from './helpers.js';
 import { buildReport } from '../src/report/index.js';
 import { stanchVersion } from '../src/version.js';
+import { tempDir } from './helpers.js';
 
 interface Sync { disagreements: (root: string) => string[]; sync: (root: string) => string[]; sourceVersion: (root: string) => string }
 const load = async (): Promise<Sync> => (await import(pathToFileURL(path.join(ROOT, 'scripts', 'sync-version.mjs')).href)) as Sync;
@@ -15,7 +15,7 @@ const PLACES = ['package.json', 'package-lock.json', '.claude-plugin/plugin.json
 
 /** A throwaway copy of just the files that name the version. */
 function copy(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-ver-'));
+  const dir = tempDir('ver');
   for (const rel of PLACES) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.copyFileSync(path.join(ROOT, rel), path.join(dir, rel)); }
   return dir;
 }
