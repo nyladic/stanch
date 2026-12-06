@@ -3,9 +3,15 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import { scan } from '../src/scan.js';
+import { stateDir } from '../src/state-dir.js';
 import { FAKES } from './fake-secrets.js';
-// Baselines are signed with a per-user key; tests get a throwaway key folder so they never touch the real one.
-process.env['STANCH_KEY_DIR'] ??= fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-key-'));
+// Trust state lives in a per-user folder outside the project; tests get a throwaway one so they never touch the real one.
+process.env['STANCH_STATE_DIR'] ??= fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-state-'));
+/** The trusted state folder of a project, where the report reads scan.json, map.json, the baseline and the findings memory. */
+export const stateOf = (dir: string): string => stateDir(dir);
+const TRUSTED = new Set(['scan.json', 'map.json', 'checklist.json', 'carried.json', 'earlier.json', 'baseline.json', 'state.json', 'events.jsonl', 'state.lock']);
+/** Where Stanch reads or writes `rel`: the trusted state folder for files a verdict depends on, the project's .stanch for the rest. */
+export const stanchFile = (dir: string, rel: string): string => (TRUSTED.has(rel) ? path.join(stateDir(dir), rel) : path.join(dir, '.stanch', rel));
 /** Compiled tests live in dist-test/test, so the repository root is two levels up. */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The compiled copy of the code under test (dist-test), which holds bin/ and src/. */
@@ -80,7 +86,7 @@ export function tmpProject(files: Raw): string {
     if (cf.length && cp && !cp.files?.length) { cp.files = cf; cp.shards = [{ n: 1, files: cf, claims: m.claims.map((c: Raw) => c.claim_id) }];
       const ai = files['ai-claims.json']; if (ai && typeof ai === 'object' && !ai.scope?.length) ai.scope = cf; }
   }
-  for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, '.stanch', n), typeof c === 'string' ? c : JSON.stringify(c));
+  for (const [n, c] of Object.entries(files)) { const text = typeof c === 'string' ? c : JSON.stringify(c); fs.writeFileSync(path.join(dir, '.stanch', n), text); if (TRUSTED.has(n)) fs.writeFileSync(stanchFile(dir, n), text); }
   return dir;
 }
 
@@ -102,4 +108,5 @@ export function bindProject(dir: string): void {
   const sd = path.join(dir, '.stanch'); const fp = computeFingerprint(dir);
   for (const n of fs.readdirSync(sd)) if (n.endsWith('.json')) fs.writeFileSync(path.join(sd, n), fs.readFileSync(path.join(sd, n), 'utf8').split(FP).join(fp));
   if (!fs.existsSync(path.join(sd, 'map.json'))) fs.writeFileSync(path.join(sd, 'map.json'), JSON.stringify({ stanch: '0.1', claims: [], scopePlan: { ...FULL_PLAN(), fingerprint: fp } }));
+  for (const n of fs.readdirSync(sd)) if (TRUSTED.has(n)) fs.copyFileSync(path.join(sd, n), stanchFile(dir, n));
 }

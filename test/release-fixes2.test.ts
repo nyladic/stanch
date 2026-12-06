@@ -10,7 +10,7 @@ import { buildReport } from '../src/report/index.js';
 import { maskSecrets as maskEvidence, secretLabels as credentialHits } from '../src/secret.js';
 import { prepare as prepare0, finish as finish0, verify as verify0, verifyFile } from '../src/fix/flow.js';
 import type { Raw } from './helpers.js';
-import { repo, f, aiEnv } from './helpers.js';
+import { repo, f, aiEnv, stanchFile } from './helpers.js';
 import { fakeStore, finding } from './fake-store.js';
 
 // the flow results are a union of ok and failure shapes; the tests read either side, so they are typed loosely here
@@ -22,7 +22,7 @@ const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const LOCK = '{"name":"x","lockfileVersion":3,"packages":{}}';
 const snap = () => { const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
 const git = (d: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: d, encoding: 'utf8' });
-const sd = (dir: string, rel: string) => path.join(dir, '.stanch', rel);
+const sd = (dir: string, rel: string) => stanchFile(dir, rel);
 const read = (dir: string, rel: string) => { try { return fs.readFileSync(sd(dir, rel), 'utf8'); } catch { return ''; } };
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
 

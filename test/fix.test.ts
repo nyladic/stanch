@@ -239,6 +239,15 @@ test('verify trusts only the fresh-check file: missing, stale commit, wrong chec
   assert.equal((await verify(g.wt, 'S-003', { store: g.st })).ok, false);
 });
 
+test('a verify file the repo shipped before fix-finish is removed, so it cannot verify the fix', async () => {
+  const { d, st, wt } = await ready();
+  checkFile(d, { commit: 'deadbeef', check: 'db.rls_missing' }); // present before the fix is finished
+  write(wt, 'supabase/migrations/001.sql', FIXED);
+  await finish(wt, 'S-003', { store: st });
+  assert.ok(!fs.existsSync(path.join(d, '.stanch', 'verify-S-003.json')));
+  assert.equal((await verify(wt, 'S-003', { store: st })).ok, false);
+});
+
 test('a verify that found no file can be retried once the fresh check has written it', async () => {
   const { d, st, wt } = await ready();
   write(wt, 'supabase/migrations/001.sql', FIXED);

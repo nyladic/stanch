@@ -131,16 +131,18 @@ A finding is marked `gone` only when the run was complete and read the finding's
 | --- | --- | --- |
 | `.stanch/scan.json` | scan | Checks, findings, scope, tool versions and the project fingerprint. |
 | `.stanch/map.json` | scan | Routes, claims, the scope plan with its shards and the files it did not read (`scopePlan.notRead`), the route and handler entry points of any language (`entryPoints`), the mobile hand-offs (`mobile`) and the coverage table (`coverage`). |
-| `.stanch/baseline.json` | report | Left by a complete full check: the date, commit, file hashes and AI findings a re-check compares with. |
-| `.stanch/carried.json`, `.stanch/checklist.json` | scan --recheck | The earlier review a re-check keeps, and the checklist the passes answer. Removed by every other scan. |
+| state folder `baseline.json` | report | Left by a complete full check: the date, commit, file hashes and AI findings a re-check compares with. |
+| `carried.json`, `checklist.json`, `earlier.json` (state folder) | scan --recheck | The earlier review a re-check keeps, and the checklist the passes answer. Removed by every other scan. |
 | `.stanch/ai-<pass>.json` or `ai-<pass>-<n>.json` | AI passes | One envelope for each shard. |
 | `.stanch/report.md` and `.stanch/report.html` | report | The report, mode 0600. |
-| `.stanch/state.json` | report and fix | The findings memory. |
-| `.stanch/events.jsonl` | report and fix | The append-only change log. |
-| `.stanch/state.lock` | any writer | Held while a process writes, removed after. |
+| state folder `state.json` | report and fix | The findings memory. |
+| state folder `events.jsonl` | report and fix | The append-only change log. |
+| state folder `state.lock` | any writer | Held while a process writes, removed after. |
 | `.stanch/verify-<id>.json` | the fresh check | Proof for one fix. |
 | `.stanch-worktrees/<project>-<id>/` | fix-prepare | The fix worktree, next to the project folder. Inside it `.stanch-fix/` holds `scope.json`, `baseline.json` and `result.json`. |
 | branch `stanch/fix-<id>` | fix-prepare, fix-finish | The fix commit. |
+
+The state folder is `$STANCH_STATE_DIR/<hash of the project path>`, by default `$XDG_STATE_HOME/stanch/<hash>` (`~/.local/state/stanch/<hash>`), mode 0700. Stanch reads `scan.json`, `map.json`, `checklist.json`, `carried.json`, `earlier.json`, `baseline.json` and the findings memory (`state.json`, `events.jsonl`) only from there, never from the project's `.stanch` folder, which a repository can ship with any content. Scan and map are also copied to `.stanch/` for the AI passes and for you. It is refused when it resolves inside the project or through a link. Nothing in it is committed or shared, so a re-check on another machine or in CI has no earlier full check and runs a full check.
 
 The `.stanch` folder is mode 0700 and its files 0600 (also `.stanch-fix` in a fix worktree). Stanch creates them that way and corrects older ones on every run. On Windows modes do not apply. Add `.stanch/` to your `.gitignore`.
 

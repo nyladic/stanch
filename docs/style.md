@@ -21,7 +21,7 @@ The bar is clean code that reads as written by hand by a senior engineer. Every 
 ## Errors
 
 1. One error type, `StanchError` in `src/errors.ts`, with a code, a plain message and an optional hint.
-2. A message says what happened and what to do, in one or two plain sentences. Example, "State file .stanch/state.json is not valid JSON. Delete it and run /stanch:check again."
+2. A message says what happened and what to do, in one or two plain sentences. Example, "State file state.json is not valid JSON. Delete it and run /stanch:check again."
 3. Library code throws. Only `bin/` turns errors into exit codes and printed text.
 4. Never swallow an error silently. Never print a stack trace to users.
 

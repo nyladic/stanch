@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { STRIPE_LIVE_SHORT, CANARY_PASSWORD, STRIPE_LIVE_SECRET, JWT_SHORT, PEM_RSA_SHORT } from './fake-secrets.js';
-import { ROOT, type Raw } from './helpers.js';
+import { ROOT, type Raw, stanchFile } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ const root = ROOT;
 const env = (id: string, check: string, o: Raw = {}) => f({ id, check, class: 'secrets', severity: 'critical', file: '.env.production', resource: id, sources: [`scan:${check}`], ...o });
 const run = (findings: Raw[], o: Raw = {}) => buildReport(tmpProject({ 'scan.json': scanEnv(findings, o.scan), ...allAi(), ...(o.files ?? {}) }));
 const sidOf = (r: Raw, id: string) => r.findings.find((g: Raw) => g.id === id).sid;
-const read = (dir: string, n: string) => fs.readFileSync(path.join(dir, '.stanch', n), 'utf8');
+const read = (dir: string, n: string) => fs.readFileSync(stanchFile(dir, n), 'utf8');
 const dirOf = (findings: Raw[], o: Raw = {}) => { const d = tmpProject({ 'scan.json': scanEnv(findings, o.scan), ...allAi(), ...(o.files ?? {}) }); buildReport(d); return d; };
 
 test('one env file with three keys is one problem and lists every key', () => {

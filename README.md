@@ -58,7 +58,7 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 ## Privacy
 
 1. Stanch reads your project files and git history, on your machine.
-2. Stanch stores its findings in `.stanch/`. Delete it to reset that memory. Fixes can also create a branch and a sibling worktree.
+2. Stanch keeps its findings memory in a private state folder outside your project (`~/.local/state/stanch/`), and the report and agent files in `.stanch/`. Delete the project's folder in the state folder to reset that memory. Fixes can also create a branch and a sibling worktree.
 3. Claude sends the project content it reads to Anthropic under your Claude terms. Dependency checks can contact your npm registry, registry.npmjs.org by default, and api.osv.dev. Trivy can fetch advisories from ghcr.io and mirror.gcr.io. See [what leaves your computer](docs/reference.md#what-leaves-the-computer). Nothing goes to us.
 4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 

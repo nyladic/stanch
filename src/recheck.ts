@@ -6,7 +6,7 @@ import path from 'node:path';
 import { FILES, AI_PASSES, RECHECK_MAX_SHARE, WINDOW_LINES } from './config.js';
 import { readMaskedValue } from './envelope.js';
 import { privateFile } from './fsutil.js';
-import { isSigned, signFile } from './trust.js';
+import { stateDir } from './state-dir.js';
 import { shard } from './plan.js';
 import { isRecord } from './parse.js';
 import { isPathHashes, mapPasses } from './shapes.js';
@@ -49,9 +49,8 @@ const isBaseline = (d: unknown): d is FullRunBaseline =>
   isRecord(d) && d['version'] === 1 && typeof d['date'] === 'string' && isPathHashes(d['fileHashes']) && typeof d['planSignature'] === 'string' && Array.isArray(d['findings']) && Array.isArray(d['judged']) && Array.isArray(d['claims']) && isRecord(d['windows']);
 
 export function readBaseline(dir: string): FullRunBaseline | null {
-  const file = path.join(dir, '.stanch', FILES.baseline);
-  const d = readMaskedValue(file).data;
-  return isBaseline(d) && isSigned(file, d) ? d : null; // a baseline Stanch did not write on this machine is ignored, so the run is a full check
+  const d = readMaskedValue(path.join(stateDir(dir), FILES.baseline)).data;
+  return isBaseline(d) ? d : null; // only the per-user state folder is read; a baseline from another machine or the repo is absent, so the run is a full check
 }
 
 /**
@@ -59,15 +58,12 @@ export function readBaseline(dir: string): FullRunBaseline | null {
  * after a report wrote a new baseline.json still compares with the same earlier run.
  */
 export function readEarlier(dir: string, fingerprint: string): FullRunBaseline | null {
-  const file = path.join(dir, '.stanch', FILES.earlier);
-  const d = readMaskedValue(file).data;
-  return isRecord(d) && isSigned(file, d) && d['fingerprint'] === fingerprint && isBaseline(d['baseline']) ? d['baseline'] : null;
+  const d = readMaskedValue(path.join(stateDir(dir), FILES.earlier)).data;
+  return isRecord(d) && d['fingerprint'] === fingerprint && isBaseline(d['baseline']) ? d['baseline'] : null;
 }
 
 export function writeBaseline(dir: string, baseline: FullRunBaseline): void {
-  const file = path.join(dir, '.stanch', FILES.baseline);
-  privateFile(file, JSON.stringify(baseline) + '\n');
-  signFile(file, baseline);
+  privateFile(path.join(stateDir(dir), FILES.baseline), JSON.stringify(baseline) + '\n');
 }
 
 // ---- importers (HEURISTIC)

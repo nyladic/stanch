@@ -4,6 +4,7 @@ import { isJs, isCode } from './context.js';
 import { isReviewable, isRulesFile } from './langs.js';
 import { collectMobile } from './checks/mobile.js';
 import { sweepStanch } from './envelope.js';
+import { stateDir } from './state-dir.js';
 import { isTestPath } from './finding.js';
 import { readJsonFile } from './fsutil.js';
 import { isRecord, readPlannedPasses } from './parse.js';
@@ -145,7 +146,7 @@ export function missingShards(dir = '.') {
     const sd = path.join(dir, '.stanch');
     let plan;
     try {
-        plan = readPlannedPasses(readJsonFile(path.join(sd, 'map.json')));
+        plan = readPlannedPasses(readJsonFile(path.join(stateDir(dir), 'map.json')));
     }
     catch {
         plan = {};

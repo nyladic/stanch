@@ -12,6 +12,7 @@ import { computeFingerprint } from '../fingerprint.js';
 import { redactInPlace } from '../redact.js';
 import { planProblems } from '../plan.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
+import { stateDir } from '../state-dir.js';
 import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { asText } from '../text.js';
@@ -594,10 +595,11 @@ function leaveBaseline(dir: string, map: MapInfo, scan: ScanRead, passes: AiPass
 export function buildReport(dir = '.', options: ReportOptions = {}) {
   sweepStanch(dir);
   const stanchDir = path.join(dir, STANCH_DIR);
-  const map = readMap(stanchDir);
+  const trust = stateDir(dir);
+  const map = readMap(trust);
   const currentFingerprint = computeFingerprint(path.resolve(dir)); // what the files are now, to compare with the scan and every AI envelope
-  const scan = readScan(stanchDir, currentFingerprint);
-  const recheck = readRecheck(path.resolve(dir), stanchDir, map, currentFingerprint);
+  const scan = readScan(trust, currentFingerprint);
+  const recheck = readRecheck(path.resolve(dir), trust, map, currentFingerprint);
   const second = new Set(isScopePlan(map.plan) ? roundsOf(map.plan)[1].map((p) => `${p.pass}:${p.n}`) : []);
   const baseline = readEarlier(path.resolve(dir), currentFingerprint);
   const baselineHashes = toMap(baseline?.fileHashes ?? []);

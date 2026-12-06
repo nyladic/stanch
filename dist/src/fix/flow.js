@@ -275,6 +275,8 @@ export async function finish(dir, id, { store, scan: scanFn = scan } = {}) {
     catch {
         return fail(`no fix worktree for ${id} (run fix-prepare first)`);
     }
+    // A verify file already there was not written by this fix's fresh check (a repo can ship one), so it is never read.
+    fs.rmSync(verifyFile(scope.projectDir, id), { force: true });
     const own = !store;
     const active = store ?? loadStore(scope.projectDir);
     try {

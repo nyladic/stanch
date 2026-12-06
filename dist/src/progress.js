@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { AI_PASSES, BATCH_MAX, FILES, PASS_OWNS, STANCH_DIR } from './config.js';
 import { readMaskedValue } from './envelope.js';
+import { stateDir } from './state-dir.js';
 import { ERROR_CODES, StanchError } from './errors.js';
 import { isRecord } from './parse.js';
 import { maskSecrets } from './secret.js';
@@ -30,7 +31,7 @@ export function batchesOf(plan) {
     return [...chunks(first), ...chunks(second)];
 }
 function readPlan(dir) {
-    const map = readMaskedValue(path.join(dir, STANCH_DIR, FILES.map)).data;
+    const map = readMaskedValue(path.join(stateDir(dir), FILES.map)).data;
     const plan = isRecord(map) ? map['scopePlan'] : undefined;
     if (!isScopePlan(plan))
         throw new StanchError(ERROR_CODES.invalidInput, 'There is no scope plan in .stanch/map.json.', 'Run stanch scan first.');
@@ -73,7 +74,7 @@ const oneLine = (text) => maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0,
 /** The checklist block for one shard of a re-check, to put in that subagent's prompt. Empty when there is nothing to list. */
 export function checklistText(dir, pass, shard) {
     const plan = readPlan(dir);
-    const read = readMaskedValue(path.join(dir, STANCH_DIR, FILES.checklist));
+    const read = readMaskedValue(path.join(stateDir(dir), FILES.checklist));
     if (!isChecklistFile(read.data) || read.data.fingerprint !== plan.fingerprint)
         return '';
     const list = read.data;
@@ -135,7 +136,7 @@ function ownedText(plan, pass, files) {
     ].join('\n');
 }
 function reportedItemsText(dir, plan, pass, shard, files) {
-    const scanRead = readMaskedValue(path.join(dir, STANCH_DIR, FILES.scan));
+    const scanRead = readMaskedValue(path.join(stateDir(dir), FILES.scan));
     const scanData = scanRead.data;
     const items = isRecord(scanData) && scanData['fingerprint'] === plan.fingerprint ? listedFrom(scanData['findings'], 'scan', files) : [];
     const [first, second] = roundsOf(plan);

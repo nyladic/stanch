@@ -15,7 +15,7 @@ import { prepare as prepare0, finish as finish0, verify as verify0, verifyFile }
 import { checkPath, trackedSpelling } from '../src/fix/scope.js';
 import { decide } from '../src/hooks/fix-guard.js';
 import type { Raw } from './helpers.js';
-import { repo, f, aiEnv } from './helpers.js';
+import { repo, f, aiEnv, stateOf, stanchFile } from './helpers.js';
 import { fakeStore, finding } from './fake-store.js';
 
 // the flow results are a union of ok and failure shapes; the tests read either side, so they are typed loosely here
@@ -27,7 +27,7 @@ const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const LOCK = '{"name":"x","lockfileVersion":3,"packages":{}}';
 const snap = () => { const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
 const git = (d: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: d, encoding: 'utf8' });
-const read = (dir: string, rel: string) => { try { return fs.readFileSync(path.join(dir, '.stanch', rel), 'utf8'); } catch { return ''; } };
+const read = (dir: string, rel: string) => { try { return fs.readFileSync(stanchFile(dir, rel), 'utf8'); } catch { return ''; } };
 
 function writeAi(dir: string, res: Raw, over: Raw = {}) {
   for (const [pass, p] of Object.entries<Raw>(res.map.scopePlan.passes)) {
@@ -208,13 +208,13 @@ test('stale: an untracked file added after the scan is unfinished', () => {
   assert.notEqual(r.verdict, 'go'); assert.ok(r.unfinished.includes('scan'));
 });
 test('stale: a missing map or a map for another scan is unfinished', () => {
-  const a = run(); fs.rmSync(path.join(a.dir, '.stanch/map.json'));
+  const a = run(); fs.rmSync(path.join(stateOf(a.dir), 'map.json'));
   const ra = buildReport(a.dir);
   assert.notEqual(ra.verdict, 'go'); assert.ok(ra.unfinished.includes('scope plan'));
   const b = run(); const m = JSON.parse(read(b.dir, 'map.json')); m.scopePlan.fingerprint = 'other';
-  fs.writeFileSync(path.join(b.dir, '.stanch/map.json'), JSON.stringify(m));
+  fs.writeFileSync(path.join(stateOf(b.dir), 'map.json'), JSON.stringify(m));
   assert.notEqual(buildReport(b.dir).verdict, 'go');
-  const c = run(); fs.writeFileSync(path.join(c.dir, '.stanch/map.json'), '{"stanch":"0.1","claims":[]}');
+  const c = run(); fs.writeFileSync(path.join(stateOf(c.dir), 'map.json'), '{"stanch":"0.1","claims":[]}');
   assert.notEqual(buildReport(c.dir).verdict, 'go');
 });
 test('stale: an AI envelope for another fingerprint is unfinished', () => {
@@ -227,7 +227,7 @@ test('fingerprint: covers untracked files, ignores .stanch', () => {
   const a = computeFingerprint(dir);
   fs.writeFileSync(path.join(dir, 'b.ts'), 'y\n');
   const b = computeFingerprint(dir); assert.notEqual(a, b);
-  fs.mkdirSync(path.join(dir, '.stanch')); fs.writeFileSync(path.join(dir, '.stanch/scan.json'), '{}');
+  fs.mkdirSync(path.join(dir, '.stanch')); fs.writeFileSync(path.join(stateOf(dir), 'scan.json'), '{}');
   assert.equal(computeFingerprint(dir), b);
   fs.writeFileSync(path.join(dir, 'b.ts'), 'z\n');
   assert.notEqual(computeFingerprint(dir), b);

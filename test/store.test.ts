@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { STRIPE_LIVE_CANARY_STORE } from './fake-secrets.js';
-import { BUILT, type Raw } from './helpers.js';
+import { BUILT, type Raw, stateOf } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -158,14 +158,14 @@ test('a second writer is refused with a clear message, a reader is not', () => {
 
 test('a stale lock from a dead process is taken over', () => {
   const dir = tmp(); fs.mkdirSync(path.join(dir, '.stanch'));
-  fs.writeFileSync(path.join(dir, '.stanch', 'state.lock'), '2999999');
+  fs.writeFileSync(path.join(stateOf(dir), 'state.lock'), '2999999');
   open(dir).close();
 });
 
 test('modes: .stanch 0700, files 0600', { skip: process.platform === 'win32' && 'Windows has no Unix file modes' }, () => {
   const dir = tmp(); const s = open(dir); run(s, [fnd()]);
-  const mode = (p: string) => fs.statSync(path.join(dir, '.stanch', p)).mode & 0o777;
-  assert.equal(fs.statSync(path.join(dir, '.stanch')).mode & 0o777, 0o700);
+  const mode = (p: string) => fs.statSync(path.join(stateOf(dir), p)).mode & 0o777;
+  assert.equal(fs.statSync(stateOf(dir)).mode & 0o777, 0o700);
   assert.equal(mode('state.json'), 0o600);
   assert.equal(mode('events.jsonl'), 0o600);
   s.close();
@@ -174,15 +174,15 @@ test('modes: .stanch 0700, files 0600', { skip: process.platform === 'win32' && 
 test('a crash between the temp write and the rename leaves the old state readable', { skip: process.platform === 'win32' && 'Windows has no SIGKILL signal result' }, () => {
   const dir = tmp();
   const s = open(dir); run(s, [fnd()]); s.close();
-  const before = fs.readFileSync(path.join(dir, '.stanch', 'state.json'), 'utf8');
+  const before = fs.readFileSync(path.join(stateOf(dir), 'state.json'), 'utf8');
   const script = `import {open} from ${JSON.stringify(path.join(BUILT, 'src/store/index.js'))};
 const s = open(${JSON.stringify(dir)}); s.syncRun({complete:true, exists:()=>true}, [{check:'x.y',resource:'r',file:'n.js',line:1,evidence:'zzz',title:'t',severity:'low',confidence:'certain',class:'config'}], {files:['n.js']});`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, STANCH_TEST_CRASH: 'before-rename' } });
   assert.equal(r.signal, 'SIGKILL');
-  assert.equal(fs.readFileSync(path.join(dir, '.stanch', 'state.json'), 'utf8'), before);
+  assert.equal(fs.readFileSync(path.join(stateOf(dir), 'state.json'), 'utf8'), before);
   const s2 = open(dir); // the dead process's lock and temp file are cleaned up
   assert.equal(s2.list().length, 1);
-  assert.deepEqual(fs.readdirSync(path.join(dir, '.stanch')).filter((n) => n.endsWith('.tmp')), []);
+  assert.deepEqual(fs.readdirSync(stateOf(dir)).filter((n) => n.endsWith('.tmp')), []);
   s2.close();
 });
 
@@ -191,7 +191,7 @@ test('illegal transitions are rejected and legal ones append events', () => {
   assert.throws(() => s.setStatus('S-001', 'verified'), /illegal transition open -> verified/);
   assert.throws(() => s.setStatus('S-001', 'rotated_by_user'), /only for secrets/);
   s.setStatus('S-001', 'fixed', 'patched'); s.setStatus('S-001', 'verified');
-  const ev = fs.readFileSync(path.join(dir, '.stanch', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const ev = fs.readFileSync(path.join(stateOf(dir), 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(ev.filter((e) => e.type === 'status').map((e) => e.to), ['fixed', 'verified']);
   s.close();
 });
@@ -206,7 +206,7 @@ test('rotated_by_user works for secrets and claim is a phase B stub', () => {
 test('state survives reopen and a newer schema is refused', () => {
   const dir = tmp(); const s = open(dir); run(s, [fnd()]); s.close();
   const s2 = open(dir); assert.equal(s2.get('S-001')!.status, 'open'); s2.close();
-  const p = path.join(dir, '.stanch', 'state.json');
+  const p = path.join(stateOf(dir), 'state.json');
   const st = JSON.parse(fs.readFileSync(p, 'utf8')); st.schema = 99; fs.writeFileSync(p, JSON.stringify(st));
   assert.throws(() => open(dir), /newer than this Stanch/);
 });
@@ -218,7 +218,7 @@ test('redaction canaries never reach state.json or events.jsonl', () => {
   run(s, [fnd({ check: 'secrets.stripe', resource: `key ${canary}`, evidence: `const k = '${canary}'; ${assign}`, title: `leaked ${canary}` })]);
   s.setStatus('S-001', 'in_progress', `working on ${canary}`);
   for (const n of ['state.json', 'events.jsonl']) {
-    const t = fs.readFileSync(path.join(dir, '.stanch', n), 'utf8');
+    const t = fs.readFileSync(path.join(stateOf(dir), n), 'utf8');
     assert.ok(!t.includes('CANARY1234567890abcdefXYZ'), n);
     assert.ok(!t.includes('hunter2hunter2canary'), n);
   }
@@ -242,7 +242,7 @@ test('report syncs ids into report.md and a second run keeps them; status prints
 test('an unfinished report run does not mark findings gone', () => {
   const dir = tmpProject({ 'scan.json': scanEnv([f({ id: 'x' })]), ...allAi() });
   buildReport(dir);
-  fs.writeFileSync(path.join(dir, '.stanch', 'scan.json'), JSON.stringify(scanEnv([], { status: 'failed' })));
+  fs.writeFileSync(path.join(stateOf(dir), 'scan.json'), JSON.stringify(scanEnv([], { status: 'failed' })));
   buildReport(dir);
   const s = open(dir, { readonly: true });
   assert.equal(s.get('S-001')!.status, 'open');

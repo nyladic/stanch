@@ -8,7 +8,7 @@ import { privateDir, harden, writeJsonFile } from './fsutil.js';
 import fs from 'node:fs';
 import { open as openStore } from './store/index.js';
 import { buildChecklist, readBaseline } from './recheck.js';
-import { signFile } from './trust.js';
+import { stateDir } from './state-dir.js';
 import { estimateFor, planTotals } from './estimate.js';
 import { buildMap } from './map.js';
 import * as secrets from './checks/secrets.js';
@@ -136,29 +136,29 @@ function storedRecords(root) {
 }
 export function writeOutputs(rootArg, res) {
     const dir = path.join(path.resolve(rootArg), STANCH_DIR);
+    const trust = stateDir(rootArg);
     privateDir(dir);
-    writeJsonFile(path.join(dir, FILES.scan), res.scan);
-    writeJsonFile(path.join(dir, FILES.map), res.map);
+    // The trusted copy (per-user folder) is what the report reads. The copy in .stanch is for the agents and for people.
+    for (const to of [trust, dir]) {
+        writeJsonFile(path.join(to, FILES.scan), res.scan);
+        writeJsonFile(path.join(to, FILES.map), res.map);
+        // Re-check material belongs to this scan only: a later scan must never read an older one's.
+        for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]]) {
+            if (value)
+                writeJsonFile(path.join(to, name), value);
+            else
+                fs.rmSync(path.join(to, name), { force: true });
+        }
+    }
     // Shard files of an earlier run belong to another plan: they are removed, so none can be read as this run's.
     for (const name of fs.readdirSync(dir))
         if (/^ai-.*\.json$/.test(name))
             fs.rmSync(path.join(dir, name), { force: true });
-    const earlierFile = path.join(dir, FILES.earlier);
-    if (res.earlier) {
-        const earlier = { fingerprint: res.scan.fingerprint, baseline: res.earlier };
-        writeJsonFile(earlierFile, earlier);
-        signFile(earlierFile, earlier);
-    }
+    const earlierFile = path.join(trust, FILES.earlier);
+    if (res.earlier)
+        writeJsonFile(earlierFile, { fingerprint: res.scan.fingerprint, baseline: res.earlier });
     else
-        for (const f of [earlierFile, earlierFile + '.sig'])
-            fs.rmSync(f, { force: true });
-    // Re-check material belongs to this scan only: a later scan must never read an older one's.
-    for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]]) {
-        if (value)
-            writeJsonFile(path.join(dir, name), value);
-        else
-            fs.rmSync(path.join(dir, name), { force: true });
-    }
+        fs.rmSync(earlierFile, { force: true });
     harden(dir);
     return dir;
 }
