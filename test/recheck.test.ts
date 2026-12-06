@@ -9,6 +9,7 @@ import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
 import { open } from '../src/store/index.js';
 import { missingShards } from '../src/plan.js';
+import { signFile } from '../src/trust.js';
 import { f, aiEnv, repo, PASSES, BUILT, type Raw } from './helpers.js';
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
@@ -134,7 +135,7 @@ test('recheck: more than a third changed asks for a full check and plans no AI p
   const dir2 = repo(app(), { git: true });
   fullRun(dir2);
   const bp = path.join(dir2, '.stanch/baseline.json');
-  const b = JSON.parse(fs.readFileSync(bp, 'utf8')); b.planSignature = 'other'; fs.writeFileSync(bp, JSON.stringify(b));
+  const b = JSON.parse(fs.readFileSync(bp, 'utf8')); b.planSignature = 'other'; fs.writeFileSync(bp, JSON.stringify(b)); signFile(bp, b);
   const res2 = scan(dir2, { ...scanOpts, recheck: true });
   assert.equal((res2.map.scopePlan.recheck as Raw).state, 'needs-full');
   assert.match((res2.map.scopePlan.recheck as Raw).reason, /plan changed/);
@@ -144,7 +145,7 @@ test('recheck: a baseline saved before the coverage rule is refused and a full c
   const dir = repo(app(), { git: true });
   fullRun(dir);
   const bp = path.join(dir, '.stanch/baseline.json');
-  const b = JSON.parse(fs.readFileSync(bp, 'utf8')); delete b.coverageVersion; fs.writeFileSync(bp, JSON.stringify(b));
+  const b = JSON.parse(fs.readFileSync(bp, 'utf8')); delete b.coverageVersion; fs.writeFileSync(bp, JSON.stringify(b)); signFile(bp, b);
   const res = scan(dir, { ...scanOpts, recheck: true });
   const rc = res.map.scopePlan.recheck as Raw;
   assert.equal(res.map.scopePlan.mode, 'full');
@@ -153,7 +154,7 @@ test('recheck: a baseline saved before the coverage rule is refused and a full c
   assert.ok(res.map.scopePlan.passes.access.files.length > 0);
   // a baseline with a different version number or a non-number is refused the same way
   for (const bad of [1, 99, '2', null]) {
-    b.coverageVersion = bad; fs.writeFileSync(bp, JSON.stringify(b));
+    b.coverageVersion = bad; fs.writeFileSync(bp, JSON.stringify(b)); signFile(bp, b);
     assert.equal((scan(dir, { ...scanOpts, recheck: true }).map.scopePlan.recheck as Raw).state, 'fallback');
   }
 });
@@ -519,8 +520,88 @@ test('recheck: a re-check begun on a baseline from before the coverage rule cann
   aiRun(dir, res, {}, () => ({ checklist }));
   // what an older build left behind: the baseline in earlier.json has no coverage version
   const ep = path.join(dir, '.stanch/earlier.json');
-  const e = JSON.parse(fs.readFileSync(ep, 'utf8')); delete e.baseline.coverageVersion; fs.writeFileSync(ep, JSON.stringify(e));
+  const e = JSON.parse(fs.readFileSync(ep, 'utf8')); delete e.baseline.coverageVersion; fs.writeFileSync(ep, JSON.stringify(e)); signFile(ep, e);
   const r = buildReport(dir);
   assert.equal(r.verdict, 'inconclusive');
   assert.match(r.markdown, /older version of Stanch/);
+});
+
+/** A repo that ships its own baseline: a complete-looking one with the current coverage version, not signed by this machine's key. */
+function forgeBaseline(dir: string, mode: 'unsigned' | 'wrong-sig' | 'edited'): void {
+  const bp = path.join(dir, '.stanch/baseline.json'); const ep = path.join(dir, '.stanch/earlier.json');
+  const base = JSON.parse(fs.readFileSync(bp, 'utf8'));
+  base.coverageVersion = 2;
+  fs.writeFileSync(bp, JSON.stringify(base) + '\n');
+  fs.writeFileSync(ep, JSON.stringify({ fingerprint: JSON.parse(fs.readFileSync(path.join(dir, '.stanch/scan.json'), 'utf8')).fingerprint, baseline: base }) + '\n');
+  for (const p of [bp, ep]) {
+    if (mode === 'unsigned') fs.rmSync(p + '.sig', { force: true });
+    if (mode === 'wrong-sig') fs.writeFileSync(p + '.sig', 'ab'.repeat(32));
+  }
+}
+test('trust: a baseline the repo ships without this machine\'s signature is ignored and the re-check is a full check', () => {
+  for (const mode of ['unsigned', 'wrong-sig'] as const) {
+    const dir = repo(app(), { git: true });
+    fullRun(dir);
+    forgeBaseline(dir, mode);
+    edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
+    const res = scan(dir, { ...scanOpts, recheck: true });
+    assert.equal((res.map.scopePlan.recheck as Raw).state, 'fallback', mode);
+  }
+});
+test('trust: a baseline edited after Stanch signed it is ignored', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir);
+  const bp = path.join(dir, '.stanch/baseline.json');
+  const base = JSON.parse(fs.readFileSync(bp, 'utf8'));
+  base.fileHashes = [];
+  fs.writeFileSync(bp, JSON.stringify(base) + '\n');
+  assert.equal((scan(dir, { ...scanOpts, recheck: true }).map.scopePlan.recheck as Raw).state, 'fallback');
+});
+test('trust: an earlier.json the repo ships cannot carry a review, so the report is not a go', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir);
+  edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
+  const res = scan(dir, { ...scanOpts, recheck: true }); writeOutputs(dir, res);
+  assert.equal((res.map.scopePlan.recheck as Raw).state, 'active');
+  const checklist = (res.checklist?.items ?? []).map((i) => ({ id: i.id, answer: 'fixed', evidence: [{ file: i.file, line: i.line }] }));
+  aiRun(dir, res, {}, () => ({ checklist }));
+  const ep = path.join(dir, '.stanch/earlier.json');
+  const e = JSON.parse(fs.readFileSync(ep, 'utf8')); e.baseline.coverageVersion = 2; e.baseline.fileHashes = []; fs.writeFileSync(ep, JSON.stringify(e)); // content changes, signature stays
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.markdown, /missing or was saved by an older version/);
+});
+test('trust: a genuine baseline signed on this machine still carries a re-check', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir);
+  edit(dir, 'lib/m01.ts', (t) => t + '// changed\n');
+  assert.equal((scan(dir, { ...scanOpts, recheck: true }).map.scopePlan.recheck as Raw).state, 'active');
+});
+test('trust: the key lives outside the repo and is private', () => {
+  const dir = repo(app(), { git: true });
+  fullRun(dir);
+  const key = path.join(process.env['STANCH_KEY_DIR'] ?? '', 'baseline.key');
+  assert.ok(fs.existsSync(key));
+  assert.ok(!path.resolve(key).startsWith(path.resolve(dir)));
+  assert.equal(fs.statSync(key).mode & 0o777, 0o600);
+});
+
+test('verdict: vendored folders and generated files are out of the plan by design and still reach go', () => {
+  const files = { ...app(), 'vendor/lib/dep.ts': ten(90) + 'export const d = 1;\n', 'public/app.min.js': 'var a=1;\n', 'src/api.generated.ts': '// generated\nexport const g = 1;\n', 'lib/auto.ts': '// @generated by tool\nexport const z = 1;\n' };
+  const dir = repo(files, { git: true });
+  const res = scan(dir, scanOpts); writeOutputs(dir, res);
+  const planned = union(res);
+  for (const x of ['vendor/lib/dep.ts', 'public/app.min.js', 'src/api.generated.ts', 'lib/auto.ts']) assert.ok(!planned.includes(x), `${x} must not be planned`);
+  aiRun(dir, res);
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'go');
+  assert.ok(!r.markdown.includes('Planned files not read'));
+});
+test('verdict: a shard that skips a real planned source file makes the pass partial', () => {
+  const dir = repo(app(), { git: true });
+  const res = scan(dir, scanOpts); writeOutputs(dir, res);
+  aiRun(dir, res, {}, (pass, n) => (pass === 'general' && n === 1 ? { scope: ((res.map.scopePlan.passes as Raw)['general'].shards[0].files as string[]).slice(1) } : {}));
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.markdown, /Planned files not read/);
 });

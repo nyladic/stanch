@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { scan } from '../src/scan.js';
 import { FAKES } from './fake-secrets.js';
+// Baselines are signed with a per-user key; tests get a throwaway key folder so they never touch the real one.
+process.env['STANCH_KEY_DIR'] ??= fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-key-'));
 /** Compiled tests live in dist-test/test, so the repository root is two levels up. */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The compiled copy of the code under test (dist-test), which holds bin/ and src/. */

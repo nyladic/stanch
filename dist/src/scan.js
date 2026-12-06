@@ -8,6 +8,7 @@ import { privateDir, harden, writeJsonFile } from './fsutil.js';
 import fs from 'node:fs';
 import { open as openStore } from './store/index.js';
 import { buildChecklist, readBaseline } from './recheck.js';
+import { signFile } from './trust.js';
 import { estimateFor, planTotals } from './estimate.js';
 import { buildMap } from './map.js';
 import * as secrets from './checks/secrets.js';
@@ -142,10 +143,15 @@ export function writeOutputs(rootArg, res) {
     for (const name of fs.readdirSync(dir))
         if (/^ai-.*\.json$/.test(name))
             fs.rmSync(path.join(dir, name), { force: true });
-    if (res.earlier)
-        writeJsonFile(path.join(dir, FILES.earlier), { fingerprint: res.scan.fingerprint, baseline: res.earlier });
+    const earlierFile = path.join(dir, FILES.earlier);
+    if (res.earlier) {
+        const earlier = { fingerprint: res.scan.fingerprint, baseline: res.earlier };
+        writeJsonFile(earlierFile, earlier);
+        signFile(earlierFile, earlier);
+    }
     else
-        fs.rmSync(path.join(dir, FILES.earlier), { force: true });
+        for (const f of [earlierFile, earlierFile + '.sig'])
+            fs.rmSync(f, { force: true });
     // Re-check material belongs to this scan only: a later scan must never read an older one's.
     for (const [name, value] of [[FILES.carried, res.carried], [FILES.checklist, res.checklist]]) {
         if (value)

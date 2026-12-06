@@ -116,6 +116,10 @@ function readRecheck(dir, stanchDir, map, currentFingerprint) {
     const carriedRead = readMaskedValue(path.join(stanchDir, FILES.carried));
     const carried = isCarried(carriedRead.data) && carriedRead.data.fingerprint === currentFingerprint ? carriedRead.data : null;
     const gaps = [];
+    // The scan checked the baseline's coverage rule, but an older build may have started this re-check and this one is reporting it.
+    const earlier = readEarlier(dir, currentFingerprint);
+    if (earlier?.coverageVersion !== COVERAGE_VERSION)
+        gaps.push(didNotFinish('re-check', 'the earlier full check is missing or was saved by an older version of Stanch that counted skipped files as read, so its review cannot be carried: run /stanch:check full'));
     if (!carried)
         gaps.push(didNotFinish('re-check', 'carried.json is missing or belongs to another scan, so the earlier review cannot be carried: scan again'));
     else if (carried.notCarried > 0)

@@ -11,7 +11,7 @@ import { TEMP_SUFFIX, JSON_SUFFIX } from './config.js';
 
 /** Files Stanch itself keeps in .stanch and writes already masked. Everything else (ai-*.json shards of any layout,
  * verify-*.json, *.tmp leftovers, any unknown file) may hold what an agent or an interrupted run left raw. */
-const OWN_FILES: ReadonlySet<string> = new Set(['scan.json', 'map.json', 'baseline.json', 'earlier.json', 'carried.json', 'checklist.json', 'state.json', 'events.jsonl', 'state.lock', 'report.md', 'report.html', '.gitignore']);
+const OWN_FILES: ReadonlySet<string> = new Set(['scan.json', 'map.json', 'baseline.json', 'baseline.json.sig', 'earlier.json', 'earlier.json.sig', 'carried.json', 'checklist.json', 'state.json', 'events.jsonl', 'state.lock', 'report.md', 'report.html', '.gitignore']);
 
 /** What the file held, masked, or why it could not be read. `data` is unchecked: pass it to a parser in parse.ts. */
 export type MaskedRead = { data: unknown; error?: undefined } | { error: string; data?: undefined };
