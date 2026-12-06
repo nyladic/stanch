@@ -48,18 +48,20 @@ import { computeFingerprint } from '../src/fingerprint.js';
 import type { Finding, ScanOptions, ScanResult } from '../src/types.js';
 
 export const FP = 'sha256:aaaa';
+/** The run token every hand-made scan and shard envelope carries, as the scan makes one and the agents copy it. */
+export const RUN = '0123456789abcdef0123456789abcdef';
 export const f = (o: Raw = {}): Raw => ({
   id: 'S-001', check: 'db.rls_missing', resource: 'public.orders', class: 'database', severity: 'medium',
   confidence: 'certain', file: 'm.sql', line: 10, title: 't', evidence: 'e', fix: 'x',
   sources: ['scan:db.rls_missing'], ...o,
 });
 export const scanEnv = (findings: Raw[] = [], o: Raw = {}): Raw => ({
-  stanch: '0.1', kind: 'scan', pass: 'scan', status: 'done', fingerprint: FP,
+  stanch: '0.1', kind: 'scan', pass: 'scan', status: 'done', fingerprint: FP, run: RUN,
   scope: [], excluded: [], errors: [], claims: [], findings,
   checked: ['secrets', 'database'], ...o,
 });
 export const aiEnv = (pass: string, findings: Raw[] = [], o: Raw = {}): Raw => ({
-  stanch: '0.1', kind: 'ai', pass, status: 'done', fingerprint: FP,
+  stanch: '0.1', kind: 'ai', pass, status: 'done', fingerprint: FP, run: RUN,
   scope: [], excluded: [], errors: [], claims: [], findings, ...o,
 });
 export const PASSES = ['access', 'money-data', 'flows', 'claims', 'logic', 'general'];

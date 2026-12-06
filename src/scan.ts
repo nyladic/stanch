@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { FILES, STANCH_DIR } from './config.js';
 import { buildContext } from './context.js';
@@ -80,6 +81,7 @@ function buildEnvelope(ctx: Ctx, findings: Finding[], fingerprint: string): Scan
     stanch: '0.1', kind: 'scan', pass: 'scan',
     status: ctx.errors.length > 0 ? 'partial' : 'done',
     fingerprint,
+    run: crypto.randomBytes(16).toString('hex'),
     stack: { name: ctx.stack.name, supported: ctx.stack.supported },
     tools: Object.fromEntries(Object.entries(ctx.tools).sort()),
     checked,

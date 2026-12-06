@@ -14,7 +14,7 @@ function printPrepared(result) {
 function printOutcome(cmd, result) {
     console.log(maskSecrets(result.message));
     if (cmd === 'fix-finish' && 'awaiting' in result && result.awaiting)
-        console.log(`status: awaiting re-check\ncommit: ${result.commit}\ncheck: ${result.check}`);
+        console.log(`status: awaiting re-check\ncommit: ${result.commit}\ncheck: ${result.check}\nrun: ${result.run ?? ''}`);
     return result.ok ? EXIT.done : EXIT.failed;
 }
 export async function runFix(cmd, args) {

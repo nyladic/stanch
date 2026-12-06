@@ -45,7 +45,7 @@ test('estimate: full yes prints it as a note and does not wait', () => {
 test('report: About shows the estimate beside what the run used', () => {
   const dir = repo(files());
   const res = scan(dir, { audit: false, history: false }); writeOutputs(dir, res);
-  for (const pass of PASSES) { const p = (res.map.scopePlan.passes as Raw)[pass]; for (const s of p.shards) fs.writeFileSync(path.join(dir, '.stanch', p.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: s.files, ...(p.shards.length > 1 ? { shard: s.n } : {}) }))); }
+  for (const pass of PASSES) { const p = (res.map.scopePlan.passes as Raw)[pass]; for (const s of p.shards) fs.writeFileSync(path.join(dir, '.stanch', p.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: s.files, ...(p.shards.length > 1 ? { shard: s.n } : {}) }))); }
   const r = buildReport(dir);
   assert.match(r.markdown, /Estimated before the run: \d+ files, \d+ AI subagents, about \d+ to \d+ minutes, \$\d+\.\d\d to \$\d+\.\d\d/);
   assert.match(r.markdown, /Used: \d+ files, \d+ AI subagents, \d+ minutes?/);

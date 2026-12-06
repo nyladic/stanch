@@ -16,7 +16,7 @@ function printPrepared(result: Fail | PrepareOk): number {
 
 function printOutcome(cmd: string, result: Fail | FinishOk | VerifyOk): number {
   console.log(maskSecrets(result.message));
-  if (cmd === 'fix-finish' && 'awaiting' in result && result.awaiting) console.log(`status: awaiting re-check\ncommit: ${result.commit}\ncheck: ${result.check}`);
+  if (cmd === 'fix-finish' && 'awaiting' in result && result.awaiting) console.log(`status: awaiting re-check\ncommit: ${result.commit}\ncheck: ${result.check}\nrun: ${result.run ?? ''}`);
   return result.ok ? EXIT.done : EXIT.failed;
 }
 

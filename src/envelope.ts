@@ -7,11 +7,7 @@ import { parseJson } from './parse.js';
 import { redactDeep } from './redact.js';
 import { posix, writeAtomic } from './fsutil.js';
 import { maskSecrets } from './secret.js';
-import { TEMP_SUFFIX, JSON_SUFFIX } from './config.js';
-
-/** Files Stanch itself keeps in .stanch and writes already masked. Everything else (ai-*.json shards of any layout,
- * verify-*.json, *.tmp leftovers, any unknown file) may hold what an agent or an interrupted run left raw. */
-const OWN_FILES: ReadonlySet<string> = new Set(['scan.json', 'map.json', 'carried.json', 'checklist.json', 'state.json', 'events.jsonl', 'state.lock', 'report.md', 'report.html', '.gitignore']);
+import { JSON_SUFFIX } from './config.js';
 
 /** What the file held, masked, or why it could not be read. `data` is unchecked: pass it to a parser in parse.ts. */
 export type MaskedRead = { data: unknown; error?: undefined } | { error: string; data?: undefined };
@@ -60,14 +56,14 @@ function sweepFile(file: string): void {
   restrict(file);
 }
 
-function sweepDir(dir: string, isTop: boolean): void {
+function sweepDir(dir: string): void {
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
   for (const entry of entries) {
     const file = path.join(dir, entry.name);
     if (entry.isSymbolicLink()) continue;
-    if (entry.isDirectory()) { sweepDir(file, false); continue; }
-    if (!entry.isFile() || (isTop && OWN_FILES.has(entry.name) && !entry.name.endsWith(TEMP_SUFFIX))) continue;
+    if (entry.isDirectory()) { sweepDir(file); continue; }
+    if (!entry.isFile()) continue;
     try { sweepFile(file); } catch { /* a file that cannot be rewritten is reported by the command that needs it */ }
   }
 }
@@ -77,5 +73,5 @@ function sweepDir(dir: string, isTop: boolean): void {
  * .stanch, so a changed plan, a changed branch or an interrupted write cannot leave a raw credential behind.
  */
 export function sweepStanch(dir: string): void {
-  sweepDir(path.join(path.resolve(dir), '.stanch'), true);
+  sweepDir(path.join(path.resolve(dir), '.stanch'));
 }

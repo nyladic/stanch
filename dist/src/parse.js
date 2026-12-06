@@ -136,7 +136,7 @@ export function parseEnvelope(v, spec, where = 'envelope') {
     if (spec.kind === 'scan') {
         const stack = obj(o['stack'], `${where}.stack`);
         const scan = {
-            ...base, kind: 'scan', pass: 'scan',
+            ...base, kind: 'scan', pass: 'scan', ...(typeof o['run'] === 'string' ? { run: o['run'] } : {}),
             claims: list(o['claims'], `${where}.claims`, parseClaim),
             stack: { name: str(stack['name'], `${where}.stack.name`), supported: bool(stack['supported'], `${where}.stack.supported`) },
             tools: stringMap(o['tools'], `${where}.tools`),
@@ -371,7 +371,7 @@ export function parseVerifyEnvelope(v) {
     if (!isObj(v))
         return null;
     const text = (key) => (typeof v[key] === 'string' ? v[key] : '');
-    return { stanch: text('stanch'), kind: text('kind'), id: text('id'), commit: text('commit'), check: text('check'), result: text('result'), evidence: text('evidence') };
+    return { run: text('run'), stanch: text('stanch'), kind: text('kind'), id: text('id'), commit: text('commit'), check: text('check'), result: text('result'), evidence: text('evidence') };
 }
 /** `.stanch-fix/result.json`. */
 export function parseFixResult(v, where = 'result.json') {

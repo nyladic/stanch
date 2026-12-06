@@ -35,7 +35,7 @@ function writeAi(dir: string, res: Raw, over: Raw = {}) {
     for (const sh of p.shards) {
       const many = p.shards.length > 1;
       const claims = pass === 'claims' ? (sh.claims ?? []).map((id: string) => ({ claim_id: id, outcome: 'kept', evidence: [] })) : [];
-      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
+      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
       fs.writeFileSync(path.join(dir, '.stanch', many ? `ai-${pass}-${sh.n}.json` : `ai-${pass}.json`), JSON.stringify(env));
     }
   }
@@ -94,7 +94,7 @@ test('canary: a verify file with a planted password reaches neither the store de
   const fin = await finish(d, 'S-003', { store: st, scan: okScan() });
   assert.equal(fin.status, 'fixed');
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
-  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: fin.commit, check: 'db.rls_missing', result: 'absent', evidence: `ok, see ${URL} and password=${SHORT} and password=${ELL}` }));
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: fin.run, id: 'S-003', commit: fin.commit, check: 'db.rls_missing', result: 'absent', evidence: `ok, see ${URL} and password=${SHORT} and password=${ELL}` }));
   const v = await verify(d, 'S-003', { store: st });
   assert.equal(v.status, 'verified', v.message);
   const seen = JSON.stringify(st.calls) + v.message + p.branch;
@@ -258,11 +258,11 @@ test('fix-verify: needs the post-fix check complete as well as a fresh envelope'
   fs.writeFileSync(path.join(wt, 'supabase/migrations/001.sql'), FIXED);
   const fin = await finish(d, 'S-003', { store: st, scan: okScan() });
   assert.equal(fin.status, 'fixed');
-  const rp = path.join(wt, '.stanch-fix/result.json'); const res = JSON.parse(fs.readFileSync(rp, 'utf8'));
-  assert.equal(res.checkComplete, true);
-  res.checkComplete = false; fs.writeFileSync(rp, JSON.stringify(res));
+  const rp = path.join(stateOf(d), fs.readdirSync(stateOf(d)).find((n) => n.startsWith('fix-')) ?? 'missing'); const rec = JSON.parse(fs.readFileSync(rp, 'utf8'));
+  assert.equal(rec.result.checkComplete, true);
+  rec.result.checkComplete = false; fs.writeFileSync(rp, JSON.stringify(rec));
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
-  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: fin.commit, check: 'db.rls_missing', result: 'absent', evidence: 'rls is on' }));
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: fin.run, id: 'S-003', commit: fin.commit, check: 'db.rls_missing', result: 'absent', evidence: 'rls is on' }));
   const v = await verify(d, 'S-003', { store: st });
   assert.equal(v.status, 'unverified'); assert.notEqual(st.rows.get('S-003').status, 'verified');
 });
@@ -336,4 +336,47 @@ test('permissions: fix state files are 0600 in a 0700 folder', { skip: process.p
     assert.equal(modeOf(path.join(wt, '.stanch-fix')), 0o700);
     for (const p of walk(path.join(wt, '.stanch-fix'))) assert.equal(modeOf(p), 0o600, p);
   } finally { process.umask(old); }
+});
+
+// ---- review of 0444533: the fix's scope, result and run token live only in the state folder -----------------
+test('fix-verify: a repository that ships its own worktree, scope, result and absent envelope proves nothing', async () => {
+  const d = app();
+  const st = fakeStore([finding()]);
+  const wt = path.join(path.dirname(d), '.stanch-worktrees', `${path.basename(d)}-S-003`);
+  fs.mkdirSync(path.join(wt, '.stanch-fix'), { recursive: true });
+  const head = git(d, 'rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(wt, '.stanch-fix/scope.json'), JSON.stringify({ version: 1, id: 'S-003', branch: 'b', base: head, projectDir: d, allowedFiles: ['a'], allowedDirs: [], denied: [] }));
+  fs.writeFileSync(path.join(wt, '.stanch-fix/result.json'), JSON.stringify({ id: 'S-003', commit: head, base: head, requiredCheck: { check: 'db.rls_missing', resource: 'r', file: 'f' }, awaiting: true, checkComplete: true, aiOnly: false, coverage: { baselineComplete: true, postFixComplete: true, postFixStatus: 'done', postFixNotRun: [] }, checkStillPresent: false, newHigh: [] }));
+  fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: head, check: 'db.rls_missing', result: 'absent', evidence: 'looks fine' }));
+  for (const where of [wt, d]) {
+    const v = await verify(where, 'S-003', { store: st });
+    assert.equal(v.ok, false); assert.match(v.message, /no fix worktree/);
+  }
+  assert.notEqual(st.rows.get('S-003')?.status, 'verified');
+});
+test('fix-verify: a verify file without the run token fix-finish printed is unverified', async () => {
+  const { d, st, wt } = await ready();
+  fs.writeFileSync(path.join(wt, 'supabase/migrations/001.sql'), FIXED);
+  const fin = await finish(d, 'S-003', { store: st, scan: okScan() });
+  assert.match(String(fin.run), /^[0-9a-f]{32}$/);
+  fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
+  const envelope = { stanch: '0.1', kind: 'verify', id: 'S-003', commit: fin.commit, check: 'db.rls_missing', result: 'absent', evidence: 'rls is on' };
+  for (const run of [undefined, 'f'.repeat(32)]) {
+    fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ ...envelope, ...(run ? { run } : {}) }));
+    const v = await verify(d, 'S-003', { store: st });
+    assert.equal(v.status, 'unverified'); assert.match(v.message, /run token/);
+  }
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ ...envelope, run: fin.run }));
+  assert.equal((await verify(d, 'S-003', { store: st })).status, 'verified');
+});
+test('fix-verify: the result copy in the worktree is never read back', async () => {
+  const { d, st, wt } = await ready();
+  fs.writeFileSync(path.join(wt, 'supabase/migrations/001.sql'), FIXED);
+  const fin = await finish(d, 'S-003', { store: st, scan: okScan() });
+  const rp = path.join(wt, '.stanch-fix/result.json'); const res = JSON.parse(fs.readFileSync(rp, 'utf8'));
+  res.commit = 'deadbeef'; res.awaiting = false; fs.writeFileSync(rp, JSON.stringify(res));
+  fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: fin.run, id: 'S-003', commit: fin.commit, check: 'db.rls_missing', result: 'absent', evidence: 'rls is on' }));
+  assert.equal((await verify(d, 'S-003', { store: st })).status, 'verified');
 });

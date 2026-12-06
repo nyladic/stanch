@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { repo } from './helpers.js';
+import { repo, stateOf } from './helpers.js';
 import { canonicalPath } from '../src/paths.js';
 import { fakeStore, finding } from './fake-store.js';
 import * as flow from '../src/fix/flow.js';
@@ -142,7 +142,10 @@ test('malicious fixer: edits to tests/ and .stanch/state.json go through the gua
 // What the fresh-check subagent writes: <project>/.stanch/verify-<id>.json
 const checkFile = (d: string, o: Raw = {}, id = 'S-003') => {
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
-  fs.writeFileSync(path.join(d, '.stanch', `verify-${id}.json`), JSON.stringify({ stanch: '0.1', kind: 'verify', id, result: 'absent', evidence: 'rls enabled on orders', ...o }));
+  // the run token fix-finish made is kept in the state folder, and the fresh check is given it
+  const rec = fs.readdirSync(stateOf(d)).find((n: string) => n.startsWith('fix-'));
+  const run = rec ? JSON.parse(fs.readFileSync(path.join(stateOf(d), rec), 'utf8')).run : undefined;
+  fs.writeFileSync(path.join(d, '.stanch', `verify-${id}.json`), JSON.stringify({ stanch: '0.1', kind: 'verify', ...(run ? { run } : {}), id, result: 'absent', evidence: 'rls enabled on orders', ...o }));
 };
 const changedAfter = (wt: string) => git(wt, 'status', '--porcelain', '-uall').split('\n').filter((l: string) => l && !l.includes('.stanch-fix')).join('\n');
 

@@ -32,7 +32,7 @@ function writeAi(dir: string, res: Raw, over: Raw = {}) {
     for (const sh of p.shards) {
       const many = p.shards.length > 1;
       const claims = pass === 'claims' ? (sh.claims ?? []).map((id: string) => ({ claim_id: id, outcome: 'kept', evidence: [] })) : [];
-      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
+      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
       fs.writeFileSync(path.join(dir, '.stanch', many ? `ai-${pass}-${sh.n}.json` : `ai-${pass}.json`), JSON.stringify(env));
     }
   }
@@ -200,7 +200,7 @@ test('fix-finish: an AI-only check is never gone by scan; only a valid verify en
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
   fs.writeFileSync(verifyFile(d, 'S-003'), '{not json');
   assert.equal((await verify(d, 'S-003', { store: st })).status, 'unverified');
-  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: r.commit, check: 'ai.logic.refund_twice', result: 'absent', evidence: 'refund is guarded now, password=exampleRealSecret789' }));
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: r.run, id: 'S-003', commit: r.commit, check: 'ai.logic.refund_twice', result: 'absent', evidence: 'refund is guarded now, password=exampleRealSecret789' }));
   const v = await verify(d, 'S-003', { store: st });
   assert.equal(v.status, 'verified', v.message);
   assert.ok(!fs.readFileSync(verifyFile(d, 'S-003'), 'utf8').includes('exampleRealSecret789'), 'raw verify file masked');
@@ -211,6 +211,6 @@ test('fix-verify: a deterministic check that never completed cannot be verified 
   fs.writeFileSync(path.join(wt, 'supabase/migrations/001.sql'), FIXED);
   const r = await finish(d, 'S-003', { store: st, scan: mkScan({ checked: [] }) });
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
-  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: r.commit, check: 'db.rls_missing', result: 'absent', evidence: 'ok' }));
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: r.run, id: 'S-003', commit: r.commit, check: 'db.rls_missing', result: 'absent', evidence: 'ok' }));
   assert.equal((await verify(d, 'S-003', { store: st })).status, 'unverified');
 });

@@ -195,12 +195,13 @@ function readFinishedScan(shape) {
         checked: Array.isArray(fields['checked']) ? textList(fields['checked']) : [DEFAULT_CHECKED],
         scope: textList(shape.scope),
         fingerprint: shape.fingerprint,
+        run: isText(fields['run']) ? fields['run'] : null,
     };
 }
 function readScan(stanchDir, currentFingerprint) {
     const read = readMaskedValue(path.join(stanchDir, FILES.scan));
     const footer = fieldsOf(read.data)['footer'];
-    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, footer: isText(footer) ? footer : '' });
+    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, run: null, footer: isText(footer) ? footer : '' });
     const envelope = read.error ? { ok: false, problems: [read.error] } : readEnvelope(read.data, { kind: 'scan', pass: 'scan' });
     if (!envelope.ok)
         return unread(didNotFinish('scan', `invalid: ${envelope.problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')}`));
@@ -234,7 +235,7 @@ function readShardFile(stanchDir, pass, shard, isSharded) {
     }
     return { file: first, read };
 }
-function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, checklist, moved) {
+function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, run, checklist, moved) {
     const step = passStep(pass);
     const isSharded = shardCount > 1;
     const label = isSharded ? `shard ${shard.n}/${shardCount}: ` : '';
@@ -248,6 +249,9 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, check
     const { shape } = envelope;
     if (shape.fingerprint !== currentFingerprint)
         return unfinishedShard(notFinished('stale: input fingerprint differs from the scan'));
+    // The fingerprint can be worked out from the repository's files. The run token cannot: only this scan's agents were given it.
+    if (run === null || shape.fields['run'] !== run)
+        return unfinishedShard(notFinished('not from this scan: its run token is missing or differs from the scan\'s, so the file is ignored'));
     if (shape.status === 'failed')
         return unfinishedShard(notFinished(`status failed${errorSuffix(shape.errors)}`));
     const { findings, claims, dropped, notes: classNotes } = salvageShape(shape, pass);
@@ -280,7 +284,7 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, check
         planned: shard.files ?? [],
     };
 }
-function readAiPass(pass, { stanchDir, map, fingerprint: currentFingerprint, carried, checklist, second, moved }) {
+function readAiPass(pass, { run, stanchDir, map, fingerprint: currentFingerprint, carried, checklist, second, moved }) {
     const passPlan = fieldsOf(fieldsOf(map.plan?.['passes'])[pass]);
     // Outcomes an unchanged claim file keeps from the full run. A fresh outcome for the same claim replaces it.
     const carriedAll = (carried?.judged ?? []).filter((j) => j.pass === pass).map((j) => j.o);
@@ -288,7 +292,7 @@ function readAiPass(pass, { stanchDir, map, fingerprint: currentFingerprint, car
     if ((map.light || map.mode === 'recheck') && passPlan['skipped'])
         return { skipped: true, pass, byChoice: map.light, carriedOutcomes: carriedAll };
     const shards = plannedShards(passPlan);
-    const reads = shards.map((shard) => readShard(stanchDir, pass, shard, shards.length, currentFingerprint, checklist, moved));
+    const reads = shards.map((shard) => readShard(stanchDir, pass, shard, shards.length, currentFingerprint, run, checklist, moved));
     const finished = reads.every((read) => read.finished);
     const fresh = reads.flatMap((read) => read.outcomes);
     const freshIds = new Set(fresh.map((o) => o.claim_id));
@@ -522,7 +526,7 @@ export function buildReport(dir = '.', options = {}) {
     const baseline = readEarlier(path.resolve(dir), currentFingerprint);
     const baselineHashes = toMap(baseline?.fileHashes ?? []);
     const moved = (file) => baseline !== null && hashFiles(path.resolve(dir), [file])[file] !== baselineHashes[file]; // changed, new or deleted since the last full check
-    const passes = readAiPasses({ stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second, moved });
+    const passes = readAiPasses({ run: scan.run, stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second, moved });
     const binding = bindSameAs(passes.findings, recheck.checklist?.items ?? [], scan.findings);
     passes.confirmed.push(...binding.bound.filter((item) => !passes.confirmed.some((c) => c.id === item.id)));
     const repeats = countRepeats(binding.rest, passes.roundOf, scan.findings);

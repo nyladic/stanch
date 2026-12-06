@@ -31,7 +31,7 @@ function writeAi(dir: string, res: Raw, over: Raw = {}) {
     for (const sh of p.shards) {
       const many = p.shards.length > 1;
       const claims = pass === 'claims' ? (sh.claims ?? []).map((id: string) => ({ claim_id: id, outcome: 'kept', evidence: [] })) : [];
-      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
+      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
       fs.writeFileSync(path.join(dir, '.stanch', many ? `ai-${pass}-${sh.n}.json` : `ai-${pass}.json`), JSON.stringify(env));
     }
   }
@@ -178,13 +178,13 @@ test('claims: a pass entry without a string id is recorded as dropped and unfini
     const { dir, res } = run({ 'README.md': README });
     const ids = res.map.claims.map((c) => c.claim_id);
     const good = ids.map((id) => ({ claim_id: id, outcome: 'kept', evidence: [] }));
-    fs.writeFileSync(sd(dir, 'ai-claims.json'), JSON.stringify(aiEnv('claims', [], { fingerprint: res.scan.fingerprint, scope: res.map.scopePlan.passes.claims.files, claims: [...good, bad] })));
+    fs.writeFileSync(sd(dir, 'ai-claims.json'), JSON.stringify(aiEnv('claims', [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: res.map.scopePlan.passes.claims.files, claims: [...good, bad] })));
     const r = notGo(dir, JSON.stringify(bad)); assert.match(r.markdown, /dropped/i, JSON.stringify(bad));
   }
 });
 test('claims: a pass missing one claim id is unfinished', () => {
   const { dir, res } = run({ 'README.md': README });
   const ids = res.map.claims.map((c) => c.claim_id); assert.ok(ids.length >= 2);
-  fs.writeFileSync(sd(dir, 'ai-claims.json'), JSON.stringify(aiEnv('claims', [], { fingerprint: res.scan.fingerprint, scope: res.map.scopePlan.passes.claims.files, claims: [{ claim_id: ids[0], outcome: 'kept', evidence: [] }] })));
+  fs.writeFileSync(sd(dir, 'ai-claims.json'), JSON.stringify(aiEnv('claims', [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: res.map.scopePlan.passes.claims.files, claims: [{ claim_id: ids[0], outcome: 'kept', evidence: [] }] })));
   notGo(dir, 'missing id');
 });

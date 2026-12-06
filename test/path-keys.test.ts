@@ -24,7 +24,7 @@ function aiRun(dir: string, res: ReturnType<typeof scan>): void {
   for (const pass of PASSES) {
     const plan = (res.map.scopePlan.passes as Raw)[pass];
     if (plan.skipped) continue;
-    for (const s of plan.shards) fs.writeFileSync(path.join(dir, '.stanch', plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}) })));
+    for (const s of plan.shards) fs.writeFileSync(path.join(dir, '.stanch', plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}) })));
   }
 }
 const readJson = (dir: string, name: string): Raw => JSON.parse(fs.readFileSync(stanchFile(dir, name), 'utf8'));

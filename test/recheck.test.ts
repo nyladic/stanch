@@ -34,7 +34,7 @@ function aiRun(dir: string, res: ReturnType<typeof scan>, byFile: Record<string,
     for (const s of plan.shards) {
       const name = plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`;
       const findings = pass === 'general' ? s.files.flatMap((x: string) => byFile[x] ?? []) : [];
-      fs.writeFileSync(path.join(dir, '.stanch', name), JSON.stringify(aiEnv(pass, findings, { fingerprint: fp, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}), ...extra(pass, s.n) })));
+      fs.writeFileSync(path.join(dir, '.stanch', name), JSON.stringify(aiEnv(pass, findings, { fingerprint: fp, run: res.scan.run, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}), ...extra(pass, s.n) })));
     }
   }
 }

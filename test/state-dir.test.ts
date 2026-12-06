@@ -27,7 +27,7 @@ test('state folder: a base that is a link into the project is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const link = path.join(tmp(), 'link');
   fs.symlinkSync(dir, link);
-  assert.throws(() => withBase(link, () => stateDir(dir)), /inside the project/);
+  assert.throws(() => withBase(link, () => stateDir(dir)), /link/);
 });
 test('state folder: a relative base is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });

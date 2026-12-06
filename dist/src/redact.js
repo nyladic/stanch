@@ -4,8 +4,10 @@
 import { maskKeyed, maskSecrets } from './secret.js';
 /** Keys whose string value is never masked: they hold ids, not secrets. */
 const REDACT_KEEP_KEYS = new Set(['fingerprint', 'commit', 'stanch', 'kind', 'pass', 'status']);
+/** A run token is 32 hex characters; anything else under that key is masked like any value. */
+const RUN_TOKEN = /^[0-9a-f]{32}$/;
 const maskString = (v, mask, key) => {
-    if (REDACT_KEEP_KEYS.has(key))
+    if (REDACT_KEEP_KEYS.has(key) || (key === 'run' && RUN_TOKEN.test(v)))
         return v;
     return (key ? maskKeyed(key, v) : null) ?? mask(v);
 };
