@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { BUILT } from './helpers.js';
 import { scan } from '../src/scan.js';
-import { findTool, npmLauncher } from '../src/exec.js';
+import { distrust, findTool, npmLauncher } from '../src/exec.js';
 import { git } from '../src/git.js';
 
 const posixOnly = process.platform === 'win32' && 'uses shell scripts and Unix file modes';
@@ -43,7 +43,7 @@ const runScan = (dir: string, env: Record<string, string>): Promise<{ code: numb
   child.on('close', (code) => { resolve({ code, out }); });
 });
 const cleanEnv = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).flatMap(([k, v]): [string, string][] => (v === undefined || k === 'STANCH_AUDIT_SNAPSHOT' || k.toLowerCase().startsWith('npm_config_') ? [] : [[k, v]])));
-const hasNpm = findTool('npm', '/nonexistent-root') !== null;
+const hasNpm = findTool('npm', distrust('/nonexistent-root')) !== null;
 const skipNpm = posixOnly || (!hasNpm && 'npm is not installed');
 
 test('a repo .npmrc cannot choose the registry or receive a token, and the audit still reaches the user registry', { skip: skipNpm }, async () => {
@@ -131,16 +131,16 @@ test('findTool skips empty, relative and in-repo PATH entries on Unix', () => {
   const isFile = (file: string): boolean => ['/repo/npm', '/repo/bin/npm', '/usr/bin/npm', './npm', '/home/u/.local/bin/trivy'].includes(file);
   const real = (dir: string): string => dir;
   const pathEnv = ['', '.', 'bin', '/repo', '/repo/bin', '/usr/bin', '/home/u/.local/bin'].join(':');
-  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv, isFile, real }), '/usr/bin/npm');
-  assert.equal(findTool('trivy', '/repo', { platform: 'linux', pathEnv, isFile, real }), '/home/u/.local/bin/trivy');
-  assert.equal(findTool('osv-scanner', '/repo', { platform: 'linux', pathEnv, isFile, real }), null);
-  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/repo', isFile, real }), null);
+  assert.equal(findTool('npm', distrust('/repo'), { platform: 'linux', pathEnv, isFile, real }), '/usr/bin/npm');
+  assert.equal(findTool('trivy', distrust('/repo'), { platform: 'linux', pathEnv, isFile, real }), '/home/u/.local/bin/trivy');
+  assert.equal(findTool('osv-scanner', distrust('/repo'), { platform: 'linux', pathEnv, isFile, real }), null);
+  assert.equal(findTool('npm', distrust('/repo'), { platform: 'linux', pathEnv: '/repo', isFile, real }), null);
 });
 
 test('findTool follows a link into the repository, so a PATH folder that points inside it is skipped', () => {
   const isFile = (file: string): boolean => file === '/tools/npm';
   const real = (dir: string): string => (dir === '/tools' ? '/repo/hidden' : dir);
-  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/tools', isFile, real }), null);
+  assert.equal(findTool('npm', distrust('/repo'), { platform: 'linux', pathEnv: '/tools', isFile, real }), null);
 });
 
 test('findTool on Windows adds PATHEXT, skips the repo folder and a relative entry, and keeps case-insensitive roots', () => {
@@ -149,14 +149,14 @@ test('findTool on Windows adds PATHEXT, skips the repo folder and a relative ent
   const real = (dir: string): string => dir;
   const pathEnv = ['', '.', 'C:\\REPO\\sub', 'C:\\repo', '"C:\\Tools"'].join(';');
   const o = { platform: 'win32' as const, pathEnv, pathExt: '.COM;.EXE;.BAT;.CMD', isFile, real };
-  assert.equal(findTool('npm', 'C:\\Repo', o), 'C:\\Tools\\npm.CMD');
-  assert.equal(findTool('osv-scanner', 'C:\\Repo', o), null);
-  assert.equal(findTool('trivy', 'C:\\Repo', o), 'C:\\Tools\\trivy.EXE');
+  assert.equal(findTool('npm', distrust('C:\\Repo'), o), 'C:\\Tools\\npm.CMD');
+  assert.equal(findTool('osv-scanner', distrust('C:\\Repo'), o), null);
+  assert.equal(findTool('trivy', distrust('C:\\Repo'), o), 'C:\\Tools\\trivy.EXE');
 });
 
 test('an explicit path with a folder part is used as the user gave it', () => {
-  assert.equal(findTool('/opt/tools/osv', '/repo', { platform: 'linux' }), '/opt/tools/osv');
-  assert.equal(findTool('C:\\tools\\osv.exe', 'C:\\repo', { platform: 'win32' }), 'C:\\tools\\osv.exe');
+  assert.equal(findTool('/opt/tools/osv', distrust('/repo'), { platform: 'linux' }), '/opt/tools/osv');
+  assert.equal(findTool('C:\\tools\\osv.exe', distrust('C:\\repo'), { platform: 'win32' }), 'C:\\tools\\osv.exe');
 });
 
 test('on Windows npm.cmd runs as node plus npm-cli.js, and a missing npm says so', () => {
@@ -195,7 +195,7 @@ test('a trusted-looking npm that is a link into the repository is not accepted',
   plant(repo, 'npm', path.join(markers, 'npm'));
   const trusted = tmp('linkdir');
   fs.symlinkSync(path.join(repo, 'npm'), path.join(trusted, 'npm'));
-  assert.equal(findTool('npm', repo, { pathEnv: trusted }), null);
+  assert.equal(findTool('npm', distrust(repo), { pathEnv: trusted }), null);
   fs.writeFileSync(path.join(repo, 'package.json'), PACKAGE);
   fs.writeFileSync(path.join(repo, 'package-lock.json'), LOCK);
   const res = withPath(trusted, () => scan(repo, { audit: true, history: false }));
@@ -206,9 +206,9 @@ test('a trusted-looking npm that is a link into the repository is not accepted',
 test('a repository folder named ..tools is inside the repository, not outside it', () => {
   const isFile = (file: string): boolean => file === '/repo/..tools/npm' || file === '/ok/npm';
   const real = (dir: string): string => dir;
-  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/repo/..tools', isFile, real }), null);
-  assert.equal(findTool('npm', '/repo', { platform: 'linux', pathEnv: '/repo/..tools:/ok', isFile, real }), '/ok/npm');
-  assert.equal(findTool('npm', '/repo/sub', { platform: 'linux', pathEnv: '/repo/sub/..tools', isFile, real }), null);
+  assert.equal(findTool('npm', distrust('/repo'), { platform: 'linux', pathEnv: '/repo/..tools', isFile, real }), null);
+  assert.equal(findTool('npm', distrust('/repo'), { platform: 'linux', pathEnv: '/repo/..tools:/ok', isFile, real }), '/ok/npm');
+  assert.equal(findTool('npm', distrust('/repo/sub'), { platform: 'linux', pathEnv: '/repo/sub/..tools', isFile, real }), null);
 });
 
 test('git is found outside the repository, so a planted git is never started, with history off or on', { skip: posixOnly }, () => {

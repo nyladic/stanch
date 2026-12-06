@@ -1,7 +1,5 @@
-import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
-import { findTool, pathKey, trustedPath } from './exec.js';
-import type { SpawnSyncReturns } from 'node:child_process';
+import { runTool, untrustedRoots, type ToolResult } from './exec.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { withUnixLineEndings } from './text.js';
@@ -29,29 +27,9 @@ export function gitEnv(): Record<string, string> {
   return env;
 }
 
-/**
- * `root`, plus the repository that owns it when `root` is a linked worktree or a submodule, so a tool planted in either is
- * never found. A worktree's gitdir is `<main>/.git/worktrees/x` and a submodule's is `<parent>/.git/modules/x`, which may
- * itself hold worktrees; the first marker from the left names the outermost owner.
- */
-export function untrustedRoots(root: string): string[] {
-  try {
-    const link = fs.readFileSync(path.join(root, '.git'), 'utf8');
-    const target = /^gitdir:\s*(.+?)\s*$/m.exec(link)?.[1];
-    if (target !== undefined) {
-      const marks = ['worktrees', 'modules'].map((kind) => target.indexOf(`${path.sep}.git${path.sep}${kind}${path.sep}`)).filter((at) => at > 0);
-      if (marks.length) return [root, path.resolve(root, target.slice(0, Math.min(...marks)))];
-    }
-  } catch { /* a plain repository has a .git folder, not a file */ }
-  return [root];
-}
-
-export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs }: { maxBuffer?: number; timeout?: number } = {}): SpawnSyncReturns<string> {
-  // The repository is untrusted: git is found only outside it, and started by its full path with a PATH cleaned the same way.
-  const roots = untrustedRoots(root);
-  const binary = findTool('git', roots);
-  if (binary === null) return { pid: 0, output: [], stdout: '', stderr: 'git was not found on PATH outside the repository', status: null, signal: null, error: new Error('git was not found on PATH outside the repository') };
-  return spawnSync(binary, [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: { ...gitEnv(), [pathKey()]: trustedPath(roots) }, encoding: 'utf8', maxBuffer, timeout });
+export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs }: { maxBuffer?: number; timeout?: number } = {}): ToolResult {
+  // The repository is untrusted: git is found only outside it and its owners, and started by its full path.
+  return runTool('git', [...GIT_SAFE_CONFIG, ...args], untrustedRoots(root), { cwd: root, env: gitEnv(), maxBuffer, timeout });
 }
 
 export function isTopLevel(root: string): boolean {
@@ -69,7 +47,22 @@ export function hasCommitIdentity(dir: string): boolean {
 export function listFiles(root: string): string[] | null {
   const result = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
   if (result.status !== 0) return null;
-  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => fs.existsSync(path.join(root, file)));
+  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => existsAsEntry(root, file));
+}
+
+/** A file or a link, even a dangling one: a link must reach the readers, which refuse it by name. */
+function existsAsEntry(root: string, file: string): boolean {
+  try { fs.lstatSync(path.join(root, file)); return true; } catch { return false; }
+}
+
+/**
+ * Untracked files that the repository's own ignore rules hide. The repository is untrusted, so a `.gitignore` it ships must
+ * not decide what is scanned: the caller adds back the ignored files that are scan inputs.
+ */
+export function listIgnoredUntracked(root: string): string[] {
+  const result = git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
+  if (result.status !== 0) return [];
+  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => existsAsEntry(root, file));
 }
 
 export interface HistoryAdd { commit: string; file: string; line: number; text: string }

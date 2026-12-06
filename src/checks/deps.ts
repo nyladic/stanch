@@ -1,26 +1,17 @@
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findTool, pathKey, trustedPath } from '../exec.js';
-import { copyEnv } from '../env.js';
+import { runTool, untrustedRoots, type ToolResult } from '../exec.js';
 import type { Ctx, Finding, Severity } from '../types.js';
 import { mk } from '../finding.js';
 import { StanchError } from '../errors.js';
 import { isRecord, parseJson } from '../parse.js';
-import { auditSnapshotPath, npmAuditFindings } from './deps-npm.js';
-import { NPM_LOCKFILE, BUN_LOCKFILE, OSV_VERSION_TIMEOUT_MS, OSV_SCAN_TIMEOUT_MS, OSV_MAX_BUFFER, OSV_IDS_SHOWN, ADVISORY_EVIDENCE_MAX_LENGTH, AUDIT_SEVERITY } from '../config.js';
+import { auditSnapshotPath, auditedLockfile, npmAuditFindings } from './deps-npm.js';
+import { LOCKFILES, TRIVY_FILES, SHRINKWRAP_NAME, NPM_LOCKFILE, BUN_LOCKFILE, OSV_VERSION_TIMEOUT_MS, OSV_SCAN_TIMEOUT_MS, OSV_MAX_BUFFER, OSV_IDS_SHOWN, ADVISORY_EVIDENCE_MAX_LENGTH, AUDIT_SEVERITY } from '../config.js';
 import { emptyToUndefined } from '../text.js';
 import { collectMobile } from './mobile.js';
 
 const CHECK = 'config.dependency_advisory';
-
-// Every file osv-scanner documents, one call each. go.mod is the Go file (osv-scanner does not read go.sum). requirements.txt and pom.xml are manifests, so their versions are best effort.
-const LOCKFILES: ReadonlySet<string> = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock', 'go.mod', 'requirements.txt', 'poetry.lock', 'Pipfile.lock', 'pdm.lock', 'pylock.toml', 'uv.lock', 'Cargo.lock', 'Gemfile.lock', 'composer.lock',
-  'pom.xml', 'gradle.lockfile', 'packages.lock.json', 'packages.config', 'pubspec.lock', 'mix.lock', 'conan.lock']);
-
-// Swift and CocoaPods files osv-scanner cannot read. Trivy reads them when it is installed.
-const TRIVY_FILES: ReadonlySet<string> = new Set(['Package.resolved', 'Podfile.lock']);
 
 const TRIVY_DEFAULT_BIN = 'trivy';
 
@@ -158,7 +149,7 @@ const osvBinary = (ctx: Ctx): string => emptyToUndefined(ctx.opts.osvBin) ?? OSV
  * caller also passes the empty files by flag. A file that is a link or cannot be copied throws, and the caller reports
  * the check as not run. The folder is always removed.
  */
-function inIsolatedFolder(root: string, rel: string, run: (cwd: string, emptyFile: string) => SpawnSyncReturns<string>): SpawnSyncReturns<string> {
+function inIsolatedFolder(root: string, rel: string, run: (cwd: string, emptyFile: string) => ToolResult): ToolResult {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-scan-'));
   try {
     const from = path.join(root, rel);
@@ -190,8 +181,8 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
     return false;
   });
   if (!scannable.length) return [];
-  const binary = findTool(osvBinary(ctx), ctx.root);
-  if (binary === null || spawnSync(binary, ['--version'], { env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+  const roots = untrustedRoots(ctx.root);
+  if (runTool(osvBinary(ctx), ['--version'], roots, { cwd: ctx.root, timeout: OSV_VERSION_TIMEOUT_MS }).error) {
     ctx.tools['osvScanner'] = 'not installed';
     for (const rel of scannable) notRun(rel, 'osv-scanner is not installed, so this lockfile was not checked for advisories');
     return [];
@@ -200,9 +191,9 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
   const npmRan = ctx.tools['npmAudit'] === 'ran' || ctx.tools['npmAudit'] === 'snapshot';
   const out: Finding[] = [];
   for (const rel of scannable) {
-    let run: SpawnSyncReturns<string>;
+    let run: ToolResult;
     try {
-      run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => spawnSync(binary, ['scan', '--config', empty, '--format', 'json', '-L', rel], { cwd, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
+      run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => runTool(osvBinary(ctx), ['scan', '--config', empty, '--format', 'json', '-L', rel], roots, { cwd, timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
     } catch (error) {
       notRun(rel, `osv-scanner could not run in isolation (${isolationFailure(error)}), so this lockfile was not checked for advisories`);
       continue;
@@ -214,7 +205,7 @@ function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
       notRun(rel, 'osv-scanner returned no JSON');
       continue;
     }
-    if (npmRan && rel === NPM_LOCKFILE) continue; // npm audit covers only the root lockfile; nested ones keep their osv findings
+    if (npmRan && rel === auditedLockfile(ctx.root)) continue; // npm audit covers only the root lockfile it read; nested ones and the one it ignored keep their osv findings
     for (const pkg of packages) {
       const finding = osvFinding(ctx, pkg, rel);
       if (finding) out.push(finding);
@@ -249,13 +240,11 @@ function parseTrivyReport(text: string): OsvPackage[] | null {
   return [...byPackage.values()];
 }
 
-/** The environment for a scanner: PATH holds only folders outside the scanned project. */
-const toolEnv = (root: string): Record<string, string> => ({ ...copyEnv(), [pathKey()]: trustedPath(root) });
-
 function trivyFindings(ctx: Ctx, files: string[]): Finding[] {
   const notRun = (rel: string, message: string): number => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}` });
-  const binary = findTool(emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN, ctx.root);
-  if (binary === null || spawnSync(binary, ['--version'], { env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_VERSION_TIMEOUT_MS }).error) {
+  const roots = untrustedRoots(ctx.root);
+  const trivy = emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN;
+  if (runTool(trivy, ['--version'], roots, { cwd: ctx.root, timeout: OSV_VERSION_TIMEOUT_MS }).error) {
     ctx.tools['trivy'] = 'not installed';
     for (const rel of files) notRun(rel, 'osv-scanner cannot read it and Trivy is not installed');
     return [];
@@ -263,9 +252,9 @@ function trivyFindings(ctx: Ctx, files: string[]): Finding[] {
   ctx.tools['trivy'] = 'ran';
   const out: Finding[] = [];
   for (const rel of files) {
-    let run: SpawnSyncReturns<string>;
+    let run: ToolResult;
     try {
-      run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => spawnSync(binary, ['fs', '--config', empty, '--ignorefile', empty, '--scanners', 'vuln', '--format', 'json', '--quiet', rel], { cwd, env: toolEnv(ctx.root), encoding: 'utf8', timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
+      run = inIsolatedFolder(ctx.root, rel, (cwd, empty) => runTool(trivy, ['fs', '--config', empty, '--ignorefile', empty, '--scanners', 'vuln', '--format', 'json', '--quiet', rel], roots, { cwd, timeout: OSV_SCAN_TIMEOUT_MS, maxBuffer: OSV_MAX_BUFFER }));
     } catch (error) {
       notRun(rel, `trivy could not run in isolation (${isolationFailure(error)})`);
       continue;
@@ -296,7 +285,7 @@ export function advisories(ctx: Ctx): Finding[] {
   // No package.json means there is no dependency list to audit: not applicable, which is different from skipped.
   const all = unlockedManifests(ctx.allPaths, wrapperGradle(ctx));
   const unlocked = all.filter((entry) => !entry.byHand);
-  if (!ctx.byRel.has('package.json') && !unlocked.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)))) { markNotApplicable(ctx); return []; }
+  if (!ctx.byRel.has('package.json') && !unlocked.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)) || rel === SHRINKWRAP_NAME)) { markNotApplicable(ctx); return []; }
   if (ctx.opts.audit === false) {
     ctx.tools['npmAudit'] = 'skipped: disabled';
     ctx.tools['osvScanner'] = 'skipped: disabled';
@@ -308,7 +297,7 @@ export function advisories(ctx: Ctx): Finding[] {
   const lockfiles = ctx.allPaths.filter((rel) => LOCKFILES.has(base(rel)));
   const trivyFiles = ctx.allPaths.filter((rel) => TRIVY_FILES.has(base(rel)));
   const snapshot = auditSnapshotPath(ctx);
-  if (!lockfiles.length && !trivyFiles.length && !snapshot) {
+  if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
     ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
     if (ctx.byRel.has('package.json')) ctx.notRun.push({ check: CHECK, why: NO_LOCKFILE_NOTE });
     for (const { rel, why } of unlocked) if (rel !== 'package.json' || !ctx.byRel.has('package.json')) ctx.notRun.push({ check: CHECK, why });
@@ -316,10 +305,11 @@ export function advisories(ctx: Ctx): Finding[] {
   }
   for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) ctx.notRun.push({ check: CHECK, why });
   const out: Finding[] = [];
-  if (lockfiles.includes(NPM_LOCKFILE) || snapshot) out.push(...npmAuditFindings(ctx));
+  if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot) out.push(...npmAuditFindings(ctx));
   else ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
   const npmOk = ctx.tools['npmAudit'] === 'ran' || ctx.tools['npmAudit'] === 'snapshot';
-  const rest = lockfiles.filter((rel) => rel !== NPM_LOCKFILE || !npmOk);
+  const audited = auditedLockfile(ctx.root);
+  const rest = lockfiles.filter((rel) => rel !== audited || !npmOk);
   if (rest.length) out.push(...osvFindings(ctx, rest));
   if (trivyFiles.length) out.push(...trivyFindings(ctx, trivyFiles));
   return out;

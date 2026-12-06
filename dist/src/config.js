@@ -68,6 +68,7 @@ export const MEDIUM_RANK = 1;
 export const NPM_AUDIT_TIMEOUT_MS = 90000;
 export const AUDIT_MAX_BUFFER = 64 * 1024 * 1024;
 export const LOCKFILE_NAME = 'package-lock.json';
+export const SHRINKWRAP_NAME = 'npm-shrinkwrap.json';
 export const PACKAGE_JSON = 'package.json';
 export const ERROR_SUMMARY_LENGTH = 120;
 export const IDS_SHOWN = 8;
@@ -224,3 +225,8 @@ export const WINDOW_LINES = 3;
 export const BIG_APP_FILES = 150;
 /** A review batch is one message of at most this many foreground subagents. */
 export const BATCH_MAX = 6;
+// Every file osv-scanner documents, one call each. go.mod is the Go file (osv-scanner does not read go.sum). requirements.txt and pom.xml are manifests, so their versions are best effort.
+export const LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock', 'go.mod', 'requirements.txt', 'poetry.lock', 'Pipfile.lock', 'pdm.lock', 'pylock.toml', 'uv.lock', 'Cargo.lock', 'Gemfile.lock', 'composer.lock',
+    'pom.xml', 'gradle.lockfile', 'packages.lock.json', 'packages.config', 'pubspec.lock', 'mix.lock', 'conan.lock']);
+// Swift and CocoaPods files osv-scanner cannot read. Trivy reads them when it is installed.
+export const TRIVY_FILES = new Set(['Package.resolved', 'Podfile.lock']);

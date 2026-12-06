@@ -1,9 +1,7 @@
 // Reads `npm audit` (or a saved copy of its JSON) and turns each vulnerable package into a finding.
-import { spawnSync } from 'node:child_process';
-import type { SpawnSyncReturns } from 'node:child_process';
 import os from 'node:os';
-import { findTool, npmLauncher, pathKey, trustedPath } from '../exec.js';
-import { copyEnv, readEnv } from '../env.js';
+import { runTool, untrustedRoots, type ToolResult } from '../exec.js';
+import { readEnv } from '../env.js';
 import { AUDIT_SNAPSHOT_ENV } from '../config.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +12,7 @@ import { ERROR_CODES, StanchError } from '../errors.js';
 import { isRecord, parseJson } from '../parse.js';
 import { compareVersions, formatVersion, parseVersion, patchedFrom } from './deps-version.js';
 import type { Version } from './deps-version.js';
-import { AUDIT_SEVERITY, MEDIUM_RANK, NPM_AUDIT_TIMEOUT_MS, AUDIT_MAX_BUFFER, LOCKFILE_NAME, PACKAGE_JSON, ERROR_SUMMARY_LENGTH, IDS_SHOWN, TITLES_SHOWN, AFFECTED_SHOWN } from '../config.js';
+import { SHRINKWRAP_NAME, AUDIT_SEVERITY, MEDIUM_RANK, NPM_AUDIT_TIMEOUT_MS, AUDIT_MAX_BUFFER, LOCKFILE_NAME, PACKAGE_JSON, ERROR_SUMMARY_LENGTH, IDS_SHOWN, TITLES_SHOWN, AFFECTED_SHOWN } from '../config.js';
 import { emptyToUndefined, errorDetail } from '../text.js';
 
 const NPM_AUDIT_ARGS = ['audit', '--json', '--package-lock-only'] as const;
@@ -89,8 +87,13 @@ function failAudit(ctx: Ctx, message: string): Finding[] {
   return [];
 }
 
-/** What npm audit needs from the project. Nothing else is copied, least of all a `.npmrc`. */
-const AUDIT_INPUTS = [PACKAGE_JSON, LOCKFILE_NAME, 'npm-shrinkwrap.json'] as const;
+/**
+ * The one lockfile npm reads: `npm-shrinkwrap.json` takes precedence over `package-lock.json` when both exist. A link counts
+ * as present, so it is refused by name rather than skipped for the other file.
+ */
+export function auditedLockfile(root: string): string {
+  try { fs.lstatSync(path.join(root, SHRINKWRAP_NAME)); return SHRINKWRAP_NAME; } catch { return LOCKFILE_NAME; }
+}
 
 /**
  * Run `run` in a fresh folder that holds copies of package.json and the lockfile and an empty project `.npmrc`. npm reads a
@@ -101,7 +104,8 @@ const AUDIT_INPUTS = [PACKAGE_JSON, LOCKFILE_NAME, 'npm-shrinkwrap.json'] as con
 export function auditInIsolation<T>(root: string, run: (cwd: string) => T): T {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-npm-audit-'));
   try {
-    for (const name of AUDIT_INPUTS) {
+    // Only package.json and the one lockfile npm reads are copied, never a `.npmrc` and never the lockfile npm would ignore.
+    for (const name of [PACKAGE_JSON, auditedLockfile(root)]) {
       const from = path.join(root, name);
       let stat: fs.Stats;
       try { stat = fs.lstatSync(from); } catch { continue; }
@@ -129,14 +133,9 @@ function readAuditText(ctx: Ctx, snapshot: string | undefined): string | null {
       return null;
     }
   }
-  const launcher = npmLauncher(findTool(emptyToUndefined(ctx.opts.npmBin) ?? 'npm', ctx.root));
-  if (launcher.file === undefined) {
-    failAudit(ctx, `npm audit could not run: ${launcher.reason}`);
-    return null;
-  }
-  let result: SpawnSyncReturns<string>;
+  let result: ToolResult;
   try {
-    result = auditInIsolation(ctx.root, (cwd) => spawnSync(launcher.file, [...launcher.prefix, ...NPM_AUDIT_ARGS], { cwd, encoding: 'utf8', timeout: NPM_AUDIT_TIMEOUT_MS, maxBuffer: AUDIT_MAX_BUFFER, env: { ...copyEnv(), [pathKey()]: trustedPath(ctx.root) } }));
+    result = auditInIsolation(ctx.root, (cwd) => runTool(emptyToUndefined(ctx.opts.npmBin) ?? 'npm', [...NPM_AUDIT_ARGS], untrustedRoots(ctx.root), { cwd, timeout: NPM_AUDIT_TIMEOUT_MS, maxBuffer: AUDIT_MAX_BUFFER }));
   } catch (error) {
     failAudit(ctx, `npm audit could not run: ${error instanceof StanchError ? error.message : errorDetail(error)}`);
     return null;
@@ -146,6 +145,7 @@ function readAuditText(ctx: Ctx, snapshot: string | undefined): string | null {
     return null;
   }
   ctx.tools['npmAudit'] = 'ran';
+  ctx.tools['npmAuditLockfile'] = auditedLockfile(ctx.root);
   return result.stdout;
 }
 
@@ -158,7 +158,7 @@ const UNKNOWN_LOCK: LockInfo = { version: null, dev: null };
 function readLockPackages(root: string): Map<string, { version: string | undefined; dev: unknown }> | null {
   let json: unknown;
   try {
-    json = parseJson(fs.readFileSync(path.join(root, LOCKFILE_NAME), 'utf8'));
+    json = parseJson(fs.readFileSync(path.join(root, auditedLockfile(root)), 'utf8'));
   } catch (error) {
     // No readable lockfile only means the lookup has no answers; the advisory then falls back to package.json.
     if (error instanceof StanchError || error instanceof Error) return null;
