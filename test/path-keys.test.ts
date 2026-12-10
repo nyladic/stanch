@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
 import { aiEnv, repo, PASSES, BUILT, ROOT, type Raw } from './helpers.js';
+import { tempDir } from './helpers.js';
 
-const SNAP = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'audit.json');
+const SNAP = path.join(tempDir('snap'), 'audit.json');
 fs.writeFileSync(SNAP, JSON.stringify({ vulnerabilities: {} }));
 const opts = { history: true, auditSnapshot: SNAP } as const;
 // every word the secret key rule reacts to, as a folder or file name

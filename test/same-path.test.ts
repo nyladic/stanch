@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { canonicalPath, isSamePath } from '../src/paths.js';
 import { isTopLevel } from '../src/git.js';
-import { repo } from './helpers.js';
+import { repo, tempDir } from './helpers.js';
 
 test('windows paths match across slash style, drive letter case and trailing separators', () => {
   const same = (a: string, b: string): boolean => isSamePath(a, b, path.win32);
@@ -21,7 +20,7 @@ test('posix paths stay case sensitive', () => {
 });
 
 test('canonicalPath resolves a link and a relative segment to the real folder', () => {
-  const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-canon-')));
+  const real = fs.realpathSync.native(tempDir('canon'));
   fs.mkdirSync(path.join(real, 'a'));
   const link = path.join(real, 'link');
   try { fs.symlinkSync(path.join(real, 'a'), link, 'dir'); } catch { return; }
@@ -31,7 +30,7 @@ test('canonicalPath resolves a link and a relative segment to the real folder', 
 
 test('isTopLevel accepts the same repository root spelled through a link or a trailing slash', () => {
   const dir = repo({ 'a.txt': 'x\n' }, { git: true });
-  const link = `${dir}-link`;
+  const link = path.join(tempDir('link'), 'link');
   try { fs.symlinkSync(dir, link, 'dir'); } catch { return; }
   assert.ok(isTopLevel(dir));
   assert.ok(isTopLevel(`${dir}${path.sep}`));

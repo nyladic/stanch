@@ -3,14 +3,14 @@ import { STRIPE_LIVE_ALPHABET, STRIPE_LIVE_CANARY } from './fake-secrets.js';
 import { BUILT, type Raw } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fxFilled } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 const bin = path.join(BUILT, 'bin/stanch.js');
 function copyFx(name: Raw) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-cli-'));
+  const d = tempDir('cli');
   fs.cpSync(fxFilled(name), d, { recursive: true });
   return d;
 }

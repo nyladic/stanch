@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
 import { open } from '../src/store/index.js';
 import { missingShards } from '../src/plan.js';
 import { f, aiEnv, repo, PASSES, BUILT, type Raw } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const ten = (i: number): string => Array.from({ length: 10 }, (_, k) => `// stripe line ${k + 1} of module ${i}`).join('\n') + '\n';
@@ -20,7 +20,7 @@ function app(): Record<string, string> {
   files['lib/m06.ts'] = "import { v2 } from './m02';\n" + ten(6) + 'export const v6 = v2;\n';
   return files;
 }
-const SNAP = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'audit.json');
+const SNAP = path.join(tempDir('snap'), 'audit.json');
 fs.writeFileSync(SNAP, JSON.stringify({ vulnerabilities: {} }));
 // a scan with every deterministic check run, so a full run can be complete
 const scanOpts = { history: true, auditSnapshot: SNAP } as const;

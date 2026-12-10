@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scan, writeOutputs } from '../src/scan.js';
@@ -17,6 +16,7 @@ import { decide } from '../src/hooks/fix-guard.js';
 import type { Raw } from './helpers.js';
 import { repo, f, aiEnv } from './helpers.js';
 import { fakeStore, finding } from './fake-store.js';
+import { tempDir } from './helpers.js';
 
 // the flow results are a union of ok and failure shapes; the tests read either side, so they are typed loosely here
 const prepare = (...a: Parameters<typeof prepare0>): Promise<Raw> => prepare0(...a);
@@ -25,7 +25,7 @@ const verify = (...a: Parameters<typeof verify0>): Promise<Raw> => verify0(...a)
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const LOCK = '{"name":"x","lockfileVersion":3,"packages":{}}';
-const snap = () => { const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
+const snap = () => { const p = path.join(tempDir('snap'), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
 const git = (d: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: d, encoding: 'utf8' });
 const read = (dir: string, rel: string) => { try { return fs.readFileSync(path.join(dir, '.stanch', rel), 'utf8'); } catch { return ''; } };
 
@@ -164,7 +164,7 @@ const unfinishedCoverage = (name: string, files: Raw, opts: Raw, check: string) 
 unfinishedCoverage('no lockfile', { 'package-lock.json': null }, { scanOpts: { auditSnapshot: undefined } }, 'config.dependency_advisory');
 unfinishedCoverage('--no-audit', {}, { scanOpts: { audit: false } }, 'config.dependency_advisory');
 unfinishedCoverage('an unsupported lockfile', { 'package-lock.json': null, 'bun.lockb': 'x' }, { scanOpts: { auditSnapshot: undefined } }, 'config.dependency_advisory');
-unfinishedCoverage('an audit failure', {}, { scanOpts: { auditSnapshot: path.join(os.tmpdir(), 'no-such-snapshot.json') } }, 'config.dependency_advisory');
+unfinishedCoverage('an audit failure', {}, { scanOpts: { auditSnapshot: path.join(tempDir('f'), 'no-such-snapshot.json') } }, 'config.dependency_advisory');
 unfinishedCoverage('a non-git folder', {}, { git: false }, 'secrets.key_in_history');
 unfinishedCoverage('a repository subdirectory', {}, { root: 'sub' }, 'secrets.key_in_history');
 unfinishedCoverage('--no-history', {}, { scanOpts: { history: false } }, 'secrets.key_in_history');
@@ -287,7 +287,7 @@ test('scope: on a case-insensitive system the path is compared as git spells it'
 
 // ---- 8. guard activates only for a real in-progress Stanch fix --------------------------------------------
 test('guard: a folder under .stanch-worktrees that is not a Stanch fix is left alone', () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-g-'));
+  const base = tempDir('g');
   const wt = path.join(base, '.stanch-worktrees', 'other'); fs.mkdirSync(wt, { recursive: true });
   const w = (file: string) => decide({ cwd: wt, tool_name: 'Write', tool_input: { file_path: path.join(wt, file) } });
   assert.equal(w('src/a.ts'), null);

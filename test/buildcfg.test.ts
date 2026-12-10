@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { scan } from '../src/scan.js';
 import { repo, type Raw } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const run = (files: Raw, opts = {}) => scan(repo({ 'package.json': PKG, ...files }), { audit: false, history: false, ...opts });
@@ -102,7 +102,7 @@ test('definer: a single-row lookup by an unguessable token is public by design (
 });
 
 const lock = (deps: Raw) => JSON.stringify({ name: 'x', lockfileVersion: 3, packages: { '': {}, ...Object.fromEntries(deps.map((d: Raw) => [`node_modules/${d}`, { version: '1.0.0' }])) } });
-const snapFor = (names: Raw) => { const p = path.join(os.tmpdir(), `snap-${process.pid}-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify({ vulnerabilities: Object.fromEntries(names.map((n: Raw) => [n, { name: n, severity: 'high', isDirect: true, range: '<9', via: [{ source: 1, name: n, title: 'bad', url: 'https://github.com/advisories/GHSA-aaaa-bbbb-cccc', severity: 'high' }] }])) })); return p; };
+const snapFor = (names: Raw) => { const p = path.join(tempDir('f'), `snap-${process.pid}-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify({ vulnerabilities: Object.fromEntries(names.map((n: Raw) => [n, { name: n, severity: 'high', isDirect: true, range: '<9', via: [{ source: 1, name: n, title: 'bad', url: 'https://github.com/advisories/GHSA-aaaa-bbbb-cccc', severity: 'high' }] }])) })); return p; };
 test('advisories: build-time-only packages are at most medium, runtime-imported ones stay high', () => {
   const names = ['zod', 'postcss', 'eslint', 'typescript', 'left-pad', 'lodash'];
   const r = scan(repo({
