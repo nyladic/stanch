@@ -91,7 +91,7 @@ Some AI findings are capped. A finding that says a route lacks authentication an
 
 ## The findings memory
 
-Findings are remembered between runs in `.stanch/state.json`, with every change appended to `.stanch/events.jsonl`.
+Findings are remembered between runs in `.stanch/state.json`, with every change appended to `.stanch/events.jsonl`. The commit id stored there, and the base commit in a fix scope, can come from the scanned repository, so Stanch hands either to git only when it is a full commit id of 40 or 64 hex characters. Anything else is ignored for rename tracking and refused in a fix scope. This stops a stored value such as `--output=<path>` from being read by git as an option. Stanch does not pass `--end-of-options`, because it needs git 2.24 and Stanch states no minimum git version.
 
 Ids look like `S-001` and are never reused. A finding keeps its id when its key matches. The key is built from the check id, the check version, the resource, a hash of the matched text and an occurrence number. The file path is not part of the key, so a finding follows a file that is renamed in git or whose old path no longer exists. When Stanch cannot tell, it makes a new id and flags the old one as possibly moved. A finding found only by an AI pass has no stable matched text, so a model that quotes different lines on a rerun can produce a new id.
 

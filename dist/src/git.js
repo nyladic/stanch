@@ -7,6 +7,7 @@ import { canonicalPath, isSamePath } from './paths.js';
 import { GIT_DEFAULTS, MAX_HISTORY_LINE_LENGTH, MAX_HISTORY_ERROR_LENGTH } from './config.js';
 import { GIT_GIT_TIMEOUTS_MS } from './config.js';
 import { maskThenCut } from './secret.js';
+import { isObjectId } from './ids.js';
 /** Git settings that keep output stable and stop a repository's own config from running programs. */
 const GIT_SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false'];
 /** Lock files and bundles whose added lines are noise, not secrets someone typed. */
@@ -82,7 +83,12 @@ function parseAdditions(log) {
     }
     return adds;
 }
-/** Files renamed since `previousHead`, plus staged renames, as old path to new path. Empty outside a repo. */
+/**
+ * Files renamed since `previousHead`, plus staged renames, as old path to new path. Empty outside a repo.
+ * `previousHead` comes from the findings memory under .stanch, which the scanned repository can supply, so it is used only
+ * when it is a full object id. A value such as `--output=<path>` would otherwise make git write a file. Stanch states no
+ * minimum git version, and `--end-of-options` needs git 2.24, so the check is the guard and the flag is not used.
+ */
 export function renamesSince(dir, previousHead) {
     const renames = {};
     const collect = (args) => {
@@ -95,7 +101,7 @@ export function renamesSince(dir, previousHead) {
                 renames[from] = to;
         }
     };
-    if (previousHead)
+    if (isObjectId(previousHead))
         collect(['diff', '-M', '--name-status', previousHead, 'HEAD']);
     collect(['diff', '-M', '--name-status', '--cached']);
     return renames;

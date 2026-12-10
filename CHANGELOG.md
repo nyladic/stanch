@@ -4,6 +4,7 @@
 
 1. Done check. Keep a `PROMISES.md` listing what your app must do, and when Claude says the work is done, Stanch asks once for a fresh, read-only check of that list. `/stanch:done` writes the first draft and runs the check by hand. Why: an AI often says done while a feature is not connected to anything. Projects without a `PROMISES.md` see no change.
 2. Fix: `stanch status` with no findings recorded now says `Run /stanch:check first.` Why: it said `Run stanch report first.`, but `stanch report` only builds a report from a check that already ran, and the status skill tells the user to run `/stanch:check`.
+1. Fix: a commit id read from `.stanch` is used by git only when it is a full commit id of 40 or 64 hex characters, in rename tracking and in a fix scope's base. Why: the findings memory can come from the scanned repository, and a stored head such as `--output=<path>` made `git diff` write a file. Other values go to git after `--` or as paths, and the other git calls take ids Stanch read from git itself.
 
 ## [0.3.0] - 2026-12-04
 
