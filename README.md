@@ -10,9 +10,12 @@
 <a href="https://github.com/nyladic/stanch/actions/workflows/test.yml"><img alt="CI" src="https://github.com/nyladic/stanch/actions/workflows/test.yml/badge.svg"></a>
 </p>
 
-Stanch checks an app before you launch it. It looks for leaked keys, open databases, unchecked admin routes and broken customer flows, then explains findings plainly. Stanch is a free, open source Claude Code plugin and is still early.
+Stanch is a free, open source Claude Code plugin with two checks.
 
-We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A separate agent scored them. Stanch alone caught 92.5 percent, Codex alone 88 percent, and both together 97 percent. See [the full results and method](docs/results.md).
+1. **Before launch.** It looks for leaked keys, open databases, unchecked admin routes and broken customer flows, and explains them plainly.
+2. **While you build.** When Claude says it is done, it checks that everything your app should do is really connected.
+
+Stanch is early. It can miss problems and it can be wrong.
 
 ![A Stanch report on go-app, a made-up test app](assets/report.png)
 
@@ -47,21 +50,20 @@ See the [reference](docs/reference.md#re-check-estimate-and-progress) for `estim
 
 ## Done check
 
-An AI can say "done" when a feature is not connected to anything. Run `/stanch:done` once to make a `PROMISES.md`, a plain list of what your app must do. After that, when Claude says it is done, Stanch has a fresh agent check the list against the code and Claude shows you what is unwired. It runs at most once per change and uses your own Claude plan. The app is not run, so it never says a feature works. Delete `PROMISES.md` to turn it off. [How it works](docs/done-check.md).
+An AI can say "done" when a feature is not connected to anything.
 
-![Claude says done, then Stanch checks the list and finds eight unwired features](docs/done-check.gif)
+1. Run `/stanch:done` once. It writes `PROMISES.md`, a plain list of what your app should do. Edit it as you like.
+2. After that, when Claude says it is done, a second agent reads your code against the list, and Claude tells you what is not connected.
 
-A replay of a real run on a test app with eight hidden faults, sped up. Without Stanch the same task mentioned one of the eight.
+It asks at most once per change. It uses your own Claude plan and adds about a minute. Your app is not run, so it never says a feature works. Delete `PROMISES.md` to turn it off. See [how it works](docs/done-check.md).
+
+![A real terminal recording of the done check finding eight unconnected features in a test app](docs/done-check.gif)
+
+A real recording on a test app with eight planted faults. The waiting time is cut short.
 
 ## Works with our other tools
 
-Nyladic Labs makes three tools that work together.
-
-1. Tabstop keeps where each project stopped, across your Claude Code and Codex sessions.
-2. Connect brings Tabstop's state, and the files you allow, into claude.ai and ChatGPT.
-3. Stanch checks an app before you launch it.
-
-You are reading about Stanch. Writing findings into Tabstop notes is planned, and it is not built yet. Stanch works on its own.
+[Tabstop](https://github.com/nyladic/tabstop) keeps where each project stopped. The two work on their own.
 
 ## Privacy
 
@@ -74,7 +76,7 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 
 1. Stanch reads project files and git history. It cannot inspect your running app's settings or environment. It does not run or attack your app.
 2. Stanch can review 14 languages, and 8 are tested. See the [language table](docs/languages.md) for coverage.
-3. The benchmark apps are our own, and planted bugs are blunter than real ones. We have no study on real apps yet.
+3. On 8 test apps we made ourselves, a full check caught about 9 of every 10 planted bugs. Real bugs are harder to find, and we have not measured real apps yet. See [the results](docs/results.md).
 4. A go means the check finished without a blocker. AI review can miss things and can be wrong.
 
 ## Updating
