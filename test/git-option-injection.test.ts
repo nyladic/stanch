@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempDir } from './helpers.js';
 import { spawnSync } from 'node:child_process';
 import { renamesSince, currentHead } from '../src/git.js';
 import { isObjectId } from '../src/ids.js';
@@ -18,7 +18,7 @@ const sh = (cwd: string, ...args: string[]): string => {
   return r.stdout.trim();
 };
 function repo(): string {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-gitopt-'));
+  const d = tempDir('gitopt');
   sh(d, 'init', '-q');
   fs.writeFileSync(path.join(d, 'a.txt'), 'one\n');
   sh(d, 'add', 'a.txt');
@@ -27,7 +27,7 @@ function repo(): string {
   sh(d, 'commit', '-q', '-m', 'rename');
   return d;
 }
-const outside = (): string => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-gitopt-out-')), 'planted.txt');
+const outside = (): string => path.join(tempDir('gitopt-out'), 'planted.txt');
 
 test('a stored head that is an option writes no file and reads no renames', () => {
   const d = repo();

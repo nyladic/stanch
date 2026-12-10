@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempDir } from '../helpers.js';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { scan } from '../../src/scan.js';
@@ -52,7 +52,7 @@ if (!isMainThread) {
 
 if (isMainThread) {
   test('a scan of adversarial files, and the masker, grow linearly from 5,000 to 50,000 characters', { timeout: 600_000 }, async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-adv-'));
+    const dir = tempDir('adv');
     try {
       const names = Object.keys(pieces(SIZE));
       const slow: string[] = [];
