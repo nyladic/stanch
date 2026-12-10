@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 1. Done check. Keep a `PROMISES.md` listing what your app must do, and when Claude says the work is done, Stanch asks once for a fresh, read-only check of that list. `/stanch:done` writes the first draft and runs the check by hand. Why: an AI often says done while a feature is not connected to anything. Projects without a `PROMISES.md` see no change.
+2. Fix: `stanch status` with no findings recorded now says `Run /stanch:check first.` Why: it said `Run stanch report first.`, but `stanch report` only builds a report from a check that already ran, and the status skill tells the user to run `/stanch:check`.
 
 ## [0.3.0] - 2026-12-04
 
