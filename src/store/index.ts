@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { maskSecrets } from '../secret.js';
 import { FILES, MODES, STANCH_DIR } from '../config.js';
 import { ERROR_CODES, StanchError } from '../errors.js';
-import { privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
+import { appendPrivate, assertStanchTree, NOFOLLOW, privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { parseStoreState } from '../parse.js';
 
@@ -95,7 +95,7 @@ interface Journal {
 
 function createJournal(eventsFile: string): Journal {
   const event = (body: EventBody): void => {
-    fs.appendFileSync(eventsFile, JSON.stringify({ t: new Date().toISOString(), ...body }) + '\n', { mode: MODES.file });
+    appendPrivate(eventsFile, JSON.stringify({ t: new Date().toISOString(), ...body }) + '\n');
   };
   const move = (record: StoredFinding, to: Status, why: string, by = 'system'): void => {
     event({ id: record.id, type: 'status', from: record.status, to, why, by });
@@ -109,7 +109,7 @@ const busyLock = (dir: string, pid: number): StanchError =>
 
 function createLockFile(lockFile: string): boolean {
   try {
-    const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, MODES.file);
+    const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | NOFOLLOW, MODES.file);
     fs.writeSync(fd, String(process.pid));
     fs.closeSync(fd);
     return true;
@@ -195,6 +195,7 @@ function loadOrRelease(stateFile: string, release: () => void): StoreState {
  */
 export function open(dir: string, { readonly = false }: { readonly?: boolean } = {}): Store {
   const stanchDir = path.join(dir, STANCH_DIR);
+  assertStanchTree(dir);
   const stateFile = path.join(stanchDir, FILES.state);
   const lockFile = path.join(stanchDir, FILES.lock);
   const journal = createJournal(path.join(stanchDir, FILES.events));

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readInside, sizeInside } from './fsutil.js';
 import { listFiles, listIgnoredUntracked } from './git.js';
 import { Masker } from './mask.js';
 import { toPosix } from './paths.js';
@@ -119,9 +120,8 @@ function readSources(root: string, listed: string[], generated: Map<string, numb
     if (isGeneratedName(rel)) { excluded.push({ path: rel, why: GENERATED_REASON }); continue; }
     let buf: Buffer;
     try {
-      const st = fs.statSync(path.join(root, rel));
-      if (st.size > MAX_BYTES) { excluded.push({ path: rel, why: `larger than ${MAX_BYTES} bytes` }); continue; }
-      buf = fs.readFileSync(path.join(root, rel));
+      if (sizeInside(root, rel) > MAX_BYTES) { excluded.push({ path: rel, why: `larger than ${MAX_BYTES} bytes` }); continue; }
+      buf = readInside(root, rel, MAX_BYTES);
     } catch { errors.push(`cannot read ${rel}`); excluded.push({ path: rel, why: 'unreadable' }); continue; }
     if (buf.subarray(0, BINARY_SNIFF_BYTES).includes(0)) { countBinary(ext || 'bin'); continue; }
     const text = withUnixLineEndings(buf.toString('utf8'));

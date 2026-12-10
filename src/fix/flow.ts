@@ -8,7 +8,7 @@ import { Masker } from '../mask.js';
 import { secretLabels } from '../secret.js';
 import { closestIds, isSafeId } from '../ids.js';
 import { asText, collapse } from '../text.js';
-import { canonicalPath } from '../paths.js';
+import { canonicalPath, isSamePath } from '../paths.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
 import { privateDir, harden, readJsonFile, writeJsonFile } from '../fsutil.js';
 import { open as openStore } from '../store/index.js';
@@ -72,6 +72,21 @@ const closeStore = async (store: FixStore, own: boolean): Promise<void> => { if 
 function findWorktree(dir: string, id: string): string {
   const resolved = path.resolve(dir);
   return fs.existsSync(fixFile(resolved, FIX_FILES.scope)) ? resolved : worktreePath(resolved, id);
+}
+
+/**
+ * `.stanch-fix/scope.json` is written by the repository's own worktree, so its `projectDir` is untrusted. It is accepted only
+ * when it names the folder this command was started for (or, for a command started inside the worktree, the folder whose
+ * prepared worktree this is). Null when it does, else the reason. Every use of `scope.projectDir` goes through this first.
+ */
+export function scopeProjectProblem(dir: string, worktree: string, scope: FixScope, id: string): string | null {
+  try {
+    const project = canonicalPath(scope.projectDir);
+    if (scope.id !== id) return `its scope is for ${mask(scope.id)}`;
+    if (!isSamePath(canonicalPath(worktreePath(project, id)), canonicalPath(worktree))) return 'its scope names a project folder that does not own it';
+    if (path.resolve(dir) !== path.resolve(worktree) && !isSamePath(project, canonicalPath(dir))) return 'its scope names another project folder than the one you are in';
+    return null;
+  } catch { return 'its scope names a project folder that does not exist'; }
 }
 
 export function rotationSteps(finding: StoredFinding): string {
@@ -280,6 +295,8 @@ export async function finish(dir: string, id: string, { store, scan: scanFn = sc
   const worktree = findWorktree(dir, id);
   let scope: FixScope;
   try { scope = readScope(worktree); } catch { return fail(`no fix worktree for ${id} (run fix-prepare first)`); }
+  const refused = scopeProjectProblem(dir, worktree, scope, id);
+  if (refused !== null) return fail(`${worktree} was not used: ${refused}, so Stanch stopped without reading or writing there.`);
   const own = !store;
   const active = store ?? loadStore(scope.projectDir);
   try { return await finishFinding(active, worktree, scope, id, scanFn); } finally { await closeStore(active, own); }
@@ -341,6 +358,8 @@ export async function verify(dir: string, id: string, { store }: { store?: FixSt
   const worktree = findWorktree(dir, id);
   let scope: FixScope;
   try { scope = readScope(worktree); } catch { return fail(`no fix worktree for ${id}`); }
+  const refused = scopeProjectProblem(dir, worktree, scope, id);
+  if (refused !== null) return fail(`${worktree} was not used: ${refused}, so Stanch stopped without reading or writing there.`);
   const own = !store;
   const active = store ?? loadStore(scope.projectDir);
   try { return await verifyFinding(active, worktree, scope, id); } finally { await closeStore(active, own); }

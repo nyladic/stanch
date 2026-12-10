@@ -1,11 +1,10 @@
 // Re-check: what changed since the last complete full run, and what that run's review still covers.
 // Hashes are of file bytes, not of git, so an uncommitted edit counts as a change.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { FILES, AI_PASSES, RECHECK_MAX_SHARE, WINDOW_LINES } from './config.js';
 import { readMaskedValue } from './envelope.js';
-import { privateFile } from './fsutil.js';
+import { privateFile, readInside } from './fsutil.js';
 import { shard } from './plan.js';
 import { isRecord } from './parse.js';
 import { ownGet, ownSet } from './text.js';
@@ -22,14 +21,16 @@ export const toMap = (records: readonly PathHash[]): Record<string, string> => O
 /** sha256 of the bytes of each file that can be read, by path. */
 export function hashFiles(root: string, rels: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const rel of rels) { try { ownSet(out, rel, sha256(fs.readFileSync(path.join(root, rel)))); } catch { /* a missing file has no hash */ } }
+  for (const rel of rels) {
+    try { ownSet(out, rel, sha256(readInside(root, rel))); } catch { /* outside the repo, a link or a missing file has no hash */ }
+  }
   return out;
 }
 
 /** sha256 of the lines around `line`, or null when the file cannot be read. */
 export function windowHash(root: string, file: string, line: number): string | null {
   try {
-    const lines = fs.readFileSync(path.join(root, file), 'utf8').split('\n');
+    const lines = readInside(root, file).toString('utf8').split('\n');
     return sha256(lines.slice(Math.max(0, line - 1 - WINDOW_LINES), line + WINDOW_LINES).join('\n'));
   } catch { return null; }
 }

@@ -1,0 +1,113 @@
+// The scanned repository is attacker-controlled. Every read of a repo file goes through openInside, and a fix scope never
+// names a folder it was not started for. Each case plants a canary outside the repo and asserts it is never seen.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { STRIPE_LIVE_CANARY } from './fake-secrets.js';
+import { scan } from '../src/scan.js';
+import { computeFingerprint } from '../src/fingerprint.js';
+import { listFiles } from '../src/git.js';
+import { openInside, readInside } from '../src/fsutil.js';
+import { finish, verify } from '../src/fix/flow.js';
+import { ROOT } from './helpers.js';
+
+const skip = process.platform === 'win32' && 'making a symlink needs a privilege on Windows';
+const tmp = (name: string): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${name}-`)));
+const git = (dir: string, ...args: string[]): void => { execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' }); };
+
+function outside(): string {
+  const d = tmp('out');
+  fs.writeFileSync(path.join(d, 'secret.js'), `const k = "${STRIPE_LIVE_CANARY}";\n`);
+  fs.writeFileSync(path.join(d, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"node_modules/evil":{"version":"1.0.0"}}}');
+  fs.mkdirSync(path.join(d, 'sub'));
+  fs.writeFileSync(path.join(d, 'sub', 'deep.js'), `const k = "${STRIPE_LIVE_CANARY}";\n`);
+  return d;
+}
+
+function repoWithLinks(out: string): string {
+  const d = tmp('repo');
+  fs.writeFileSync(path.join(d, 'package.json'), '{"name":"p","version":"1.0.0"}\n');
+  fs.writeFileSync(path.join(d, 'index.js'), 'console.log(1);\n');
+  fs.symlinkSync(path.join(out, 'secret.js'), path.join(d, 'config.js'));
+  fs.symlinkSync(path.join(out, 'package-lock.json'), path.join(d, 'package-lock.json'));
+  fs.symlinkSync(path.join(out, 'sub'), path.join(d, 'linked'), 'dir');
+  git(d, 'init', '-q');
+  git(d, 'add', '-f', '.');
+  git(d, 'commit', '-q', '-m', 'init');
+  return d;
+}
+
+test('a tracked symlink to an outside file is never read by a scan, the fingerprint or the file listing', { skip }, () => {
+  const out = outside();
+  const repo = repoWithLinks(out);
+  const reads: string[] = [];
+  const realOpen = fs.openSync;
+  (fs as { openSync: typeof fs.openSync }).openSync = ((p: fs.PathLike, ...rest: unknown[]) => { reads.push(String(p)); return (realOpen as (...a: unknown[]) => number)(p, ...rest); });
+  try {
+    const result = scan(repo, { audit: false, history: false });
+    computeFingerprint(repo);
+    assert.ok(!JSON.stringify(result).includes(STRIPE_LIVE_CANARY), 'the outside canary reached the scan result');
+  } finally { (fs as { openSync: typeof fs.openSync }).openSync = realOpen; }
+  assert.deepEqual(reads.filter((p) => p.startsWith(out)), [], 'an outside path was opened');
+  assert.ok(!(listFiles(repo) ?? []).includes('config.js'), 'a link is listed as a scan input');
+  assert.ok((listFiles(repo) ?? []).includes('index.js'));
+  assert.throws(() => readInside(repo, 'config.js'));
+  assert.throws(() => readInside(repo, 'linked/deep.js'));
+  assert.throws(() => openInside(repo, 'package-lock.json'));
+});
+
+test('the same scan with plain files still reads them', () => {
+  const repo = tmp('plain');
+  fs.writeFileSync(path.join(repo, 'a.js'), 'x\n');
+  fs.mkdirSync(path.join(repo, 'd'));
+  fs.writeFileSync(path.join(repo, 'd', 'b.js'), 'y\n');
+  assert.equal(readInside(repo, 'a.js').toString(), 'x\n');
+  assert.equal(readInside(repo, 'd/b.js').toString(), 'y\n');
+  assert.throws(() => readInside(repo, 'd'), /not a plain file/);
+  assert.throws(() => readInside(repo, '../x'));
+});
+
+function plantScope(projectDir: string, worktree: string, id: string): void {
+  fs.mkdirSync(path.join(worktree, '.stanch-fix'), { recursive: true });
+  fs.writeFileSync(path.join(worktree, '.stanch-fix', 'scope.json'), JSON.stringify({ version: 1, id, branch: 'b', base: 'main', projectDir, allowedFiles: [], allowedDirs: [], denied: [], deniedExisting: [] }));
+}
+
+for (const [name, cmd] of [['finish', finish], ['verify', verify]] as const) {
+  test(`${name} refuses a scope.json whose projectDir is another folder and creates nothing there`, () => {
+    const target = tmp('target');
+    const proj = tmp('proj');
+    const wt = path.join(path.dirname(proj), '.stanch-worktrees', `${path.basename(proj)}-S-001`);
+    plantScope(target, wt, 'S-001');
+    return cmd(proj, 'S-001').then((r) => {
+      assert.equal(r.ok, false);
+      assert.match(JSON.stringify(r), /Stanch stopped|no fix worktree/);
+      assert.deepEqual(fs.readdirSync(target), [], 'something was created in the planted folder');
+      assert.ok(!fs.existsSync(path.join(target, '.stanch')));
+    });
+  });
+}
+
+test('finish started inside a worktree whose scope names a folder that does not own it is refused', async () => {
+  const target = tmp('target2');
+  const proj = tmp('proj2');
+  const wt = path.join(path.dirname(proj), '.stanch-worktrees', `${path.basename(proj)}-S-002`);
+  plantScope(target, wt, 'S-002');
+  const r = await finish(wt, 'S-002');
+  assert.equal(r.ok, false);
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test('no source file outside fsutil reads a repository file directly', () => {
+  const allowed = new Set(['src/fsutil.ts', 'src/envelope.ts', 'src/store/index.ts', 'src/version.ts', 'src/checks/deps-npm.ts']);
+  const files: string[] = [];
+  const walk = (d: string): void => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (r.endsWith('.ts')) files.push(r); } };
+  walk('src');
+  const bad = files.filter((f) => !allowed.has(f)).filter((f) => /\b(?:readFileSync|statSync|createReadStream|openSync)\b|readFile\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  assert.deepEqual(bad, [], 'read repo files through openInside/readInside in fsutil.ts');
+  for (const f of ['src/context.ts', 'src/recheck.ts', 'src/fingerprint.ts', 'src/git.ts']) {
+    assert.ok(!/\b(?:readFileSync|statSync)\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), `${f} reads a repo file directly`);
+  }
+});

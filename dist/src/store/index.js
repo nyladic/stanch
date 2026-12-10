@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { maskSecrets } from '../secret.js';
 import { FILES, MODES, STANCH_DIR } from '../config.js';
 import { ERROR_CODES, StanchError } from '../errors.js';
-import { privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
+import { appendPrivate, assertStanchTree, NOFOLLOW, privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { parseStoreState } from '../parse.js';
 import { asText, collapse, errorMessage, ownGet } from '../text.js';
@@ -66,7 +66,7 @@ export function canonicalBase(input, version = KEY_VERSION) {
 }
 function createJournal(eventsFile) {
     const event = (body) => {
-        fs.appendFileSync(eventsFile, JSON.stringify({ t: new Date().toISOString(), ...body }) + '\n', { mode: MODES.file });
+        appendPrivate(eventsFile, JSON.stringify({ t: new Date().toISOString(), ...body }) + '\n');
     };
     const move = (record, to, why, by = 'system') => {
         event({ id: record.id, type: 'status', from: record.status, to, why, by });
@@ -77,7 +77,7 @@ function createJournal(eventsFile) {
 const busyLock = (dir, pid) => new StanchError(ERROR_CODES.storeLocked, `another stanch process (pid ${pid}) is writing ${dir}; wait for it to finish and run again`);
 function createLockFile(lockFile) {
     try {
-        const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, MODES.file);
+        const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | NOFOLLOW, MODES.file);
         fs.writeSync(fd, String(process.pid));
         fs.closeSync(fd);
         return true;
@@ -181,6 +181,7 @@ function loadOrRelease(stateFile, release) {
  */
 export function open(dir, { readonly = false } = {}) {
     const stanchDir = path.join(dir, STANCH_DIR);
+    assertStanchTree(dir);
     const stateFile = path.join(stanchDir, FILES.state);
     const lockFile = path.join(stanchDir, FILES.lock);
     const journal = createJournal(path.join(stanchDir, FILES.events));
