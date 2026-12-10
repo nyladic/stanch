@@ -3,6 +3,7 @@ import { CLASS_VALUES, CONFIDENCE_VALUES, ENVELOPE_STATUS_VALUES, OUTCOME_VALUES
 import { MAX_PROBLEMS_PER_DROP, MAX_SHOWN_OUTCOME_LENGTH } from '../config.js';
 import { isRecord } from '../parse.js';
 import { maskThenCut } from '../secret.js';
+import { ownGet } from '../text.js';
 // Phase 3 moves these into config.ts.
 const ENVELOPE_VERSION = '0.1';
 const REQUIRED_TEXT_FIELDS = ['id', 'check', 'resource', 'title', 'file'];
@@ -128,7 +129,7 @@ const CLASS_FROM_PASS_NAME = { access: 'auth' };
 function withClassName(candidate, index, notes) {
     if (!isRecord(candidate))
         return candidate;
-    const named = typeof candidate['class'] === 'string' ? CLASS_FROM_PASS_NAME[candidate['class']] : undefined;
+    const named = typeof candidate['class'] === 'string' ? ownGet(CLASS_FROM_PASS_NAME, candidate['class']) : undefined;
     if (!named)
         return candidate;
     notes.push(`findings[${index}].class ${String(candidate['class'])} read as ${named}`);

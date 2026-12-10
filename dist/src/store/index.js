@@ -11,7 +11,7 @@ import { ERROR_CODES, StanchError } from '../errors.js';
 import { privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { parseStoreState } from '../parse.js';
-import { asText, collapse, errorMessage } from '../text.js';
+import { asText, collapse, errorMessage, ownGet } from '../text.js';
 import { SCHEMA, STATUSES, KEPT_RUNS, KEY_HASH_LENGTH, TITLE_MAX_LENGTH, DETAIL_MAX_LENGTH, MAX_LOCK_ATTEMPTS, CRASH_ENV } from '../config.js';
 import { INDEX_ID_DIGITS, INDEX_EVIDENCE_MAX_LENGTH, REPORT_SEVERITY_RANK } from '../config.js';
 /** The moves a finding may make between statuses. The type forces every status to be listed. */
@@ -132,7 +132,7 @@ function removeStaleTemps(dir) {
 }
 /** Check that `id` may move to `status`, record it in the journal and apply it. The caller saves. */
 function changeStatus({ state, journal }, id, status, detail) {
-    const record = state.findings[id];
+    const record = ownGet(state.findings, id);
     if (!record)
         throw new StanchError(ERROR_CODES.unknownFinding, `no finding ${id}`);
     if (!STATUSES.includes(status))
@@ -195,7 +195,7 @@ export function open(dir, { readonly = false } = {}) {
     const save = () => { writeAtomic(stateFile, JSON.stringify(state, null, 1), () => { crash('before-rename'); }); };
     const list = (filter = {}) => listFindings(state, filter.status);
     return {
-        get: (id) => (state.findings[id] === undefined ? null : view(state.findings[id])),
+        get: (id) => { const record = ownGet(state.findings, id); return record === undefined ? null : view(record); },
         list,
         lastRun: () => state.runs[state.runs.length - 1] ?? null,
         next: () => list({ status: 'open' }).sort((a, b) => rankOf(b) - rankOf(a) || a.n - b.n)[0] ?? null,
@@ -301,8 +301,8 @@ function matchMovedFiles(context, items) {
         const [old] = olds;
         const [first] = group;
         const oldFile = old?.file ?? '';
-        if (old && first && group.length === 1 && olds.length === 1 && (renames[oldFile] === first.file || !exists(oldFile))) {
-            context.journal.event({ id: old.id, type: 'moved', from: old.file, to: first.file, why: renames[oldFile] === first.file ? 'git rename' : 'old file gone' });
+        if (old && first && group.length === 1 && olds.length === 1 && (ownGet(renames, oldFile) === first.file || !exists(oldFile))) {
+            context.journal.event({ id: old.id, type: 'moved', from: old.file, to: first.file, why: ownGet(renames, oldFile) === first.file ? 'git rename' : 'old file gone' });
             keepRecord(context, old, first);
             context.result.moved.push(old.id);
         }
