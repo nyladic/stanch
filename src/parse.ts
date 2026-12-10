@@ -137,7 +137,7 @@ export function parseEnvelope(v: unknown, spec: EnvelopeSpec, where = 'envelope'
   if (spec.kind === 'scan') {
     const stack = obj(o['stack'], `${where}.stack`);
     const scan: ScanEnvelope = {
-      ...base, kind: 'scan', pass: 'scan',
+      ...base, kind: 'scan', pass: 'scan', ...(typeof o['run'] === 'string' ? { run: o['run'] } : {}),
       claims: list(o['claims'], `${where}.claims`, parseClaim),
       stack: { name: str(stack['name'], `${where}.stack.name`), supported: bool(stack['supported'], `${where}.stack.supported`) },
       tools: stringMap(o['tools'], `${where}.tools`),
@@ -360,7 +360,7 @@ export function parseBaseline(v: unknown, where = 'baseline.json'): BaseEntry[] 
 export function parseVerifyEnvelope(v: unknown): VerifyEnvelope | null {
   if (!isObj(v)) return null;
   const text = (key: string): string => (typeof v[key] === 'string' ? v[key] : '');
-  return { stanch: text('stanch'), kind: text('kind'), id: text('id'), commit: text('commit'), check: text('check'), result: text('result'), evidence: text('evidence') };
+  return { run: text('run'), stanch: text('stanch'), kind: text('kind'), id: text('id'), commit: text('commit'), check: text('check'), result: text('result'), evidence: text('evidence') };
 }
 
 /** `.stanch-fix/result.json`. */

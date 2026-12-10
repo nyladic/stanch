@@ -3,16 +3,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, type Raw } from './helpers.js';
+import { ROOT, tempDir, type Raw } from './helpers.js';
 import { scan } from '../src/scan.js';
 import { distrust, findTool, runTool, untrustedRoots } from '../src/exec.js';
 import { inputPaths } from '../src/context.js';
 
 const posixOnly = process.platform === 'win32' && 'uses shell scripts and Unix file modes';
-const tmp = (name: string): string => fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${name}-`));
+const tmp = (name: string): string => tempDir(name);
 const plant = (dir: string, name: string, marker: string): void => {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho started > ${JSON.stringify(marker)}\necho '{}'\n`, { mode: 0o755 });

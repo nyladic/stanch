@@ -1,4 +1,5 @@
 // Single-finding fix flow: prepare (isolated worktree), finish (scope diff, commit, rescan), verify (fresh-context check).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { git, hasCommitIdentity, isTopLevel } from '../git.js';
@@ -13,8 +14,9 @@ import { readMaskedValue, sweepStanch } from '../envelope.js';
 import { privateDir, harden, readJsonFile, writeJsonFile } from '../fsutil.js';
 import { open as openStore } from '../store/index.js';
 import { buildScope, checkPath, existsAtBase, normRel, readScope, symlinkOnPath } from './scope.js';
-import { parseBaseline, parseFixResult, parseVerifyEnvelope } from '../parse.js';
-import type { BaseEntry, FixResult, FixScope, Status, StoredFinding } from '../types.js';
+import { stateDir } from '../state-dir.js';
+import { parseBaseline, parseFixResult, parseFixScope, parseVerifyEnvelope } from '../parse.js';
+import type { BaseEntry, BaselineFile, FixResult, FixScope, Status, StoredFinding } from '../types.js';
 import { FIX_DIR, FIX_FILES, WORKTREES_DIR, GIT_TIMEOUT_MS, LIMITS, CHECK_IDS } from '../config.js';
 
 const BRANCH_PREFIX = 'stanch/fix-';
@@ -41,7 +43,7 @@ interface FlowOpts { store?: FixStore; scan?: typeof scan }
 
 export interface Fail { ok: false; message: string; refused?: string; status?: string; outOfScope?: string[]; credentials?: string[] }
 export interface PrepareOk { ok: true; worktree: string; branch: string; base: string; scope: FixScope; finding: StoredFinding }
-export interface FinishOk { ok: boolean; awaiting: boolean; status: Status; commit: string; check: string; branch: string; message: string; changed: string[] }
+export interface FinishOk { run?: string; ok: boolean; awaiting: boolean; status: Status; commit: string; check: string; branch: string; message: string; changed: string[] }
 export interface VerifyOk { ok: true; status: 'verified'; commit: string; branch: string; message: string }
 
 /** What a scan says about itself: a check counts only when it ran. */
@@ -68,10 +70,36 @@ async function unknownId(store: FixStore, id: string): Promise<string> {
 
 const closeStore = async (store: FixStore, own: boolean): Promise<void> => { if (own) await store.close?.(); };
 
-/** dir may be the project or its fix worktree; returns the worktree. */
-function findWorktree(dir: string, id: string): string {
+/**
+ * What fix-prepare and fix-finish decided, kept in the trusted state folder and nowhere in the repository: the scope, the
+ * result of the rescan and the run token the fresh check must echo. A repository can ship a .stanch-fix folder and a
+ * verify file, so neither is ever read as proof; only this record is.
+ */
+interface FixRecord { id: string; worktree: string; scope: FixScope; baseline?: unknown; result?: FixResult; run?: string }
+const recordFile = (projectDir: string, id: string): string => path.join(stateDir(projectDir), `fix-${crypto.createHash('sha256').update(id).digest('hex').slice(0, 16)}.json`);
+function readRecord(projectDir: string, id: string): FixRecord | null {
+  try {
+    const raw: unknown = readJsonFile(recordFile(projectDir, id));
+    if (typeof raw !== 'object' || raw === null) return null;
+    const rec = new Map<string, unknown>(Object.entries(raw));
+    const worktree = rec.get('worktree'); const run = rec.get('run'); const result = rec.get('result'); const baseline = rec.get('baseline');
+    if (rec.get('id') !== id || typeof worktree !== 'string') return null;
+    return { id, worktree, scope: parseFixScope(rec.get('scope')), ...(baseline !== undefined ? { baseline: parseBaseline(baseline) } : {}), ...(result !== undefined ? { result: parseFixResult(result) } : {}), ...(typeof run === 'string' ? { run } : {}) };
+  } catch { return null; }
+}
+function writeRecord(projectDir: string, record: FixRecord): void { writeJsonFile(recordFile(projectDir, record.id), record); }
+
+/** dir may be the project or its fix worktree. The fix is found only through the trusted record of the project it names, never from files in the worktree. */
+function findFix(dir: string, id: string): { worktree: string; scope: FixScope; record: FixRecord } | null {
   const resolved = path.resolve(dir);
-  return fs.existsSync(fixFile(resolved, FIX_FILES.scope)) ? resolved : worktreePath(resolved, id);
+  let project = resolved;
+  let worktree = worktreePath(resolved, id);
+  if (fs.existsSync(fixFile(resolved, FIX_FILES.scope))) {
+    try { project = readScope(resolved).projectDir; worktree = resolved; } catch { return null; }
+  }
+  const record = readRecord(project, id);
+  if (!record || canonicalPath(record.worktree) !== canonicalPath(worktree)) return null;
+  return { worktree, scope: record.scope, record };
 }
 
 /**
@@ -122,16 +150,18 @@ function findLeftovers(root: string, worktree: string, branch: string): Fail | n
 }
 
 /** Scan the clean base and keep the result with the scope, so finish can tell what the fix changed. */
-function writeFixState(worktree: string, scope: FixScope, scanFn: typeof scan): void {
+function writeFixState(worktree: string, scope: FixScope, scanFn: typeof scan): BaselineFile {
   const baseScan = scanFn(worktree, { audit: false, history: false }).scan;
   privateDir(path.join(worktree, FIX_DIR));
   writeJsonFile(fixFile(worktree, FIX_FILES.scope), scope);
   // Keep the scan's status and coverage with its findings: the finding's check must have completed here too.
-  writeJsonFile(fixFile(worktree, FIX_FILES.baseline), {
+  const baseline: BaselineFile = {
     status: baseScan.status, checked: baseScan.checked, notRun: baseScan.notRun.map((entry) => entry.check),
     findings: baseScan.findings.map((found) => ({ key: KEY(found), check: found.check, severity: found.severity })),
-  });
+  };
+  writeJsonFile(fixFile(worktree, FIX_FILES.baseline), baseline); // a copy for people: it is never read back
   harden(path.join(worktree, FIX_DIR));
+  return baseline;
 }
 
 async function prepareFinding(store: FixStore, dir: string, id: string, scanFn: typeof scan): Promise<Fail | PrepareOk> {
@@ -151,7 +181,8 @@ async function prepareFinding(store: FixStore, dir: string, id: string, scanFn: 
   fs.mkdirSync(path.dirname(worktree), { recursive: true });
   const added = run(root, ['worktree', 'add', '-b', branch, worktree, ready.base]);
   if (added.status !== 0) return fail(`git worktree add failed: ${added.stderr.slice(0, LIMITS.gitError)}`);
-  writeFixState(worktree, scope, scanFn);
+  const baseline = writeFixState(worktree, scope, scanFn);
+  writeRecord(root, { id, worktree: canonicalPath(worktree), scope, baseline });
   await store.setStatus(id, 'in_progress', JSON.stringify({ branch, base: ready.base }));
   return { ok: true, worktree, branch, base: ready.base, scope, finding };
 }
@@ -238,9 +269,9 @@ function assess(result: FixResult, branch: string, postStatus: string, postNotRu
 }
 
 /** Rescan the committed fix and compare it with the baseline taken before the fix. */
-function rescan(worktree: string, scope: FixScope, finding: StoredFinding, commit: string, scanFn: typeof scan): { result: FixResult; postStatus: string; postNotRun: string[] } {
+function rescan(worktree: string, scope: FixScope, finding: StoredFinding, commit: string, scanFn: typeof scan, recorded: unknown): { result: FixResult; postStatus: string; postNotRun: string[] } {
   const required: FinishCheck = { check: finding.check ?? '', resource: finding.resource ?? '', file: finding.file ?? '' };
-  const baseline = parseBaseline(readJsonFile(fixFile(worktree, FIX_FILES.baseline))); // our own file, written by prepare
+  const baseline = parseBaseline(recorded); // from the trusted record: the copy in the worktree can be replaced by the repository
   const baseEntries: BaseEntry[] = Array.isArray(baseline) ? baseline : baseline.findings ?? [];
   const baseKeys = new Set(baseEntries.map((entry) => entry.key));
   const baseScanned: Scanned | null = Array.isArray(baseline) ? null : { status: baseline.status, checked: baseline.checked, notRun: baseline.notRun };
@@ -260,7 +291,7 @@ function rescan(worktree: string, scope: FixScope, finding: StoredFinding, commi
   return { result, postStatus: post.status, postNotRun };
 }
 
-async function finishFinding(store: FixStore, worktree: string, scope: FixScope, id: string, scanFn: typeof scan): Promise<Fail | FinishOk> {
+async function finishFinding(store: FixStore, worktree: string, scope: FixScope, id: string, scanFn: typeof scan, record: FixRecord): Promise<Fail | FinishOk> {
   const finding = await store.get(id);
   if (!finding) return fail(await unknownId(store, id));
   if (!hasCommitIdentity(worktree)) throw new StanchError(ERROR_CODES.fixRefused, 'Stanch cannot commit the fix because git does not know who you are.', 'Set git user.name and user.email, then run fix-finish again.');
@@ -281,25 +312,30 @@ async function finishFinding(store: FixStore, worktree: string, scope: FixScope,
   const committed = run(worktree, ['-c', 'core.hooksPath=/dev/null', 'commit', '--no-verify', '--no-gpg-sign', '-q', '-m', `fix(stanch): ${id} ${title}`]);
   if (committed.status !== 0) { await store.setStatus(id, 'failed', 'commit failed'); return fail(`commit failed: ${(committed.stderr || committed.stdout).slice(0, LIMITS.gitError)}`, { status: 'failed' }); }
   const commit = run(worktree, ['rev-parse', 'HEAD']).stdout.trim();
-  const { result, postStatus, postNotRun } = rescan(worktree, scope, finding, commit, scanFn);
+  const { result, postStatus, postNotRun } = rescan(worktree, scope, finding, commit, scanFn, record.baseline);
   const verdict = assess(result, scope.branch, postStatus, postNotRun);
   result.awaiting = verdict.awaiting;
-  writeJsonFile(fixFile(worktree, FIX_FILES.result), result);
+  const token = crypto.randomBytes(16).toString('hex');
+  writeRecord(scope.projectDir, { ...record, result, run: token });
+  writeJsonFile(fixFile(worktree, FIX_FILES.result), result); // a copy for people: it is never read back
   harden(path.join(worktree, FIX_DIR));
   await store.setStatus(id, verdict.status, verdict.detail);
-  return { ok: verdict.status === 'fixed', awaiting: result.awaiting, status: verdict.status, commit, check: result.requiredCheck.check, branch: scope.branch, message: verdict.message, changed };
+  return { run: token, ok: verdict.status === 'fixed', awaiting: result.awaiting, status: verdict.status, commit, check: result.requiredCheck.check, branch: scope.branch, message: verdict.message, changed };
 }
 
 export async function finish(dir: string, id: string, { store, scan: scanFn = scan }: FlowOpts = {}): Promise<Fail | FinishOk> {
   sweepStanch(dir);
-  const worktree = findWorktree(dir, id);
-  let scope: FixScope;
-  try { scope = readScope(worktree); } catch { return fail(`no fix worktree for ${id} (run fix-prepare first)`); }
+  const found = findFix(dir, id);
+  if (!found) return fail(`no fix worktree for ${id} (run fix-prepare first)`);
+  const { worktree, scope, record } = found;
   const refused = scopeProjectProblem(dir, worktree, scope, id);
   if (refused !== null) return fail(`${worktree} was not used: ${refused}, so Stanch stopped without reading or writing there.`);
+  if (record.baseline === undefined) return fail(`no baseline was recorded for ${id}; run fix-prepare again`);
+  // A verify file already there was not written by this fix's fresh check (a repo can ship one), so it is never read.
+  fs.rmSync(verifyFile(scope.projectDir, id), { force: true });
   const own = !store;
   const active = store ?? loadStore(scope.projectDir);
-  try { return await finishFinding(active, worktree, scope, id, scanFn); } finally { await closeStore(active, own); }
+  try { return await finishFinding(active, worktree, scope, id, scanFn, record); } finally { await closeStore(active, own); }
 }
 
 /** Path of the fresh-check subagent's output for a finding: <project>/.stanch/verify-<id>.json (outside the fix worktree, so the write guard does not apply to it). */
@@ -308,10 +344,12 @@ export const verifyFile = (projectDir: string, id: string): string => path.join(
 type EnvelopeVerdict = { kind: 'absent'; evidence: string } | { kind: 'unverified'; why: string; settle: boolean };
 
 /** What the fresh check's answer proves about the fix that fix-finish recorded. Only an `absent` answer with evidence verifies. */
-function judgeEnvelope(data: unknown, id: string, recorded: FixResult): EnvelopeVerdict {
+function judgeEnvelope(data: unknown, id: string, recorded: FixResult, run: string | undefined): EnvelopeVerdict {
   const envelope = parseVerifyEnvelope(data);
   const unverified = (why: string, settle = false): EnvelopeVerdict => ({ kind: 'unverified', why, settle });
   if (envelope?.stanch !== VERIFY_ENVELOPE_VERSION || envelope.kind !== 'verify' || envelope.id !== id) return unverified('the fresh check result file is not a Stanch verify envelope for this finding');
+  // A repository can ship a verify file that names the right commit and check. Only the fresh check was given the run token fix-finish made.
+  if (run === undefined || envelope.run !== run) return unverified('the fresh check result does not carry the run token fix-finish printed, so it is not known to come from the fresh check');
   if (envelope.commit !== recorded.commit) return unverified(`the fresh check is stale: it names commit ${envelope.commit.slice(0, 9)}, the fix is ${recorded.commit.slice(0, 9)}`);
   if (envelope.check !== recorded.requiredCheck.check) return unverified(`the fresh check answered for ${mask(envelope.check)}, not for ${recorded.requiredCheck.check}`);
   if (envelope.result === 'present') return unverified(`commit ${recorded.commit}: the fresh check says the problem is still present`, true);
@@ -321,14 +359,10 @@ function judgeEnvelope(data: unknown, id: string, recorded: FixResult): Envelope
   return { kind: 'absent', evidence };
 }
 
-function readFixResult(worktree: string): FixResult | null {
-  try { return parseFixResult(readJsonFile(fixFile(worktree, FIX_FILES.result))); } catch { return null; }
-}
-
-async function verifyFinding(store: FixStore, worktree: string, scope: FixScope, id: string): Promise<Fail | VerifyOk> {
-  const recorded = readFixResult(worktree);
+async function verifyFinding(store: FixStore, worktree: string, scope: FixScope, id: string, record: FixRecord): Promise<Fail | VerifyOk> {
+  const recorded = record.result ?? null;
   const unverified = async (why: string): Promise<Fail> => { await store.setStatus(id, 'unverified', why); return fail(`unverified: ${why}`, { status: 'unverified' }); };
-  const settle = (result: FixResult): void => { result.awaiting = false; writeJsonFile(fixFile(worktree, FIX_FILES.result), result); };
+  const settle = (result: FixResult): void => { result.awaiting = false; writeRecord(scope.projectDir, { ...record, result }); writeJsonFile(fixFile(worktree, FIX_FILES.result), result); };
   if (!recorded?.awaiting) return await unverified('no fix awaiting re-check (the earlier checks did not pass)');
   if (!recorded.checkComplete && !recorded.aiOnly) return await unverified('the check did not complete in both scans (before and after the fix), so a fresh answer alone cannot verify it');
   const head = run(worktree, ['rev-parse', 'HEAD']).stdout.trim();
@@ -337,7 +371,7 @@ async function verifyFinding(store: FixStore, worktree: string, scope: FixScope,
   if (read.error === 'file missing') return await unverified(`the fresh check wrote no result file (.stanch/verify-${id}.json), so nothing was re-checked`);
   if (read.error) return await unverified('the fresh check result file is not valid JSON');
   const data = read.data;
-  const verdict = judgeEnvelope(data, id, recorded);
+  const verdict = judgeEnvelope(data, id, recorded, record.run);
   if (verdict.kind === 'unverified') {
     if (verdict.settle) settle(recorded);
     return await unverified(verdict.why);
@@ -355,12 +389,12 @@ async function verifyFinding(store: FixStore, worktree: string, scope: FixScope,
  */
 export async function verify(dir: string, id: string, { store }: { store?: FixStore } = {}): Promise<Fail | VerifyOk> {
   sweepStanch(dir);
-  const worktree = findWorktree(dir, id);
-  let scope: FixScope;
-  try { scope = readScope(worktree); } catch { return fail(`no fix worktree for ${id}`); }
+  const found = findFix(dir, id);
+  if (!found) return fail(`no fix worktree for ${id}`);
+  const { worktree, scope, record } = found;
   const refused = scopeProjectProblem(dir, worktree, scope, id);
   if (refused !== null) return fail(`${worktree} was not used: ${refused}, so Stanch stopped without reading or writing there.`);
   const own = !store;
   const active = store ?? loadStore(scope.projectDir);
-  try { return await verifyFinding(active, worktree, scope, id); } finally { await closeStore(active, own); }
+  try { return await verifyFinding(active, worktree, scope, id, record); } finally { await closeStore(active, own); }
 }

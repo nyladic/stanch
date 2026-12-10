@@ -3,7 +3,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { STRIPE_LIVE_CANARY } from './fake-secrets.js';
@@ -12,10 +11,10 @@ import { computeFingerprint } from '../src/fingerprint.js';
 import { listFiles } from '../src/git.js';
 import { openInside, readInside } from '../src/fsutil.js';
 import { finish, verify } from '../src/fix/flow.js';
-import { ROOT } from './helpers.js';
+import { ROOT, tempDir } from './helpers.js';
 
 const skip = process.platform === 'win32' && 'making a symlink needs a privilege on Windows';
-const tmp = (name: string): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${name}-`)));
+const tmp = (name: string): string => fs.realpathSync(tempDir(name));
 const git = (dir: string, ...args: string[]): void => { execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' }); };
 
 function outside(): string {
@@ -52,7 +51,8 @@ test('a tracked symlink to an outside file is never read by a scan, the fingerpr
     assert.ok(!JSON.stringify(result).includes(STRIPE_LIVE_CANARY), 'the outside canary reached the scan result');
   } finally { (fs as { openSync: typeof fs.openSync }).openSync = realOpen; }
   assert.deepEqual(reads.filter((p) => p.startsWith(out)), [], 'an outside path was opened');
-  assert.ok(!(listFiles(repo) ?? []).includes('config.js'), 'a link is listed as a scan input');
+  const listed = scan(repo, { audit: false, history: false });
+  assert.match(JSON.stringify(listed), /cannot read config\.js/, 'a link that was not read is named, never dropped in silence');
   assert.ok((listFiles(repo) ?? []).includes('index.js'));
   assert.throws(() => readInside(repo, 'config.js'));
   assert.throws(() => readInside(repo, 'linked/deep.js'));
@@ -101,7 +101,11 @@ test('finish started inside a worktree whose scope names a folder that does not 
 });
 
 test('no source file outside fsutil reads a repository file directly', () => {
-  const allowed = new Set(['src/fsutil.ts', 'src/envelope.ts', 'src/store/index.ts', 'src/version.ts', 'src/checks/deps-npm.ts']);
+  const allowed = new Set(['src/fsutil.ts', 'src/envelope.ts', 'src/store/index.ts', 'src/version.ts', 'src/checks/deps-npm.ts',
+    'src/exec.ts', // finds programs on PATH, and the .git marker of a linked worktree
+    'src/state-dir.ts', // the user's own state folder, never the repository
+    'src/hooks/done-gate.ts', // reads its own stdin
+  ]);
   const files: string[] = [];
   const walk = (d: string): void => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (r.endsWith('.ts')) files.push(r); } };
   walk('src');

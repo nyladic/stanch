@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempDir } from './helpers.js';
 import { untrustedRoots } from '../src/exec.js';
 
 function withGitFile(gitdir: string, check: (sub: string, parent: string) => void): void {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-roots-'));
+  const parent = tempDir('roots');
   try {
     const sub = path.join(parent, 'libs', 'x');
     fs.mkdirSync(sub, { recursive: true });
@@ -18,7 +18,7 @@ function withGitFile(gitdir: string, check: (sub: string, parent: string) => voi
 }
 
 test('untrustedRoots: a plain repository is only itself', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-roots-'));
+  const dir = tempDir('roots');
   try {
     fs.mkdirSync(path.join(dir, '.git'));
     assert.deepEqual([...untrustedRoots(dir)], [dir]);

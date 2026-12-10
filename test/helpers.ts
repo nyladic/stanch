@@ -3,7 +3,15 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import { scan } from '../src/scan.js';
+import { stateDir } from '../src/state-dir.js';
 import { FAKES } from './fake-secrets.js';
+// Trust state lives in a per-user folder outside the project; tests get a throwaway one so they never touch the real one.
+process.env['STANCH_STATE_DIR'] ??= fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-state-'));
+/** The trusted state folder of a project, where the report reads scan.json, map.json, the baseline and the findings memory. */
+export const stateOf = (dir: string): string => stateDir(dir);
+const TRUSTED = new Set(['scan.json', 'map.json', 'checklist.json', 'carried.json', 'earlier.json', 'baseline.json', 'state.json', 'events.jsonl', 'state.lock']);
+/** Where Stanch reads or writes `rel`: the trusted state folder for files a verdict depends on, the project's .stanch for the rest. */
+export const stanchFile = (dir: string, rel: string): string => (TRUSTED.has(rel) ? path.join(stateDir(dir), rel) : path.join(dir, '.stanch', rel));
 /** Compiled tests live in dist-test/test, so the repository root is two levels up. */
 const made = new Set<string>();
 const rm = (p: string): void => { try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* best effort */ } };
@@ -56,18 +64,20 @@ import { computeFingerprint } from '../src/fingerprint.js';
 import type { Finding, ScanOptions, ScanResult } from '../src/types.js';
 
 export const FP = 'sha256:aaaa';
+/** The run token every hand-made scan and shard envelope carries, as the scan makes one and the agents copy it. */
+export const RUN = '0123456789abcdef0123456789abcdef';
 export const f = (o: Raw = {}): Raw => ({
   id: 'S-001', check: 'db.rls_missing', resource: 'public.orders', class: 'database', severity: 'medium',
   confidence: 'certain', file: 'm.sql', line: 10, title: 't', evidence: 'e', fix: 'x',
   sources: ['scan:db.rls_missing'], ...o,
 });
 export const scanEnv = (findings: Raw[] = [], o: Raw = {}): Raw => ({
-  stanch: '0.1', kind: 'scan', pass: 'scan', status: 'done', fingerprint: FP,
+  stanch: '0.1', kind: 'scan', pass: 'scan', status: 'done', fingerprint: FP, run: RUN,
   scope: [], excluded: [], errors: [], claims: [], findings,
   checked: ['secrets', 'database'], ...o,
 });
 export const aiEnv = (pass: string, findings: Raw[] = [], o: Raw = {}): Raw => ({
-  stanch: '0.1', kind: 'ai', pass, status: 'done', fingerprint: FP,
+  stanch: '0.1', kind: 'ai', pass, status: 'done', fingerprint: FP, run: RUN,
   scope: [], excluded: [], errors: [], claims: [], findings, ...o,
 });
 export const PASSES = ['access', 'money-data', 'flows', 'claims', 'logic', 'general'];
@@ -94,7 +104,7 @@ export function tmpProject(files: Raw): string {
     if (cf.length && cp && !cp.files?.length) { cp.files = cf; cp.shards = [{ n: 1, files: cf, claims: m.claims.map((c: Raw) => c.claim_id) }];
       const ai = files['ai-claims.json']; if (ai && typeof ai === 'object' && !ai.scope?.length) ai.scope = cf; }
   }
-  for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, '.stanch', n), typeof c === 'string' ? c : JSON.stringify(c));
+  for (const [n, c] of Object.entries(files)) { const text = typeof c === 'string' ? c : JSON.stringify(c); fs.writeFileSync(path.join(dir, '.stanch', n), text); if (TRUSTED.has(n)) fs.writeFileSync(stanchFile(dir, n), text); }
   return dir;
 }
 
@@ -116,4 +126,5 @@ export function bindProject(dir: string): void {
   const sd = path.join(dir, '.stanch'); const fp = computeFingerprint(dir);
   for (const n of fs.readdirSync(sd)) if (n.endsWith('.json')) fs.writeFileSync(path.join(sd, n), fs.readFileSync(path.join(sd, n), 'utf8').split(FP).join(fp));
   if (!fs.existsSync(path.join(sd, 'map.json'))) fs.writeFileSync(path.join(sd, 'map.json'), JSON.stringify({ stanch: '0.1', claims: [], scopePlan: { ...FULL_PLAN(), fingerprint: fp } }));
+  for (const n of fs.readdirSync(sd)) if (TRUSTED.has(n)) fs.copyFileSync(path.join(sd, n), stanchFile(dir, n));
 }

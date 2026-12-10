@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tempDir } from './helpers.js';
 
 const HOOK = path.resolve('dist/src/hooks/done-gate.js');
+const ENV = { ...process.env, STANCH_STATE_DIR: tempDir('done-state') };
 
 function project(files: Record<string, string>, git = true): string {
   const dir = tempDir('done');
@@ -18,7 +19,7 @@ function project(files: Record<string, string>, git = true): string {
 }
 function stop(dir: string, extra: Record<string, unknown> = {}): { blocked: boolean; reason: string; code: number | null } {
   const input = JSON.stringify({ cwd: dir, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'All done, the feature is ready.', ...extra });
-  const r = spawnSync('node', [HOOK], { input, encoding: 'utf8' });
+  const r = spawnSync('node', [HOOK], { input, encoding: 'utf8', env: ENV });
   const out = (r.stdout ? JSON.parse(r.stdout) : {}) as { decision?: string; reason?: string };
   return { blocked: out.decision === 'block', reason: out.reason ?? '', code: r.status };
 }
@@ -66,13 +67,23 @@ test('finds the list from a subfolder', () => {
   fs.mkdirSync(path.join(dir, 'sub'));
   assert.equal(stop(path.join(dir, 'sub')).blocked, true);
 });
-test('bad input never breaks the turn, and no file is written through a symlink', () => {
-  const r = spawnSync('node', [HOOK], { input: 'not json', encoding: 'utf8' });
+test('bad input never breaks the turn, nothing is written into the project, and a linked list is not read', () => {
+  const r = spawnSync('node', [HOOK], { input: 'not json', encoding: 'utf8', env: ENV });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
+  const dir = project(APP);
+  assert.equal(stop(dir).blocked, true);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['.git', 'PROMISES.md', 'app.js']);
   if (process.platform === 'win32') return;
-  const dir = project(APP), other = tempDir('other');
-  fs.symlinkSync(other, path.join(dir, '.stanch'));
+  const linked = project({ 'app.js': 'one' });
+  fs.symlinkSync(path.join(dir, 'PROMISES.md'), path.join(linked, 'PROMISES.md'));
+  assert.equal(stop(linked).blocked, false);
+});
+test('a file in the project cannot claim the check was already asked', () => {
+  const dir = project(APP);
   stop(dir);
-  assert.deepEqual(fs.readdirSync(other), []);
+  fs.writeFileSync(path.join(dir, 'app.js'), 'two');
+  fs.mkdirSync(path.join(dir, '.stanch'));
+  fs.writeFileSync(path.join(dir, '.stanch', 'done.json'), '{"asked":"anything"}');
+  assert.equal(stop(dir).blocked, true);
 });

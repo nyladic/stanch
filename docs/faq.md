@@ -38,4 +38,4 @@ No. `/stanch:fix` works on a separate branch in a separate worktree, only you ca
 
 ## How do I reset what Stanch remembers?
 
-Delete the `.stanch/` folder in your project. It is gitignored, so nothing else changes. The next check starts with new ids.
+Delete the `.stanch/` folder in your project and the project's folder under `~/.local/state/stanch/`. Neither is committed, so nothing else changes. The next check starts with new ids.

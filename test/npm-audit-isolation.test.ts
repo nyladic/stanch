@@ -4,17 +4,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { BUILT } from './helpers.js';
+import { BUILT, tempDir } from './helpers.js';
 import { scan } from '../src/scan.js';
 import { distrust, findTool, npmLauncher } from '../src/exec.js';
 import { git } from '../src/git.js';
 
 const posixOnly = process.platform === 'win32' && 'uses shell scripts and Unix file modes';
 const bin = path.join(BUILT, 'bin/stanch.js');
-const tmp = (name: string): string => fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${name}-`));
+const tmp = (name: string): string => tempDir(name);
 
 const PACKAGE = '{"name":"p","version":"1.0.0","dependencies":{"left-pad":"1.3.0"}}\n';
 const LOCK = JSON.stringify({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'p', version: '1.0.0', dependencies: { 'left-pad': '1.3.0' } }, 'node_modules/left-pad': { version: '1.3.0' } } }) + '\n';

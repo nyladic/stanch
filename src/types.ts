@@ -78,6 +78,8 @@ interface EnvelopeBase {
 
 /** `scan.json`: written by the scan, never carries claim answers. */
 export interface ScanEnvelope extends EnvelopeBase {
+  /** A random token made at scan time and kept only in the trusted state folder and the agents' copy. Every AI shard must echo it, so a shard a repository ships cannot pass as this scan's. */
+  run?: string;
   kind: 'scan';
   pass: 'scan';
   claims: Claim[];
@@ -99,7 +101,7 @@ export interface AiEnvelope extends EnvelopeBase {
 export type Envelope = ScanEnvelope | AiEnvelope;
 
 /** `.stanch/verify-<id>.json`, written by the fresh check. A field that is missing or not text is the empty string, which matches nothing. */
-export interface VerifyEnvelope { stanch: string; kind: string; id: string; commit: string; check: string; result: string; evidence: string }
+export interface VerifyEnvelope { run: string; stanch: string; kind: string; id: string; commit: string; check: string; result: string; evidence: string }
 
 /** What a reader checks an envelope against. */
 export interface EnvelopeSpec { kind: Envelope['kind']; pass: string; shard?: number | undefined; shardRequired?: boolean }
@@ -198,6 +200,8 @@ export interface Carried {
 /** What a complete full run leaves in baseline.json for the next re-check. */
 export interface FullRunBaseline {
   version: 1;
+  /** The coverage rule the full run followed. A baseline without the current number is refused. */
+  coverageVersion?: number;
   date: string;
   commit: string | null;
   fingerprint: string;

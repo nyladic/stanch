@@ -7,10 +7,7 @@ import { parseJson } from './parse.js';
 import { redactDeep } from './redact.js';
 import { assertPlain, assertStanchTree, posix, writeAtomic } from './fsutil.js';
 import { maskSecrets } from './secret.js';
-import { TEMP_SUFFIX, JSON_SUFFIX } from './config.js';
-/** Files Stanch itself keeps in .stanch and writes already masked. Everything else (ai-*.json shards of any layout,
- * verify-*.json, *.tmp leftovers, any unknown file) may hold what an agent or an interrupted run left raw. */
-const OWN_FILES = new Set(['scan.json', 'map.json', 'baseline.json', 'earlier.json', 'carried.json', 'checklist.json', 'state.json', 'events.jsonl', 'state.lock', 'report.md', 'report.html', '.gitignore']);
+import { JSON_SUFFIX } from './config.js';
 const isMissing = (cause) => cause instanceof Error && 'code' in cause && cause.code === 'ENOENT';
 const restrict = (file) => { if (posix)
     fs.chmodSync(file, MODES.file); };
@@ -74,7 +71,7 @@ function sweepFile(file) {
     }
     restrict(file);
 }
-function sweepDir(dir, isTop) {
+function sweepDir(dir) {
     let entries;
     try {
         entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -87,10 +84,10 @@ function sweepDir(dir, isTop) {
         if (entry.isSymbolicLink())
             continue;
         if (entry.isDirectory()) {
-            sweepDir(file, false);
+            sweepDir(file);
             continue;
         }
-        if (!entry.isFile() || (isTop && OWN_FILES.has(entry.name) && !entry.name.endsWith(TEMP_SUFFIX)))
+        if (!entry.isFile())
             continue;
         try {
             sweepFile(file);
@@ -104,5 +101,5 @@ function sweepDir(dir, isTop) {
  */
 export function sweepStanch(dir) {
     assertStanchTree(dir);
-    sweepDir(path.join(path.resolve(dir), '.stanch'), true);
+    sweepDir(path.join(path.resolve(dir), '.stanch'));
 }

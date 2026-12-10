@@ -29,7 +29,7 @@ function setup() {
   const write = (byPass: Record<string, Raw[]>) => {
     for (const pass of PASSES) {
       const p = plan[pass];
-      fs.writeFileSync(path.join(dir, '.stanch', `ai-${pass}.json`), JSON.stringify(aiEnv(pass, byPass[pass] ?? [], { fingerprint: res.scan.fingerprint, scope: p.files })));
+      fs.writeFileSync(path.join(dir, '.stanch', `ai-${pass}.json`), JSON.stringify(aiEnv(pass, byPass[pass] ?? [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: p.files })));
     }
   };
   return { dir, res, F, G, write };

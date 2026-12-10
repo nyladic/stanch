@@ -3,10 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { BUILT } from './helpers.js';
+import { BUILT, tempDir } from './helpers.js';
 import { STRIPE_LIVE_CANARY } from './fake-secrets.js';
 import { privateFile, writeAtomic, privateDir } from '../src/fsutil.js';
 import { writeOutputs } from '../src/scan.js';
@@ -15,7 +14,7 @@ import { sweepStanch } from '../src/envelope.js';
 
 const skip = process.platform === 'win32' && 'making a symlink needs a privilege on Windows';
 const bin = path.join(BUILT, 'bin/stanch.js');
-const tmp = (name: string): string => fs.mkdtempSync(path.join(os.tmpdir(), `stanch-${name}-`));
+const tmp = (name: string): string => tempDir(name);
 
 /** A stand-in for a folder such as the user's ssh folder: raw secrets, loose modes, a shard-shaped file. */
 function outsideFolder(): string {

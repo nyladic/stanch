@@ -6,8 +6,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
-import { aiEnv, repo, PASSES, BUILT, ROOT, type Raw } from './helpers.js';
-import { tempDir } from './helpers.js';
+import { aiEnv, repo, PASSES, BUILT, ROOT, type Raw, stanchFile, tempDir } from './helpers.js';
 
 const SNAP = path.join(tempDir('snap'), 'audit.json');
 fs.writeFileSync(SNAP, JSON.stringify({ vulnerabilities: {} }));
@@ -24,10 +23,10 @@ function aiRun(dir: string, res: ReturnType<typeof scan>): void {
   for (const pass of PASSES) {
     const plan = (res.map.scopePlan.passes as Raw)[pass];
     if (plan.skipped) continue;
-    for (const s of plan.shards) fs.writeFileSync(path.join(dir, '.stanch', plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}) })));
+    for (const s of plan.shards) fs.writeFileSync(path.join(dir, '.stanch', plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}) })));
   }
 }
-const readJson = (dir: string, name: string): Raw => JSON.parse(fs.readFileSync(path.join(dir, '.stanch', name), 'utf8'));
+const readJson = (dir: string, name: string): Raw => JSON.parse(fs.readFileSync(stanchFile(dir, name), 'utf8'));
 const sha = (dir: string, rel: string): string => crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, rel))).digest('hex');
 /** The stored hash of a path, whether the plan keeps hashes as records or as a map. */
 const stored = (hashes: Raw, rel: string): string | undefined => (Array.isArray(hashes) ? hashes.find((h: Raw) => h.path === rel)?.hash : hashes[rel]);

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { FILES, AI_PASSES, RECHECK_MAX_SHARE, WINDOW_LINES } from './config.js';
 import { readMaskedValue } from './envelope.js';
 import { privateFile, readInside } from './fsutil.js';
+import { stateDir } from './state-dir.js';
 import { shard } from './plan.js';
 import { isRecord } from './parse.js';
 import { ownGet, ownSet } from './text.js';
@@ -12,6 +13,12 @@ import { isPathHashes, mapPasses } from './shapes.js';
 import type { PathHash, Carried, ChecklistFile, ChecklistItem, Claim, Ctx, Finding, FullRunBaseline, PassPlan, ScopePlan, StoredFinding } from './types.js';
 
 export { RECHECK_MAX_SHARE, WINDOW_LINES };
+
+/**
+ * Which coverage rule a full run followed. 2 is the rule where a planned file a shard only excludes counts as not read.
+ * A baseline saved under an earlier rule may stand for files nobody read, so it is never trusted.
+ */
+export const COVERAGE_VERSION = 2;
 
 const sha256 = (data: Buffer | string): string => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -44,9 +51,8 @@ const isBaseline = (d: unknown): d is FullRunBaseline =>
   isRecord(d) && d['version'] === 1 && typeof d['date'] === 'string' && isPathHashes(d['fileHashes']) && typeof d['planSignature'] === 'string' && Array.isArray(d['findings']) && Array.isArray(d['judged']) && Array.isArray(d['claims']) && isRecord(d['windows']);
 
 export function readBaseline(dir: string): FullRunBaseline | null {
-  const read = readMaskedValue(path.join(dir, '.stanch', FILES.baseline));
-  const d = read.data;
-  return isBaseline(d) ? d : null;
+  const d = readMaskedValue(path.join(stateDir(dir), FILES.baseline)).data;
+  return isBaseline(d) ? d : null; // only the per-user state folder is read; a baseline from another machine or the repo is absent, so the run is a full check
 }
 
 /**
@@ -54,13 +60,12 @@ export function readBaseline(dir: string): FullRunBaseline | null {
  * after a report wrote a new baseline.json still compares with the same earlier run.
  */
 export function readEarlier(dir: string, fingerprint: string): FullRunBaseline | null {
-  const read = readMaskedValue(path.join(dir, '.stanch', FILES.earlier));
-  const d = read.data;
+  const d = readMaskedValue(path.join(stateDir(dir), FILES.earlier)).data;
   return isRecord(d) && d['fingerprint'] === fingerprint && isBaseline(d['baseline']) ? d['baseline'] : null;
 }
 
 export function writeBaseline(dir: string, baseline: FullRunBaseline): void {
-  privateFile(path.join(dir, '.stanch', FILES.baseline), JSON.stringify(baseline) + '\n');
+  privateFile(path.join(stateDir(dir), FILES.baseline), JSON.stringify(baseline) + '\n');
 }
 
 // ---- importers (HEURISTIC)
@@ -113,6 +118,7 @@ export function applyRecheck({ ctx, full, claims, baseline }: RecheckArgs): { pl
   const hashes = toMap(hashed.fileHashes ?? []);
   const planned = Object.keys(hashes).sort();
   if (!baseline) return { plan: { ...hashed, recheck: { state: 'fallback', reason: 'There is no earlier complete full check to compare with, so this is a full check.' } } };
+  if (baseline.coverageVersion !== COVERAGE_VERSION) return { plan: { ...hashed, recheck: { state: 'fallback', reason: 'The earlier full check was saved by an older version of Stanch that counted skipped files as read, so this is a full check.' } } };
   const allSkipped = mapPasses(skippedPass);
   const needsFull = (reason: string, changed: number): { plan: ScopePlan } => ({ plan: { ...hashed, mode: 'recheck', passes: allSkipped, recheck: { state: 'needs-full', reason, changed, planned: planned.length } } });
   if (baseline.planSignature !== planSignature(ctx)) return needsFull('The scan plan changed since the full check (new passes or entry points).', 0);

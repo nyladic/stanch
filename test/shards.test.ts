@@ -114,11 +114,21 @@ test('coverage: a planned file never read and never excluded makes the pass part
   assert.match(r.markdown, /access: `c\.ts`/);
   assert.ok(!/access: .*`a\.ts`/.test(r.markdown));
 });
-test('coverage: excluded with a reason counts, excluded without a reason does not', () => {
-  const ok = proj([['a.ts', 'b.ts']], { 'ai-access-1.json': aiEnv('access', [], { shard: 1, scope: ['a.ts'], excluded: [{ path: 'b.ts', why: 'generated' }] }) });
-  assert.equal(buildReport(ok).verdict, 'go');
-  const bad = proj([['a.ts', 'b.ts']], { 'ai-access-1.json': aiEnv('access', [], { shard: 1, scope: ['a.ts'], excluded: [{ path: 'b.ts', why: '' }] }) });
-  assert.equal(buildReport(bad).verdict, 'inconclusive');
+test('coverage: a planned file a shard only excludes was not read, with or without a reason', () => {
+  for (const why of ['generated', '']) {
+    const dir = proj([['a.ts', 'b.ts']], { 'ai-access-1.json': aiEnv('access', [], { shard: 1, scope: ['a.ts'], excluded: [{ path: 'b.ts', why }] }) });
+    const r = buildReport(dir);
+    assert.equal(r.verdict, 'inconclusive', `excluded with reason "${why}"`);
+    assert.match(r.markdown, /access: `b\.ts`/);
+    assert.ok(!/access: .*`a\.ts`/.test(r.markdown));
+  }
+});
+test('coverage: a shard that lists every planned file as excluded cannot give a go', () => {
+  const dir = proj([['a.ts', 'b.ts']], { 'ai-access-1.json': aiEnv('access', [], { shard: 1, scope: [], excluded: [{ path: 'a.ts', why: 'generated' }, { path: './b.ts', why: 'vendored' }] }) });
+  const r = buildReport(dir);
+  assert.equal(r.verdict, 'inconclusive');
+  assert.match(r.markdown, /access: `a\.ts`, `b\.ts`/);
+  assert.match(r.markdown, /AI pass access did not read 2 planned files/);
 });
 test('coverage: a file read by another shard still counts, and a blocker still wins over partial coverage', () => {
   const blocker = f({ id: 'A-1', check: 'ai.access.x', resource: 'r', severity: 'critical', sources: ['ai:access'], class: 'auth' });

@@ -6,7 +6,8 @@ import { readEnv } from '../env.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { maskSecrets } from '../secret.js';
-import { FILES, MODES, STANCH_DIR } from '../config.js';
+import { FILES, MODES } from '../config.js';
+import { stateDir } from '../state-dir.js';
 import { ERROR_CODES, StanchError } from '../errors.js';
 import { appendPrivate, assertStanchTree, NOFOLLOW, privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
@@ -38,7 +39,7 @@ export function migrate(state) {
     while (current.schema < SCHEMA) {
         const upgrade = INDEX_MIGRATIONS.get(current.schema);
         if (upgrade === undefined)
-            throw new StanchError(ERROR_CODES.stateUnreadable, `state.json is schema ${current.schema}, which this Stanch cannot upgrade. Delete .stanch/state.json and run /stanch:check again.`);
+            throw new StanchError(ERROR_CODES.stateUnreadable, `state.json is schema ${current.schema}, which this Stanch cannot upgrade. Delete the state.json in the Stanch state folder (see docs/reference.md) and run /stanch:check again.`);
         current = upgrade(current);
     }
     return current;
@@ -180,8 +181,8 @@ function loadOrRelease(stateFile, release) {
  * exists?: (path) => boolean, checkVersions?} and coverage {files: [...]} (the files the run read) or an array of them.
  */
 export function open(dir, { readonly = false } = {}) {
-    const stanchDir = path.join(dir, STANCH_DIR);
     assertStanchTree(dir);
+    const stanchDir = stateDir(dir);
     const stateFile = path.join(stanchDir, FILES.state);
     const lockFile = path.join(stanchDir, FILES.lock);
     const journal = createJournal(path.join(stanchDir, FILES.events));

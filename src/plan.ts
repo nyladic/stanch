@@ -4,6 +4,7 @@ import { isJs, isCode } from './context.js';
 import { isReviewable, isRulesFile } from './langs.js';
 import { collectMobile } from './checks/mobile.js';
 import { sweepStanch } from './envelope.js';
+import { stateDir } from './state-dir.js';
 import { isTestPath } from './finding.js';
 import { readJsonFile } from './fsutil.js';
 import { isRecord, readPlannedPasses } from './parse.js';
@@ -167,7 +168,7 @@ export function missingShards(dir = '.'): MissingShard[] {
   sweepStanch(dir);
   const sd = path.join(dir, '.stanch');
   let plan: ReturnType<typeof readPlannedPasses>;
-  try { plan = readPlannedPasses(readJsonFile(path.join(sd, 'map.json'))); } catch { plan = {}; }
+  try { plan = readPlannedPasses(readJsonFile(path.join(stateDir(dir), 'map.json'))); } catch { plan = {}; }
   const has = (f: string): boolean => fs.existsSync(path.join(sd, f));
   const out: MissingShard[] = [];
   for (const pass of AI_PASSES) {
