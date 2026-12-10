@@ -11,11 +11,11 @@ import { f, scanEnv, allAi, tmpProject } from './helpers.js';
 const root = ROOT;
 const read = (p: Raw) => fs.readFileSync(path.join(root, p), 'utf8');
 const bin = path.join(BUILT, 'bin/stanch.js');
-const SKILLS = ['check', 'status', 'report', 'fix'];
+const SKILLS = ['check', 'done', 'status', 'report', 'fix'];
 const NODE_MSG = 'Stanch needs Node 20 or newer. Install it from nodejs.org, then run /stanch:check again.';
 
 // ---- 1. command names
-test('skills: check, status, report and fix exist, stanch does not, and each name matches its folder', () => {
+test('skills: check, done, status, report and fix exist, stanch does not, and each name matches its folder', () => {
   assert.deepEqual(fs.readdirSync(path.join(root, 'skills')).sort(), [...SKILLS].sort());
   for (const s of SKILLS) assert.match(read(`skills/${s}/SKILL.md`), new RegExp(`^---\\nname: ${s}\\n`), s);
 });

@@ -45,6 +45,10 @@ Needs Claude Code and Node 20 or newer. Run `node --version` to check. Get Node 
 
 See the [reference](docs/reference.md#re-check-estimate-and-progress) for `estimate`, `stanch progress`, `/stanch:check full yes` and `/stanch:check recheck`.
 
+## Done check
+
+An AI can say "done" when a feature is not connected to anything. Run `/stanch:done` once to make a `PROMISES.md`, a plain list of what your app must do. After that, when Claude says it is done, Stanch has a fresh agent check the list against the code and Claude shows you what is unwired. It runs at most once per change and uses your own Claude plan. The app is not run, so it never says a feature works. Delete `PROMISES.md` to turn it off. [How it works](docs/done-check.md).
+
 ## Works with our other tools
 
 Nyladic Labs makes three tools that work together.

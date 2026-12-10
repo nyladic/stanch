@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Done check. Keep a `PROMISES.md` listing what your app must do, and when Claude says the work is done, Stanch asks once for a fresh, read-only check of that list. `/stanch:done` writes the first draft and runs the check by hand. Why: an AI often says done while a feature is not connected to anything. Projects without a `PROMISES.md` see no change.
+
 ## [0.3.0] - 2026-12-04
 
 1. `/stanch:check recheck` reviews only what changed since the last complete full check. The scan runs in full; the AI passes read the planned files whose bytes changed, new files, and the files that import a changed file. Why: a second full run costs as much as the first, and most files have not changed.
