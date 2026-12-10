@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
+import { runTool, untrustedRoots } from './exec.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { withUnixLineEndings } from './text.js';
@@ -22,7 +22,8 @@ export function gitEnv() {
     return env;
 }
 export function git(root, args, { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs } = {}) {
-    return spawnSync('git', [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: gitEnv(), encoding: 'utf8', maxBuffer, timeout });
+    // The repository is untrusted: git is found only outside it and its owners, and started by its full path.
+    return runTool('git', [...GIT_SAFE_CONFIG, ...args], untrustedRoots(root), { cwd: root, env: gitEnv(), maxBuffer, timeout });
 }
 export function isTopLevel(root) {
     const result = git(root, ['rev-parse', '--show-toplevel'], { timeout: GIT_GIT_TIMEOUTS_MS.topLevel });
@@ -44,7 +45,27 @@ export function listFiles(root) {
     const result = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
     if (result.status !== 0)
         return null;
-    return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => fs.existsSync(path.join(root, file)));
+    return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => existsAsEntry(root, file));
+}
+/** A file or a link, even a dangling one: a link must reach the readers, which refuse it by name. */
+function existsAsEntry(root, file) {
+    try {
+        fs.lstatSync(path.join(root, file));
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Untracked files that the repository's own ignore rules hide. The repository is untrusted, so a `.gitignore` it ships must
+ * not decide what is scanned: the caller adds back the ignored files that are scan inputs.
+ */
+export function listIgnoredUntracked(root) {
+    const result = git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
+    if (result.status !== 0)
+        return [];
+    return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => existsAsEntry(root, file));
 }
 /** The lines every commit on every branch added, in commit order. */
 export function historyAdditions(root) {
