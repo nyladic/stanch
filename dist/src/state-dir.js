@@ -88,11 +88,8 @@ export function stateDir(projectDir) {
     if (!privateToUser(realBase))
         return refuse('it is not owned by you or other users can write to it');
     const dir = path.join(realBase, crypto.createHash('sha256').update(root).digest('hex').slice(0, 16));
-    try {
-        if (fs.lstatSync(dir).isSymbolicLink())
-            return refuse('the project folder in it is a link');
-    }
-    catch { /* not there yet */ }
+    if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
+        return refuse('the project folder in it is a link');
     fs.mkdirSync(dir, { recursive: true, mode: MODES.dir });
     try {
         fs.chmodSync(dir, MODES.dir);

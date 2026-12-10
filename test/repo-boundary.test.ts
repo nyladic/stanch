@@ -2,6 +2,7 @@
 // names a folder it was not started for. Each case plants a canary outside the repo and asserts it is never seen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -11,7 +12,7 @@ import { computeFingerprint } from '../src/fingerprint.js';
 import { listFiles } from '../src/git.js';
 import { openInside, readInside } from '../src/fsutil.js';
 import { finish, verify } from '../src/fix/flow.js';
-import { ROOT, tempDir } from './helpers.js';
+import { ROOT, stateOf, tempDir } from './helpers.js';
 
 const skip = process.platform === 'win32' && 'making a symlink needs a privilege on Windows';
 const tmp = (name: string): string => fs.realpathSync(tempDir(name));
@@ -70,35 +71,45 @@ test('the same scan with plain files still reads them', () => {
   assert.throws(() => readInside(repo, '../x'));
 });
 
-function plantScope(projectDir: string, worktree: string, id: string): void {
+const FIX_BASE = 'a'.repeat(40);
+/** A prepared fix, as fix-prepare leaves it: a scope file in the worktree and the trusted record of the project `recordIn`. */
+function plantFix(projectDir: string, worktree: string, id: string, recordIn: string): void {
+  const scope = { version: 1, id, branch: 'b', base: FIX_BASE, projectDir, allowedFiles: [], allowedDirs: [], denied: [], deniedExisting: [] };
   fs.mkdirSync(path.join(worktree, '.stanch-fix'), { recursive: true });
-  fs.writeFileSync(path.join(worktree, '.stanch-fix', 'scope.json'), JSON.stringify({ version: 1, id, branch: 'b', base: 'main', projectDir, allowedFiles: [], allowedDirs: [], denied: [], deniedExisting: [] }));
+  fs.writeFileSync(path.join(worktree, '.stanch-fix', 'scope.json'), JSON.stringify(scope));
+  const name = `fix-${crypto.createHash('sha256').update(id).digest('hex').slice(0, 16)}.json`;
+  fs.writeFileSync(path.join(stateOf(recordIn), name), JSON.stringify({ id, worktree: fs.realpathSync(worktree), scope }));
 }
+const worktreeOf = (proj: string, id: string): string => path.join(path.dirname(proj), '.stanch-worktrees', `${path.basename(proj)}-${id}`);
 
 for (const [name, cmd] of [['finish', finish], ['verify', verify]] as const) {
-  test(`${name} refuses a scope.json whose projectDir is another folder and creates nothing there`, () => {
+  test(`${name} refuses a fix whose scope names another project folder and creates nothing there`, async () => {
     const target = tmp('target');
     const proj = tmp('proj');
-    const wt = path.join(path.dirname(proj), '.stanch-worktrees', `${path.basename(proj)}-S-001`);
-    plantScope(target, wt, 'S-001');
-    return cmd(proj, 'S-001').then((r) => {
-      assert.equal(r.ok, false);
-      assert.match(JSON.stringify(r), /Stanch stopped|no fix worktree/);
-      assert.deepEqual(fs.readdirSync(target), [], 'something was created in the planted folder');
-      assert.ok(!fs.existsSync(path.join(target, '.stanch')));
-    });
+    fs.mkdirSync(worktreeOf(target, 'S-001'), { recursive: true }); // it has a worktree of its own, and this is not it
+    plantFix(target, worktreeOf(proj, 'S-001'), 'S-001', proj);
+    const r = await cmd(proj, 'S-001');
+    assert.equal(r.ok, false);
+    assert.match(JSON.stringify(r), /does not own it.*Stanch stopped/);
+    assert.deepEqual(fs.readdirSync(target), [], 'something was created in the planted folder');
+  });
+  test(`${name} started inside a worktree that its named project does not own is refused`, async () => {
+    const target = tmp('target2');
+    const wt = worktreeOf(tmp('proj2'), 'S-002');
+    fs.mkdirSync(worktreeOf(target, 'S-002'), { recursive: true });
+    plantFix(target, wt, 'S-002', target);
+    const r = await cmd(wt, 'S-002');
+    assert.equal(r.ok, false);
+    assert.match(JSON.stringify(r), /does not own it.*Stanch stopped/);
+    assert.deepEqual(fs.readdirSync(target), []);
+  });
+  test(`${name} gets past the ownership check for a project's own fix`, async () => {
+    const proj = tmp('proj3');
+    plantFix(proj, worktreeOf(proj, 'S-003'), 'S-003', proj);
+    const said = await cmd(proj, 'S-003').then((r) => JSON.stringify(r), (e: unknown) => String(e));
+    assert.doesNotMatch(said, /Stanch stopped|no fix worktree/);
   });
 }
-
-test('finish started inside a worktree whose scope names a folder that does not own it is refused', async () => {
-  const target = tmp('target2');
-  const proj = tmp('proj2');
-  const wt = path.join(path.dirname(proj), '.stanch-worktrees', `${path.basename(proj)}-S-002`);
-  plantScope(target, wt, 'S-002');
-  const r = await finish(wt, 'S-002');
-  assert.equal(r.ok, false);
-  assert.deepEqual(fs.readdirSync(target), []);
-});
 
 test('no source file outside fsutil reads a repository file directly', () => {
   const allowed = new Set(['src/fsutil.ts', 'src/envelope.ts', 'src/store/index.ts', 'src/version.ts', 'src/checks/deps-npm.ts',

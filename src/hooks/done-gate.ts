@@ -13,7 +13,7 @@ import { isRecord, parseJson } from '../parse.js';
 
 const PROMISES = 'PROMISES.md';
 const STATE_FILE = 'done.json';
-const MAX_FILE_BYTES = 2_000_000;
+const MAX_PROMISES_BYTES = 200_000;
 const GIT_TIMEOUT_MS = 5000;
 // A word match, so a heuristic. It can miss a claim, and /stanch:done is there for that.
 const CLAIMS_DONE = /\b(done|finished|completed?|implemented|fixed|ready|works|working)\b/i;
@@ -28,18 +28,15 @@ function git(cwd: string, ...args: string[]): string | null {
   return r.status === 0 ? r.stdout : null;
 }
 
-/** A hash of every file git would track, by content, so a commit alone changes nothing. Null when git cannot say. */
+/** A hash of every file git would track, from its size and time and never its content, so a big project costs little and a commit alone changes nothing. Null when git cannot say. */
 function fingerprint(root: string): string | null {
   const list = git(root, 'ls-files', '-co', '--exclude-standard', '-z');
   if (list === null) return null;
   const hash = createHash('sha256');
   for (const file of [...new Set(list.split('\0'))].sort()) {
     if (!file || file.startsWith('.stanch/')) continue;
-    hash.update(`${file}\0`);
-    const stat = fs.lstatSync(path.join(root, file), { throwIfNoEntry: false });
-    if (!stat?.isFile()) continue;
-    if (stat.size > MAX_FILE_BYTES) hash.update(`${String(stat.size)} ${String(stat.mtimeMs)}`);
-    else try { hash.update(readInside(root, file)); } catch { /* a link or a file that just went away */ }
+    const stat = fs.lstatSync(path.join(root, file), { throwIfNoEntry: false, bigint: true });
+    hash.update(stat ? `${file}\0${String(stat.size)} ${String(stat.mtimeNs)}\0` : `${file}\0\0`);
   }
   return hash.digest('hex');
 }
@@ -60,7 +57,7 @@ function main(raw: string): void {
   const top = git(typeof input['cwd'] === 'string' ? input['cwd'] : process.cwd(), 'rev-parse', '--show-toplevel');
   if (top === null) return;
   const root = top.trim();
-  if (!/^\s*[-*]\s+\S/m.test(readInside(root, PROMISES).toString('utf8'))) return;
+  if (!/^[ \t]*[-*][ \t]+\S/m.test(readInside(root, PROMISES, MAX_PROMISES_BYTES).toString('utf8'))) return;
   const now = fingerprint(root);
   if (now === null) return;
   const file = path.join(stateDir(root), STATE_FILE);

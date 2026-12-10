@@ -87,3 +87,17 @@ test('a file in the project cannot claim the check was already asked', () => {
   fs.writeFileSync(path.join(dir, '.stanch', 'done.json'), '{"asked":"anything"}');
   assert.equal(stop(dir).blocked, true);
 });
+test('a huge or blank list ends at once, and files are never read to tell whether they changed', () => {
+  const dir = project(APP);
+  for (const text of ['\n'.repeat(400_000), '- a promise\n'.repeat(400_000)]) {
+    fs.writeFileSync(path.join(dir, 'PROMISES.md'), text);
+    const began = Date.now();
+    assert.equal(stop(dir).blocked, false);
+    assert.ok(Date.now() - began < 3000);
+  }
+  fs.writeFileSync(path.join(dir, 'PROMISES.md'), '- A new user gets a welcome email\n');
+  if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  fs.chmodSync(path.join(dir, 'app.js'), 0o000);
+  assert.equal(stop(dir).blocked, true);
+  assert.equal(stop(dir).blocked, false);
+});

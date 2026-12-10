@@ -37,6 +37,9 @@ test('state folder: the project folder inside the base being a link is refused',
   const base = tmp();
   const folder = withBase(base, () => stateDir(dir));
   fs.rmSync(folder, { recursive: true });
-  fs.symlinkSync(tmp(), folder);
+  const target = tmp();
+  fs.chmodSync(target, 0o755);
+  fs.symlinkSync(target, folder);
   assert.throws(() => withBase(base, () => stateDir(dir)), /link/);
+  assert.equal(fs.statSync(target).mode & 0o777, 0o755, 'the folder behind the link was changed');
 });
