@@ -1,6 +1,10 @@
 name: test
+# A pull request runs each system once and Linux on every Node. A release runs all nine on its tag. What is merged was
+# just tested, so main runs one job for the badge. "tests passed" is the one check the main branch requires, so the
+# list of jobs can change without changing the branch's rules.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_call: # the release workflow runs the full suite again on the tag
     inputs:
@@ -9,19 +13,27 @@ on:
         default: ""
 permissions:
   contents: read
+# a newer push to the same pull request cancels the older run
+concurrency:
+  group: test-${{ inputs.ref || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.ref }}
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ["20", "22", "24"]
+        include: >-
+          ${{ fromJSON(
+          inputs.ref && '[{"os":"ubuntu-latest","node":"20"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"},{"os":"macos-latest","node":"20"},{"os":"macos-latest","node":"22"},{"os":"macos-latest","node":"24"},{"os":"windows-latest","node":"20"},{"os":"windows-latest","node":"22"},{"os":"windows-latest","node":"24"}]'
+          || github.event_name == 'push' && '[{"os":"ubuntu-latest","node":"22"}]'
+          || '[{"os":"ubuntu-latest","node":"20"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"},{"os":"macos-latest","node":"22"},{"os":"windows-latest","node":"22"}]'
+          ) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
       - name: Install
@@ -40,10 +52,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Build
         run: npm ci && npm run build
       - name: The committed dist/ must match the build
         run: git diff --exit-code dist/ && test -z "$(git status --porcelain dist/)"
+  passed:
+    name: tests passed
+    needs: [test, dist]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job above passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do case "$result" in success) ;; *) exit 1;; esac; done
