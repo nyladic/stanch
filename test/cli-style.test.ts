@@ -9,7 +9,7 @@ import { commandScreen, guideScreen } from '../src/cli/help.js';
 import { outcomeScreen, preparedScreen, reportScreen, scanScreen, shardsScreen, statusScreen } from '../src/cli/screens.js';
 import { draw, lookOf, showError, type Screen } from '../src/cli/ui.js';
 import { stanchVersion } from '../src/version.js';
-import { STRIPE_LIVE_CANARY } from './fake-secrets.js';
+import { PEM_RSA_CANARY, STRIPE_LIVE_CANARY } from './fake-secrets.js';
 import { BUILT, f, repo, ROOT, scanEnv, type Raw } from './helpers.js';
 
 const PLAIN = { color: false, blue: '1', width: 96 };
@@ -82,6 +82,8 @@ test('what a repository supplies cannot print a secret or a terminal escape', ()
   const shown = draw(outcomeScreen('S-001', `\x1b[2J password=hunter2hunter ${STRIPE_LIVE_CANARY}\nnext`), PLAIN);
   assert.doesNotMatch(shown, /\x1b|hunter2hunter/);
   assert.ok(!shown.includes(STRIPE_LIVE_CANARY));
+  const key = draw(outcomeScreen('S-001', `Git could not commit the fix. ${PEM_RSA_CANARY}`), PLAIN);
+  for (const line of PEM_RSA_CANARY.split('\n').slice(1, -1)) assert.ok(!key.includes(line), 'a line inside a private key was shown');
 });
 
 const run = (...args: string[]) => spawnSync(process.execPath, [path.join(BUILT, 'bin', 'stanch.js'), ...args], { encoding: 'utf8', cwd: repo({ 'a.ts': 'x\n' }) });

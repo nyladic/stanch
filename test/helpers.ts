@@ -26,6 +26,8 @@ export function tempDir(prefix: string): string {
   made.add(d);
   return d;
 }
+/** Make `link` point at a folder. On Windows it is a junction, which needs no privilege and is a link like any other. */
+export const linkFolder = (folder: string, link: string): void => { fs.symlinkSync(folder, link, 'junction'); };
 /** Remove one temp folder early (a test that is done with a big tree). */
 export function dropTemp(d: string): void { worktreesOf(d).forEach(rm); rm(d); made.delete(d); }
 

@@ -1,5 +1,6 @@
 // What each command shows. Every function takes facts that are already worked out and returns a screen.
 import { estimateFacts } from '../estimate.js';
+import { maskSecrets } from '../secret.js';
 import { STATUSES } from '../config.js';
 import { SEVERITY_VALUES } from '../types.js';
 import { exactRow, heading, item, needsYou, plural, row, text } from './ui.js';
@@ -89,7 +90,7 @@ export const preparedScreen = (p) => ({
 export const outcomeScreen = (id, message, awaiting) => ({
     view: ['fix', id],
     groups: [
-        message.split('\n').map((line) => text(line)),
+        maskSecrets(message).split('\n').map((line) => text(line)), // masked whole: a private key runs over several lines
         awaiting ? [exactRow('status', 'awaiting re-check'), exactRow('commit', awaiting.commit), exactRow('check', awaiting.check), exactRow('run', awaiting.run)] : [],
     ],
 });

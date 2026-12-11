@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../src/state-dir.js';
-import { repo, ROOT, tempDir } from './helpers.js';
-
-const posixOnly = process.platform === 'win32' && 'uses links and Unix file modes';
+import { linkFolder, repo, ROOT, tempDir } from './helpers.js';
 
 const tmp = (): string => fs.realpathSync(tempDir('sd'));
 function withBase<T>(base: string | undefined, fn: () => T): T {
@@ -29,24 +27,24 @@ test('state folder: a base inside the project is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   assert.throws(() => withBase(path.join(dir, 'st'), () => stateDir(dir)), /inside the project/);
 });
-test('state folder: a base that is a link into the project is refused', { skip: posixOnly }, () => {
+test('state folder: a base that is a link into the project is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const link = path.join(tmp(), 'link');
-  fs.symlinkSync(dir, link);
+  linkFolder(dir, link);
   assert.throws(() => withBase(link, () => stateDir(dir)), /link/);
 });
 test('state folder: a relative base is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   assert.throws(() => withBase('rel/state', () => stateDir(dir)), /absolute/);
 });
-test('state folder: the project folder inside the base being a link is refused', { skip: posixOnly }, () => {
+test('state folder: the project folder inside the base being a link is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const base = tmp();
   const folder = withBase(base, () => stateDir(dir));
   fs.rmSync(folder, { recursive: true });
   const target = tmp();
   fs.chmodSync(target, 0o755);
-  fs.symlinkSync(target, folder);
+  linkFolder(target, folder);
   assert.throws(() => withBase(base, () => stateDir(dir)), /link/);
-  assert.equal(fs.statSync(target).mode & 0o777, 0o755, 'the folder behind the link was changed');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(target).mode & 0o777, 0o755, 'the folder behind the link was changed');
 });

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { stateDir, inside } from '../src/state-dir.js';
 import { buildReport } from '../src/report/index.js';
 import { sweepStanch } from '../src/envelope.js';
-import { aiEnv, scanEnv, tmpProject, repo, allAi, RUN, tempDir } from './helpers.js';
+import { aiEnv, scanEnv, tmpProject, repo, allAi, RUN, linkFolder, tempDir } from './helpers.js';
 import { FAKES } from './fake-secrets.js';
 
 const tmp = (): string => fs.realpathSync(tempDir('r1333'));
@@ -28,16 +28,16 @@ test('state folder: a child literally named ..state is inside the project, a sib
 });
 
 // 4. links and unsafe existing folders
-test('state folder: a base that is a link to a folder elsewhere is refused', { skip: !posix }, () => {
+test('state folder: a base that is a link to a folder elsewhere is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const link = path.join(tmp(), 'link');
-  fs.symlinkSync(tmp(), link);
+  linkFolder(tmp(), link);
   assert.throws(() => withBase(link, () => stateDir(dir)), /link/);
 });
-test('state folder: a base below a linked ancestor is refused', { skip: !posix }, () => {
+test('state folder: a base below a linked ancestor is refused', () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const link = path.join(tmp(), 'up');
-  fs.symlinkSync(tmp(), link);
+  linkFolder(tmp(), link);
   assert.throws(() => withBase(path.join(link, 'state'), () => stateDir(dir)), /link/);
 });
 test('state folder: a base other users can write to is refused', { skip: !posix }, () => {

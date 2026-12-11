@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scan } from '../src/scan.js';
@@ -99,7 +100,7 @@ test('secrets noise L1: a live payment key as a config default is critical', () 
 test('secrets noise L2: every credential of a deleted real env file stays listed from history', () => {
   const dir = repo({ 'README.md': '# x\n', '.env': `STRIPE_SECRET_KEY=${LIVE_KEY}\nAWS_ACCESS_KEY_ID=${AWS_KEY}\n` }, { git: true });
   const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: dir, stdio: 'ignore' });
-  git('rm', '-q', '--cached', '.env'); execFileSync('rm', [path.join(dir, '.env')]); git('commit', '-q', '-m', 'remove env');
+  git('rm', '-q', '--cached', '.env'); fs.rmSync(path.join(dir, '.env')); git('commit', '-q', '-m', 'remove env');
   const h = scan(dir, { audit: false, history: true }).scan.findings.filter((g) => g.check === 'secrets.key_in_history');
   assert.equal(h.length, 2);
   assert.ok(h.every((g) => g.severity === 'high' && g.confidence === 'certain'));

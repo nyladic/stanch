@@ -39,7 +39,7 @@ In Windows PowerShell, run the two commands one at a time.
    /stanch:check
    ```
 
-2. Read the verdict and what to fix first. This light check never gives a go. Run `/stanch:check full` to have everything read.
+2. Read the verdict and what to fix first. This light check never gives a go. Run `/stanch:check full` to review every planned file.
 3. Fix one problem, with its id from the report. The fix lands on its own branch for you to review. Lowercase ids work too. Leaked keys are yours to change.
 
    ```text
