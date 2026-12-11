@@ -327,6 +327,8 @@ test('12 a check gets a clean environment and its own home and temp folders', on
 });
 
 test('13 a program of the same name in the repository is never started', onLinux, () => {
+  // A folder on the PATH need not exist, and on GitHub's machines one does not.
+  const real = (file: string): string => { try { return fs.realpathSync(file); } catch { return file; } };
   const MARK = mark();
   const fake = `#!/bin/sh\ntouch ${MARK}\nexit 0\n`;
   const dir = shop({ node: fake, git: fake, cp: fake, 'bin/node': fake });
@@ -334,10 +336,10 @@ test('13 a program of the same name in the repository is never started', onLinux
   execFileSync('/usr/bin/env', ['git', 'commit', '-qam', 'run'], { cwd: dir });
   const linked = path.join(tempDir('onpath'), 'bin'); linkFolder(path.join(dir, 'bin'), linked);
   for (const extra of [dir, path.join(dir, 'bin'), '', '.', linked]) {
-    const done = run(dir, policyOf({ checks: [script("console.log(process.env.PATH);")] }), { env: { PATH: `${extra}:${process.env['PATH']}` } });
+    const done = run(dir, policyOf({ checks: [script("console.log(process.env.PATH);")] }), { env: { PATH: `${extra}:/no/such/folder:${process.env['PATH']}` } });
     assert.equal(done.status, 0, done.all);
     const given = fs.readFileSync(path.join(done.run, 'value.log'), 'utf8').split('\n')[0]!.split(':');
-    assert.ok(given.length > 1 && given.every((entry) => path.isAbsolute(entry) && !fs.realpathSync(entry).startsWith(dir)), 'a check is not given the repository on its PATH either');
+    assert.ok(given.length > 1 && given.every((entry) => path.isAbsolute(entry) && !real(entry).startsWith(dir)), 'a check is not given the repository on its PATH either');
   }
   assert.equal(fs.existsSync(MARK), false);
 });
