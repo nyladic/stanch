@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 1. Upgrading: finding decisions you made before this version, including `wont_fix`, were kept in `.stanch/state.json` and are no longer read, and they are not copied over. Findings you left alone can come back as new ones, so mark them again. A baseline saved before this version is not read either, so run `/stanch:check full` once. Why: a repository can ship that file, so Stanch cannot tell your decision from its content.
 2. Every screen follows the same style as Tabstop and Connect. A header, short fact rows, numbered items and one next step. `stanch help`, `stanch help <command>` and `stanch --version` work, help goes to standard output, and errors are plain sentences on standard error. Why: the old lines were hard to read and differed from our other tools.
 3. Fix: on Windows, Stanch no longer refuses its own state folder when Windows gives a folder its short name, such as `RUNNER~1`. Why: the short and the long name did not match, so every command stopped.

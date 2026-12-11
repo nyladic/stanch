@@ -1,6 +1,6 @@
 {
   "name": "stanch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A launch check for apps built with AI. Finds, explains, fixes and remembers the problems that hurt real users.",
   "type": "module",
   "bin": {

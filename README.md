@@ -6,7 +6,7 @@
 
 <p align="center">
 <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-<img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-informational">
+<img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-informational">
 <a href="https://github.com/nyladic/stanch/actions/workflows/test.yml"><img alt="CI" src="https://github.com/nyladic/stanch/actions/workflows/test.yml/badge.svg"></a>
 </p>
 
