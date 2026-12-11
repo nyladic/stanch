@@ -14,7 +14,8 @@ function statusOf(area, checks, notApplicable, published) {
     if (area === 'release-gate')
         return { status: 'not checked', why: 'The independent review and GitHub checks are not read yet' };
     const skipped = notApplicable.find((entry) => entry.area === area);
-    if (skipped !== undefined)
+    // A check that covers an area always counts, so nothing can hide a failure by calling its area not applicable.
+    if (skipped !== undefined && checks.length === 0)
         return { status: 'not applicable', why: skipped.reason };
     if (checks.length === 0)
         return { status: 'not checked', why: 'No check covers it' };

@@ -431,6 +431,12 @@ test('17 a record that is not whole or does not add up is never published', onLi
     const record = JSON.parse(good); change(record); fs.writeFileSync(file, JSON.stringify(record));
     assert.throws(() => { verifyRecord(done.run); }, what);
   }
+  // A failure is not hidden by calling what it covers not applicable.
+  const failing = run(shop({ 'value.txt': 'bad\n' }), policyOf());
+  const hidden = failing.record; hidden.result = 'passed';
+  for (const state of hidden.areas) if (state.status === 'failed') { state.status = 'not applicable'; state.why = 'x'; }
+  fs.writeFileSync(path.join(failing.run, 'record.json'), JSON.stringify(hidden));
+  assert.throws(() => { verifyRecord(failing.run); }, /do not follow from its checks/);
   // A check that was accepted unproved keeps its logs, and they are looked at too.
   const unproved = run(shop(), policyOf({ checks: [check({ canary: { patch: 'value.patch', expect: 'another message' } })], accepted: [REVIEW_LATER, ...COVERED.map((area) => ({ area, reason: 'x', until: '2999-01-01' }))] }));
   assert.equal(unproved.status, 0, unproved.all);

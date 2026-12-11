@@ -27,7 +27,8 @@ function statusOf(area: Area, checks: readonly Judged[], notApplicable: readonly
   if (area === 'evidence') return published ? { status: 'passed', why: '' } : { status: 'failed', why: 'The record could not be written' };
   if (area === 'release-gate') return { status: 'not checked', why: 'The independent review and GitHub checks are not read yet' };
   const skipped = notApplicable.find((entry) => entry.area === area);
-  if (skipped !== undefined) return { status: 'not applicable', why: skipped.reason };
+  // A check that covers an area always counts, so nothing can hide a failure by calling its area not applicable.
+  if (skipped !== undefined && checks.length === 0) return { status: 'not applicable', why: skipped.reason };
   if (checks.length === 0) return { status: 'not checked', why: 'No check covers it' };
   const worst = checks.find((check) => check.outcome === 'failed') ?? checks.find((check) => check.outcome === 'not checked');
   return worst === undefined ? { status: 'passed', why: '' } : { status: worst.outcome, why: `${worst.id} ${worst.reason}` };
