@@ -9,13 +9,15 @@ import { redactDeep } from '../redact.js';
 import { maskSecrets } from '../secret.js';
 import { stateDir } from '../state-dir.js';
 import { stanchVersion } from '../version.js';
-import { AREAS, OUTCOMES, RESULTS } from './areas.js';
+import { AREAS, areaStates, OUTCOMES, resultOf, RESULTS } from './areas.js';
 const digest = (content) => crypto.createHash('sha256').update(content).digest('hex');
-/** The version and a hash of the gate's own files, because a version alone does not tell two unreleased builds apart. */
-export function gateIdentity() {
-    const dir = path.dirname(fileURLToPath(import.meta.url));
-    const files = fs.readdirSync(dir).filter((name) => name.endsWith('.js')).sort();
-    return { version: stanchVersion(), sha256: digest(files.map((name) => `${name} ${digest(fs.readFileSync(path.join(dir, name)))}`).join('\n')) };
+/**
+ * The version and a hash of all the code the gate runs on, because a version alone does not tell two unreleased builds apart.
+ * `root` is the folder that holds the compiled bin and src.
+ */
+export function gateIdentity(root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')) {
+    const files = ['bin', 'src'].flatMap((dir) => fs.readdirSync(path.join(root, dir), { recursive: true, encoding: 'utf8' }).map((name) => `${dir}/${name}`)).filter((name) => name.endsWith('.js')).sort();
+    return { version: stanchVersion(), sha256: digest(files.map((name) => `${name} ${digest(fs.readFileSync(path.join(root, name)))}`).join('\n')) };
 }
 const FINAL = 'record.json';
 /** Where one run keeps its logs and record. Nothing shows under its final name until `publish`. */
@@ -42,10 +44,10 @@ export class Evidence {
     /** Write the record, check it, give the folder its final name, and check it again. Throws when any step fails. */
     publish(record) {
         writeJsonFile(path.join(this.staging, FINAL), redactDeep(record));
-        verify(this.staging, record);
+        verifyRecord(this.staging);
         fs.renameSync(this.staging, this.folder);
         try {
-            verify(this.folder, record);
+            verifyRecord(this.folder);
         }
         catch (cause) {
             this.drop();
@@ -56,32 +58,97 @@ export class Evidence {
     drop() { for (const dir of [this.staging, this.folder])
         fs.rmSync(dir, { recursive: true, force: true }); }
 }
-const logsIn = (value) => {
-    if (Array.isArray(value))
-        return value.flatMap(logsIn);
-    if (!isRecord(value))
-        return [];
-    const { file, sha256 } = value;
-    const here = typeof file === 'string' && file.endsWith('.log') && typeof sha256 === 'string' ? [{ file, sha256 }] : [];
-    return [...here, ...Object.values(value).flatMap(logsIn)];
-};
-const oneOf = (names, value) => names.some((name) => name === value);
-/** Throws unless the record on disk is whole, says what this run found, and every log it names is there unchanged. */
-function verify(dir, expected) {
-    const bad = (what) => { throw new Error(`the record ${what}`); };
-    const got = readJsonFile(path.join(dir, FINAL));
-    if (!isRecord(got) || got['schema'] !== 1)
-        return bad('has the wrong form');
-    if (got['commit'] !== expected.commit || got['tree'] !== expected.tree)
-        bad('names another commit');
-    if (!oneOf(RESULTS, got['result']) || got['result'] !== expected.result)
-        bad('has another result');
-    const { areas, checks } = got;
-    if (!Array.isArray(areas) || areas.length !== AREAS.length || !areas.every((state, i) => isRecord(state) && state['area'] === AREAS[i] && state['status'] === expected.areas[i]?.status))
-        bad('does not list every area');
-    if (!Array.isArray(checks) || checks.length !== expected.checks.length || !checks.every((check, i) => isRecord(check) && check['id'] === expected.checks[i]?.id && oneOf(OUTCOMES, check['outcome']) && check['outcome'] === expected.checks[i]?.outcome))
-        bad('does not list every check');
-    for (const log of logsIn(got))
-        if (digest(fs.readFileSync(path.join(dir, log.file))) !== log.sha256)
-            bad('has a log that changed');
+const bad = (what) => { throw new Error(`The record is not sound. ${what}.`); };
+const HASH = /^[0-9a-f]{64}$/;
+const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+const LOG_NAME = /^[a-z0-9][a-z0-9-]*\.log$/;
+const object = (value, what) => (isRecord(value) ? value : bad(`${what} is missing`));
+const items = (value, what) => (Array.isArray(value) ? value : bad(`${what} is missing`));
+const text = (value, what, form = /\S/) => (typeof value === 'string' && form.test(value) ? value : bad(`${what} is missing or has the wrong form`));
+const named = (names, value, what) => names.find((name) => name === value) ?? bad(`${what} is unknown`);
+/** One thing that ran: a program, how it ended, and a log that is there unchanged. */
+function soundStep(dir, value, what) {
+    const step = object(value, what);
+    if (!items(step['command'], `${what} command`).every((word) => typeof word === 'string'))
+        bad(`${what} command is not text`);
+    const log = object(step['log'], `${what} log`);
+    const file = text(log['file'], `${what} log name`, LOG_NAME);
+    if (digest(fs.readFileSync(path.join(dir, file))) !== text(log['sha256'], `${what} log hash`, HASH))
+        bad(`${what} log changed`);
+    const { exitCode } = step;
+    if (exitCode !== null && typeof exitCode !== 'number')
+        return bad(`${what} exit code is missing`);
+    if (typeof step['seconds'] !== 'number')
+        bad(`${what} time is missing`);
+    return { exitCode, known: step['program'] !== null && soundProgram(step['program'], what) };
+}
+function soundProgram(value, what) {
+    const program = object(value, `${what} program`);
+    text(program['file'], `${what} program`);
+    text(program['sha256'], `${what} program hash`, HASH);
+    return true;
+}
+/** One check. A check that passed must hold everything that made it pass. */
+function soundCheck(dir, value) {
+    const check = object(value, 'a check');
+    const id = text(check['id'], 'a check id');
+    const areas = items(check['areas'], `${id} areas`).map((name) => named(AREAS, name, `${id} area`));
+    const outcome = named(OUTCOMES, check['outcome'], `${id} outcome`);
+    text(check['limits'], `${id} limits`);
+    const step = check['log'] === undefined ? null : soundStep(dir, check, id);
+    if (outcome === 'failed' && step === null)
+        bad(`${id} failed without a log`);
+    if (outcome === 'passed') {
+        if (step?.exitCode !== 0 || !step.known)
+            bad(`${id} passed without running`);
+        const canary = object(check['canary'], `${id} planted fault`);
+        const proof = soundStep(dir, canary['step'], `${id} planted fault`);
+        if (canary['noticed'] !== true || proof.exitCode === null || proof.exitCode === 0 || !proof.known)
+            bad(`${id} passed without proof that it can fail`);
+        if (check['toolVersion'] !== undefined)
+            soundProgram(object(check['toolVersion'], `${id} version`)['program'], `${id} version`);
+    }
+    return { id, areas, outcome, reason: '' };
+}
+/** Throws unless the record in `dir` is whole, every log it names is there unchanged, and its result follows from its checks. */
+export function verifyRecord(dir) {
+    const record = object(readJsonFile(path.join(dir, FINAL)), 'the record');
+    if (record['schema'] !== 1)
+        bad('its schema is unknown');
+    text(record['project'], 'the project');
+    text(record['commit'], 'the commit', COMMIT);
+    text(record['tree'], 'the tree', COMMIT);
+    text(record['platform'], 'the platform');
+    const gate = object(record['gate'], 'the gate');
+    text(gate['version'], 'the gate version');
+    text(gate['sha256'], 'the gate hash', HASH);
+    const policy = items(record['policy'], 'the policy');
+    if (policy.length === 0)
+        bad('the policy is missing');
+    for (const file of policy) {
+        text(object(file, 'a policy file')['name'], 'a policy file');
+        text(object(file, 'a policy file')['sha256'], 'a policy file hash', HASH);
+    }
+    const [started, ended] = [record['startedAt'], record['endedAt']].map((time) => Date.parse(text(time, 'a time')));
+    if (started === undefined || ended === undefined || !(started <= ended))
+        return bad('its times do not add up');
+    const prepared = items(record['prepare'], 'the preparation').map((step) => soundStep(dir, step, 'the preparation')).every((step) => step.exitCode === 0 && step.known);
+    const checks = items(record['checks'], 'the checks').map((check) => soundCheck(dir, check));
+    if (!prepared && checks.some((check) => check.outcome !== 'not checked'))
+        bad('a check ran although the preparation failed');
+    const accepted = items(record['accepted'], 'the accepted risks').map((value) => {
+        const entry = object(value, 'an accepted risk');
+        return { area: named(AREAS, entry['area'], 'an accepted area'), reason: text(entry['reason'], 'an accepted reason'), until: text(entry['until'], 'an accepted date', /^\d{4}-\d{2}-\d{2}$/) };
+    });
+    const areas = items(record['areas'], 'the areas').map((state) => object(state, 'an area'));
+    const skipped = areas.filter((state) => state['status'] === 'not applicable').map((state) => ({ area: named(AREAS, state['area'], 'an area'), reason: text(state['why'], 'a reason') }));
+    const should = areaStates(checks, skipped, true);
+    const same = areas.length === should.length && should.every((state, i) => {
+        const got = areas[i];
+        return got?.['area'] === state.area && got['status'] === state.status && got['required'] === state.required && JSON.stringify(got['checks']) === JSON.stringify(state.checks);
+    });
+    if (!same)
+        bad('its areas do not follow from its checks');
+    if (named(RESULTS, record['result'], 'the result') !== resultOf(should, accepted, new Date(ended).toISOString().slice(0, 10)))
+        bad('its result does not follow from its areas');
 }

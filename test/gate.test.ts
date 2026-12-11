@@ -7,8 +7,9 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { gate } from '../bin/gate.js';
 import { AREAS, OTHER_AREAS, REQUIRED_AREAS } from '../src/gate/areas.js';
 import { judge } from '../src/gate/gate.js';
-import { Evidence } from '../src/gate/record.js';
-import { GITHUB_PAT_CANARY, STRIPE_LIVE_CANARY } from './fake-secrets.js';
+import { Evidence, gateIdentity, verifyRecord } from '../src/gate/record.js';
+import { CleanupFailed, Session } from '../src/gate/session.js';
+import { GITHUB_FINE_CANARY, GITHUB_PAT_CANARY, STRIPE_LIVE_CANARY } from './fake-secrets.js';
 import { BUILT, linkFolder, repo, tempDir, type Raw } from './helpers.js';
 
 const onLinux = { skip: process.platform !== 'linux' && 'stanch gate runs on Linux only' };
@@ -116,6 +117,13 @@ test('5 a check that ends and leaves a child running is not checked, and the chi
   assert.equal(done.status, 2, done.all);
   assert.match(done.out, /left processes running/);
   assert.equal(alive(Number(fs.readFileSync(MARK, 'utf8'))), false);
+});
+
+test('5 a program that cannot be stopped ends the whole run', onLinux, async () => {
+  const session = new Session([], {});
+  const kill = process.kill.bind(process);
+  process.kill = ((pid: number, signal?: string | number) => (pid < 0 ? true : kill(pid, signal)));
+  try { await assert.rejects(session.run(['node', '-e', '0'], session.scratch, 10), CleanupFailed); } finally { process.kill = kill; session.close(); }
 });
 
 test('6 a required area with no check is not checked, exit 2', onLinux, () => {
@@ -230,6 +238,31 @@ test('10 an ignored file may exist and no check sees it', onLinux, () => {
   assert.equal(done.status, 0, done.all);
 });
 
+test('10 a repository whose git settings start programs is refused, and they are not started', onLinux, () => {
+  const MARK = mark();
+  const touch = `touch ${MARK}; cat`;
+  for (const [key, why] of [['filter.x.clean', /starts programs/], ['filter.x.smudge', /starts programs/], ['filter.x.process', /starts programs/], ['include.path', null]] as const) {
+    const dir = shop({ '.gitattributes': 'value.txt filter=x\n' });
+    if (why === null) { const other = path.join(tempDir('inc'), 'more'); fs.writeFileSync(other, `[filter "x"]\n\tclean = ${touch.replace(';', ' &&')}\n`); execFileSync('git', ['config', key, other], { cwd: dir }); } else execFileSync('git', ['config', key, touch], { cwd: dir });
+    fs.utimesSync(path.join(dir, 'value.txt'), 1, 1); // so git has to read the file again
+    refused(run(dir, policyOf()), /starts programs/);
+  }
+  const hooks = shop(); const planted = path.join(tempDir('hooks'), 'h'); fs.mkdirSync(planted);
+  for (const name of ['post-index-change', 'post-checkout', 'reference-transaction']) fs.writeFileSync(path.join(planted, name), `#!/bin/sh\ntouch ${MARK}\n`, { mode: 0o755 });
+  for (const [key, value] of [['core.hooksPath', planted], ['core.fsmonitor', path.join(planted, 'post-checkout')], ['core.sshCommand', `touch ${MARK}`], ['core.pager', `touch ${MARK}`]]) execFileSync('git', ['config', key!, value!], { cwd: hooks });
+  fs.utimesSync(path.join(hooks, 'value.txt'), 1, 1);
+  assert.equal(run(hooks, policyOf()).status, 0);
+  assert.equal(fs.existsSync(MARK), false, 'nothing the repository named was started');
+});
+
+test('10 looking at the folder changes nothing in it, not even its index', onLinux, () => {
+  const dir = shop(); const index = path.join(dir, '.git', 'index');
+  fs.utimesSync(path.join(dir, 'value.txt'), 1, 1);
+  const before = fs.readFileSync(index);
+  assert.equal(run(dir, policyOf()).status, 0);
+  assert.ok(fs.readFileSync(index).equals(before));
+});
+
 test('11 a check that deletes its folder leaves the project as it was, and the next check starts clean', onLinux, () => {
   const dir = shop();
   const done = run(dir, policyOf({ checks: [script("process.on('exit', () => require('fs').rmSync('value.txt'));", { id: 'wipe', areas: ['simplicity'] }), check()] }));
@@ -265,7 +298,7 @@ test('12 a check gets a clean environment and its own home and temp folders', on
   assert.equal(got.seen, null); assert.equal(got.given, 'yes');
   assert.notEqual(got.home, process.env['HOME']);
   assert.ok(got.home.startsWith(done.temp) && got.tmp.startsWith(done.temp));
-  assert.deepEqual(got.names, ['GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT', 'GIVEN', 'HOME', 'LANG', 'LC_ALL', 'PATH', 'TEMP', 'TMP', 'TMPDIR']);
+  assert.deepEqual(got.names, ['GIT_CONFIG_NOSYSTEM', 'GIT_NO_LAZY_FETCH', 'GIT_TERMINAL_PROMPT', 'GIVEN', 'HOME', 'LANG', 'LC_ALL', 'PATH', 'TEMP', 'TMP', 'TMPDIR']);
 });
 
 test('13 a program of the same name in the repository is never started', onLinux, () => {
@@ -312,6 +345,7 @@ test('16 a check that cannot prove it can fail is not checked', onLinux, () => {
     [check(), { 'value.patch': PATCH.replace('-good', '-other') }, /no longer fits the code/],
     [check({ canary: { patch: 'value.patch', expect: 'some other message' } }), {}, /for another reason/],
     [check({ canary: { patch: 'value.patch', expect: 'fine|BROKEN' } }), {}, /even without it/],
+    [script("if (require('fs').readFileSync('value.txt', 'utf8') !== 'good\\n') { console.log('could not load the test of BROKEN value'); process.exit(1); } console.log('ran 3\\ndone');", RUNTIME), {}, /failed on its planted fault without running a test/],
     [script("if (require('fs').readFileSync('value.txt', 'utf8') !== 'good\\n') { console.log('BROKEN value'); process.kill(process.pid, 'SIGKILL'); }"), {}, /could not be proved, because the run with its planted fault was stopped by SIGKILL/],
     [script("if (require('fs').readFileSync('value.txt', 'utf8') !== 'good\\n') { console.log('BROKEN value'); setInterval(() => {}, 1000); }", { timeoutSeconds: 2 }), {}, /could not be proved, because the run with its planted fault did not finish/],
   ];
@@ -367,32 +401,78 @@ test('17 a tool whose version cannot be read is not trusted', onLinux, () => {
   assert.match(done.out, /version could not be read/);
 });
 
-test('17 a record is checked before it gets its name, and a bad one is not published', onLinux, () => {
-  const dir = shop(); const commit = 'a'.repeat(40);
-  const evidence = new Evidence(dir, commit);
-  const log = evidence.log('value', 'hello');
-  const record: Raw = { schema: 1, commit, tree: 'b'.repeat(40), result: 'passed', areas: AREAS.map((area) => ({ area, status: 'passed' })), checks: [{ id: 'value', outcome: 'passed', log: { ...log, sha256: 'c'.repeat(64) } }] };
+test('17 a record that is not whole or does not add up is never published', onLinux, () => {
+  const dir = shop();
+  const done = run(dir, policyOf({ checks: [check({ toolVersion: ['node', '--version'] })], prepare: [{ run: ['node', '-e', '0'], timeoutSeconds: 10 }] }));
+  assert.equal(done.status, 0, done.all);
+  verifyRecord(done.run);
+  const file = path.join(done.run, 'record.json');
+  const good = fs.readFileSync(file, 'utf8');
+  const at = (record: Raw, area: string): Raw => record.areas.find((state: Raw) => state.area === area);
+  const spoil: [string, (record: Raw) => void][] = [
+    ...['schema', 'project', 'commit', 'tree', 'policy', 'gate', 'platform', 'startedAt', 'endedAt', 'prepare', 'checks', 'areas', 'accepted', 'result'].map((key): [string, (record: Raw) => void] => [`no ${key}`, (record) => { Reflect.deleteProperty(record, key); }]),
+    ['short commit', (record) => { record.commit = 'abc'; }], ['no policy hash', (record) => { record.policy[0].sha256 = ''; }], ['no gate hash', (record) => { record.gate.sha256 = 'x'; }],
+    ['ended before it started', (record) => { record.endedAt = '2001-01-01T00:00:00.000Z'; }],
+    ['release-gate passed', (record) => { at(record, 'release-gate').status = 'passed'; }], ['an area made up', (record) => { at(record, 'database').area = 'luck'; }], ['an area dropped', (record) => { record.areas.pop(); }],
+    ['an area passed by nothing', (record) => { at(record, 'database').checks = []; }], ['another result', (record) => { record.result = 'incomplete'; }], ['an acceptance taken away', (record) => { record.accepted = []; }],
+    ['a check that failed', (record) => { record.checks[0].outcome = 'failed'; }], ['a passed check without its program', (record) => { record.checks[0].program = null; }], ['a passed check with exit 1', (record) => { record.checks[0].exitCode = 1; }],
+    ['a passed check without proof', (record) => { Reflect.deleteProperty(record.checks[0], 'canary'); }], ['a fault not noticed', (record) => { record.checks[0].canary.noticed = false; }], ['a proof that passed', (record) => { record.checks[0].canary.step.exitCode = 0; }],
+    ['a version without its program', (record) => { record.checks[0].toolVersion.program = null; }], ['a preparation that failed', (record) => { record.prepare[0].exitCode = 2; }],
+    ['a log that changed', (record) => { record.checks[0].log.sha256 = 'c'.repeat(64); }], ['a log elsewhere', (record) => { record.checks[0].log.file = '../record.json'; }], ['a log that is missing', (record) => { record.checks[0].log.file = 'none.log'; }],
+  ];
+  for (const [what, change] of spoil) {
+    const record = JSON.parse(good); change(record); fs.writeFileSync(file, JSON.stringify(record));
+    assert.throws(() => { verifyRecord(done.run); }, what);
+  }
+  fs.writeFileSync(file, 'not json');
+  assert.throws(() => { verifyRecord(done.run); });
+
+  const record = JSON.parse(good); record.result = 'incomplete';
+  const evidence = new Evidence(dir, record.commit);
+  for (const name of fs.readdirSync(done.run).filter((entry) => entry.endsWith('.log'))) evidence.log(name.replace(/\.log$/, ''), fs.readFileSync(path.join(done.run, name), 'utf8'));
   const rename = fs.renameSync; let renamed = 0;
   fs.renameSync = (...args) => { renamed += 1; rename(...args); };
-  try { assert.throws(() => { evidence.publish(record); }, /a log that changed/); } finally { fs.renameSync = rename; }
+  try { assert.throws(() => { evidence.publish(record); }); } finally { fs.renameSync = rename; }
   assert.equal(renamed, 0, 'it never got its final name, not even for a moment');
   evidence.drop();
-  const whole = new Evidence(dir, commit);
-  whole.publish({ ...record, checks: [{ ...record.checks[0], log: whole.log('value', 'hello') }] });
-  assert.ok(fs.existsSync(path.join(whole.folder, 'record.json')));
 });
 
-test('18 a key printed by a check is in no screen, log or record', onLinux, () => {
-  // The keys are built by the check from halves, so the policy and the command never hold one.
-  const halves = (key: string): string => `'${key.slice(0, 9)}', '${key.slice(9)}'`;
-  const code = `const github = [${halves(GITHUB_PAT_CANARY)}], stripe = [${halves(STRIPE_LIVE_CANARY)}];
-process.stdout.write('a ' + github[0]); process.stderr.write('b ' + stripe.join('') + '\\n'); setTimeout(() => process.stdout.write(github[1] + '\\n'), 50);`;
-  const version = `console.log(${JSON.stringify(STRIPE_LIVE_CANARY.slice(0, 9))} + ${JSON.stringify(STRIPE_LIVE_CANARY.slice(9))})`;
+test('17 the gate identity covers all the code that decides what the gate does', () => {
+  const dir = tempDir('identity');
+  fs.cpSync(path.join(BUILT, 'src'), path.join(dir, 'src'), { recursive: true }); fs.cpSync(path.join(BUILT, 'bin'), path.join(dir, 'bin'), { recursive: true });
+  const before = gateIdentity(dir).sha256;
+  assert.equal(gateIdentity(dir).sha256, before);
+  for (const file of ['bin/gate.js', 'src/exec.js', 'src/secret.js', 'src/gate/areas.js', 'src/checks/auth.js']) {
+    const full = path.join(dir, file); const was = fs.readFileSync(full, 'utf8');
+    fs.writeFileSync(full, `${was}\n// changed`);
+    assert.notEqual(gateIdentity(dir).sha256, before, file);
+    fs.writeFileSync(full, was);
+  }
+});
+
+test('18 a key printed by a check, whole or in pieces, is in no screen, log or record', onLinux, () => {
+  // Each key is built by the check from halves, so the policy and the commands never hold one.
+  const halves = (key: string): string => `[${JSON.stringify(key.slice(0, 14))}, ${JSON.stringify(key.slice(14))}]`;
+  const keys = [GITHUB_PAT_CANARY, GITHUB_FINE_CANARY, STRIPE_LIVE_CANARY];
+  const code = `const keys = [${keys.map(halves).join(', ')}];
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+(async () => {
+  await wait(40); // after the line that the planted fault prints
+  for (const key of keys) { console.log('whole ' + key.join('')); console.error('whole ' + key.join('')); }
+  for (const key of keys) { process.stdout.write('split ' + key[0]); await wait(40); process.stderr.write('noise between\\n'); await wait(40); process.stdout.write(key[1] + '\\n'); await wait(40); }
+})();`;
+  // The version text is cut at 500 characters. The end of the address is past that, and the password in it is not.
+  const password = 'Zq7hunterZq7hunter';
+  const version = `console.log('v'.repeat(465) + ' https://me:${password.slice(0, 9)}' + '${password.slice(9)}' + 'x'.repeat(40) + '@host/');`;
   const done = run(shop(), policyOf({ checks: [script(code, { toolVersion: ['node', '-e', version] }), check({ id: 'bad', areas: ['simplicity'], run: ['node', '-e', `${code} process.exitCode = 1;`] })] }));
   assert.equal(done.status, 0, done.all);
-  const kept = fs.readdirSync(done.run).map((name) => fs.readFileSync(path.join(done.run, name), 'utf8')).join('\n') + done.all;
-  for (const key of [GITHUB_PAT_CANARY, STRIPE_LIVE_CANARY]) assert.ok(!kept.includes(key), `${key.slice(0, 4)} was kept`);
-  assert.match(kept, /\[masked\]|secret, \d+ chars/);
+  const logs = fs.readdirSync(done.run).filter((name) => name.endsWith('.log')).map((name) => fs.readFileSync(path.join(done.run, name), 'utf8')).join('\n');
+  for (const key of keys) for (const piece of [key, key.slice(14)]) assert.ok(!(logs + done.all).includes(piece), `${key.slice(0, 8)} was kept`);
+  assert.equal((logs.match(/whole \S+\[masked\]/g) ?? []).length, 18, 'three keys, twice in each of three runs');
+  assert.equal((logs.match(/split \S+\[masked\]/g) ?? []).length, 9);
+  assert.match(logs, /noise between/, 'what is not secret stays');
+  const { text } = done.record.checks[0].toolVersion;
+  assert.ok(text.length <= 500 && !text.includes('hunter'), text);
 });
 
 for (const [what, sleeper] of [['check', {}], ['preparation', { prepare: true }], ['planted fault', { canary: true }]] as [string, Raw][]) {

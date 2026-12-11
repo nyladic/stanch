@@ -9,7 +9,7 @@ import { GATE_EXITS } from '../src/gate/areas.js';
 import { runGate } from '../src/gate/gate.js';
 import { loadPolicy } from '../src/gate/policy.js';
 import { gateScreen } from '../src/gate/screen.js';
-import { Interrupted, Session } from '../src/gate/session.js';
+import { CleanupFailed, Interrupted, Session } from '../src/gate/session.js';
 import { canonicalPath } from '../src/paths.js';
 
 const EXIT_INTERRUPTED = 130;
@@ -47,6 +47,7 @@ export async function gate(args: readonly string[], { platform = process.platfor
     return GATE_EXITS[run.record.result];
   } catch (cause) {
     if (cause instanceof Interrupted) { showError('Stopped. Nothing was recorded.', err); return EXIT_INTERRUPTED; }
+    if (cause instanceof CleanupFailed) { showError(`${cause.message} Nothing was recorded. Look for what it left running.`, err); return GATE_EXITS.incomplete; }
     showError(describeError(cause), err);
     return GATE_EXITS.refused;
   } finally {

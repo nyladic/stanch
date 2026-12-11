@@ -18,10 +18,12 @@ const POLL_MS = 25;
 /** How a program ended. `broken` covers everything that is not a plain exit, and never counts as a result. */
 export type Ended = { kind: 'exit'; code: number } | { kind: 'broken'; why: string };
 export interface Program { file: string; sha256: string }
-/** `output` is everything printed, and `stdout` only what went to standard output. */
+/** `output` is standard output and then standard error, and `stdout` only the first. */
 export interface Ran { ended: Ended; output: string; stdout: string; seconds: number; program: Program | null }
 
 export class Interrupted extends Error {}
+/** Something the gate started is still running, so nothing it found may be recorded. */
+export class CleanupFailed extends Error {}
 
 const pause = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
 const sha256 = (file: string): string => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -85,7 +87,7 @@ export class Session {
   private environment(): Record<string, string> {
     this.runs += 1;
     const temp = this.folder(`t${this.runs}`);
-    return { ...this.extraEnv, PATH: this.searchPath, HOME: this.folder(`h${this.runs}`), TMPDIR: temp, TEMP: temp, TMP: temp, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' };
+    return { ...this.extraEnv, PATH: this.searchPath, HOME: this.folder(`h${this.runs}`), TMPDIR: temp, TEMP: temp, TMP: temp, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1' };
   }
 
   private locate(name: string): Program | null {
@@ -129,7 +131,7 @@ export class Session {
     let leftBehind = false;
     if (pid !== undefined && !(await groupEnds(pid, SETTLE_MS))) {
       leftBehind = cut.why === null;
-      if (!(await stopGroup(pid))) cut.why ??= 'left processes running that could not be stopped';
+      if (!(await stopGroup(pid))) throw new CleanupFailed(`${name} could not be stopped.`);
     }
     // A process that left the group may still hold the pipes, so the end of output is not waited for without a limit.
     await Promise.race([closed, pause(SETTLE_MS)]);
@@ -138,8 +140,9 @@ export class Session {
     this.live = null;
     if (this.isStopped()) throw new Interrupted();
 
-    const textOf = (from?: 'stdout'): string => Buffer.concat(chunks.filter((chunk) => from === undefined || chunk.from === from).map((chunk) => chunk.data)).toString('utf8');
-    const output = textOf();
+    const textOf = (from: 'stdout' | 'stderr'): string => Buffer.concat(chunks.filter((chunk) => chunk.from === from).map((chunk) => chunk.data)).toString('utf8');
+    // One stream after the other. Mixed as they came, a line of one could split a key printed on the other, and hide it from the masker.
+    const output = [textOf('stdout'), textOf('stderr')].filter(Boolean).join('\n');
     if (exit.error !== undefined) return ran({ kind: 'broken', why: 'could not start' }, output);
     if (cut.why !== null) return ran({ kind: 'broken', why: cut.why }, output);
     if (leftBehind) return ran({ kind: 'broken', why: 'left processes running' }, output);

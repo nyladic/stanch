@@ -1,11 +1,13 @@
 // One gate run, start to end: a clean copy, the owner's checks, proof that each can fail, the record and the result.
 import { areaStates, inDate, resultOf, type Judged, type Outcome, type Result } from './areas.js';
+import { maskThenCut } from '../secret.js';
 import type { Check, Command, Policy } from './policy.js';
 import { Evidence, gateIdentity, type CheckRecord, type GateRecord, type StepRecord } from './record.js';
 import type { Ran, Session } from './session.js';
 import { copyOf, plant, takeSnapshot, type Snapshot } from './snapshot.js';
 
 const VERSION_SECONDS = 60;
+const MAX_VERSION_TEXT = 500;
 
 export interface GateRun { record: GateRecord; folder: string }
 /** Told about each check as it ends, so a long run is not silent. */
@@ -62,7 +64,7 @@ class GateRunner {
     if (check.toolVersion !== undefined) {
       const version = await this.session.run(check.toolVersion, this.snapshot.dir, VERSION_SECONDS);
       const known = version.ended.kind === 'exit' && version.ended.code === 0;
-      record.toolVersion = { command: check.toolVersion, program: version.program, text: known ? version.output.trim().slice(0, 500) : '' };
+      record.toolVersion = { command: check.toolVersion, program: version.program, text: known ? maskThenCut(version.output.trim(), MAX_VERSION_TEXT) : '' };
       if (!known && record.outcome === 'passed') return { ...record, outcome: 'not checked', reason: 'has a tool whose version could not be read' };
     }
     return record.outcome === 'passed' ? this.prove(check, record, ran.output) : record;
@@ -81,6 +83,8 @@ class GateRunner {
     if (ran.ended.kind === 'broken') return unproved(`could not be proved, because the run with its planted fault ${ran.ended.why}`, proof);
     if (ran.ended.code === 0) return unproved('did not notice its planted fault', proof);
     if (!canary.expect.test(ran.output)) return unproved('failed on its planted fault for another reason', proof);
+    // Tests that could not even load print the same names, so a runtime check must have run some.
+    if (check.tests !== undefined && testsIn(ran.output, check.tests) < 1) return unproved('failed on its planted fault without running a test', proof);
     return { ...record, canary: { patch: canary.patch, noticed: true, step: proof } };
   }
 }

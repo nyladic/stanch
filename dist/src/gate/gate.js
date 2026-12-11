@@ -1,8 +1,10 @@
 // One gate run, start to end: a clean copy, the owner's checks, proof that each can fail, the record and the result.
 import { areaStates, inDate, resultOf } from './areas.js';
+import { maskThenCut } from '../secret.js';
 import { Evidence, gateIdentity } from './record.js';
 import { copyOf, plant, takeSnapshot } from './snapshot.js';
 const VERSION_SECONDS = 60;
+const MAX_VERSION_TEXT = 500;
 const today = () => new Date().toISOString().slice(0, 10);
 const step = (evidence, name, command, ran) => ({ command: command.run, program: ran.program, exitCode: ran.ended.kind === 'exit' ? ran.ended.code : null, seconds: ran.seconds, log: evidence.log(name, ran.ended.kind === 'broken' ? `${ran.output}\n[gate] ${ran.ended.why}\n` : ran.output) });
 /** How many tests ran: one for each match, or the sum of what the pattern captures. */
@@ -56,7 +58,7 @@ class GateRunner {
         if (check.toolVersion !== undefined) {
             const version = await this.session.run(check.toolVersion, this.snapshot.dir, VERSION_SECONDS);
             const known = version.ended.kind === 'exit' && version.ended.code === 0;
-            record.toolVersion = { command: check.toolVersion, program: version.program, text: known ? version.output.trim().slice(0, 500) : '' };
+            record.toolVersion = { command: check.toolVersion, program: version.program, text: known ? maskThenCut(version.output.trim(), MAX_VERSION_TEXT) : '' };
             if (!known && record.outcome === 'passed')
                 return { ...record, outcome: 'not checked', reason: 'has a tool whose version could not be read' };
         }
@@ -81,6 +83,9 @@ class GateRunner {
             return unproved('did not notice its planted fault', proof);
         if (!canary.expect.test(ran.output))
             return unproved('failed on its planted fault for another reason', proof);
+        // Tests that could not even load print the same names, so a runtime check must have run some.
+        if (check.tests !== undefined && testsIn(ran.output, check.tests) < 1)
+            return unproved('failed on its planted fault without running a test', proof);
         return { ...record, canary: { patch: canary.patch, noticed: true, step: proof } };
     }
 }

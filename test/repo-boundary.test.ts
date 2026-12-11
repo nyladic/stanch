@@ -125,6 +125,11 @@ test('no source file outside fsutil reads a repository file directly', () => {
   walk('src');
   const bad = files.filter((f) => !allowed.has(f)).filter((f) => /\b(?:readFileSync|statSync|createReadStream|openSync)\b|readFile\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
   assert.deepEqual(bad, [], 'read repo files through openInside/readInside in fsutil.ts');
+  // Every read in a gate module, so a new one is a decision and not an accident. None of them reads the repository.
+  const reads = (f: string): string[] => fs.readFileSync(path.join(ROOT, f), 'utf8').match(/\bfs\.(?:readFileSync|statSync|openSync|createReadStream|readFile)\([^()]*(?:\([^()]*\))?[^()]*\)/g) ?? [];
+  assert.deepEqual(reads('src/gate/policy.ts'), ['fs.statSync(real)', "fs.readFileSync(real, 'utf8')"]);
+  assert.deepEqual(reads('src/gate/session.ts'), ['fs.readFileSync(file)', 'fs.statSync(real)']);
+  assert.deepEqual(reads('src/gate/record.ts'), ['fs.readFileSync(path.join(root, name))', 'fs.readFileSync(path.join(dir, file))']);
   for (const f of ['src/context.ts', 'src/recheck.ts', 'src/fingerprint.ts', 'src/git.ts']) {
     assert.ok(!/\b(?:readFileSync|statSync)\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), `${f} reads a repo file directly`);
   }

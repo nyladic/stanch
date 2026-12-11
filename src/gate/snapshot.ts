@@ -8,7 +8,10 @@ import { inside } from '../state-dir.js';
 import type { Session } from './session.js';
 
 const GIT_SECONDS = 300;
-const SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=always'] as const;
+/** Nothing a repository's own settings name is started, and looking at the owner's folder writes nothing, not even its index. */
+const SAFE = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'] as const;
+/** Settings that make git start a program while it compares or checks out files, and that no option switches off. */
+const STARTS_PROGRAMS = /^filter\..*\.(?:clean|smudge|process)$/i;
 const WHO = ['-c', 'user.name=stanch', '-c', 'user.email=stanch@localhost', '-c', 'commit.gpgsign=false'] as const;
 
 export interface Snapshot { dir: string; commit: string; tree: string }
@@ -27,7 +30,14 @@ async function must(session: Session, cwd: string, args: readonly string[], why:
 async function cleanCommit(session: Session, folder: string): Promise<{ commit: string; tree: string }> {
   const top = await git(session, folder, ['rev-parse', '--show-toplevel']);
   if (top === null || !isSamePath(canonicalPath(top.trim()), folder)) return refuse(`${folder} is not the top folder of a git repository.`);
-  const dirty = await must(session, folder, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'], 'Git could not say whether everything is committed.');
+  // Reading the settings starts nothing. The home folder is empty, so every setting here comes from the repository.
+  const settings = await must(session, folder, ['config', '--list', '--includes', '--name-only', '-z'], 'Git could not read its settings.');
+  const starts = settings.split('\0').find((key) => STARTS_PROGRAMS.test(key));
+  if (starts !== undefined) return refuse(`The git setting ${starts} of this project starts programs, and only your policy may do that.`);
+  // Looking inside a submodule would use its settings too, so a submodule is refused before anything is compared.
+  const index = await must(session, folder, ['ls-files', '-s', '-z'], 'Git could not list the files.');
+  if (index.split('\0').some((line) => line.startsWith('160000 '))) return refuse('The gate does not support submodules, and this project has one.');
+  const dirty = await must(session, folder, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=all'], 'Git could not say whether everything is committed.');
   if (dirty.trim() !== '') return refuse('Something in the folder is not committed, and the gate checks one exact commit.', 'Commit or remove it, then run the gate again.');
   const commit = (await must(session, folder, ['rev-parse', '--verify', 'HEAD^{commit}'], 'There is no commit to check.')).trim();
   const tree = (await must(session, folder, ['rev-parse', '--verify', `${commit}^{tree}`], 'There is no commit to check.')).trim();
