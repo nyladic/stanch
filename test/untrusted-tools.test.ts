@@ -82,9 +82,13 @@ function sourceFiles(dir: string): string[] {
 }
 
 test('nothing outside exec.ts starts a program or looks one up', () => {
-  const offenders = sourceFiles(path.join(ROOT, 'src')).filter((file) => path.basename(file) !== 'exec.ts')
+  // `stanch gate` runs the project's own checks, so it has a runner of its own. It finds programs with exec.ts and starts nothing else.
+  const runners = ['src/exec.ts', 'src/gate/session.ts'].map((file) => path.join(ROOT, file));
+  const offenders = sourceFiles(path.join(ROOT, 'src')).filter((file) => !runners.includes(file))
     .filter((file) => /child_process|\bfindTool\b|\btrustedPath\b/.test(fs.readFileSync(file, 'utf8')));
   assert.deepEqual(offenders, []);
+  const session = fs.readFileSync(path.join(ROOT, 'src/gate/session.ts'), 'utf8');
+  assert.deepEqual(session.match(/\bspawn\w*\([^,]+|\bexec\w*\(|\bfork\(/g), ['spawn(program.file'], 'the gate starts only the program it located');
 });
 
 test('npm audit reads npm-shrinkwrap.json when both lockfiles exist, copies only it, and the other lockfile is not called covered', { skip: posixOnly }, () => {

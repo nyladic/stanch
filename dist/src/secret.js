@@ -22,6 +22,7 @@ const KNOWN = [
     ['sb_secret', /\bsb_secret_[A-Za-z0-9_-]{4,}/g],
     ['anthropic', /\bsk-ant-[A-Za-z0-9_-]{6,}/g],
     ['openai', /\bsk-[A-Za-z0-9_-]{16,}/g],
+    ['github', /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g],
     ['aws', /\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g],
 ];
 // key, optional quotes (also JSON escaped inside a string), separator, then a quoted value of any length or a bare one.

@@ -1,0 +1,36 @@
+[1mStanch[0m[2m · [0m[2mgate[0m[2m · [0m[2mshop[0m[2m · [0m[2mabc123456[0m[2m · [0m[2mincomplete[0m
+
+[1;31mIncomplete. 2 required areas not checked.[0m
+
+[1;38;5;63mRequired[0m
+[2mwiring          [0mpassed by tests
+[2mcontracts       [0mpassed by tests
+[2merrors          [0mpassed by tests
+[2mbusiness-logic  [0mpassed by tests
+[2mdatabase        [0mpassed by tests
+[2mconcurrency     [0mpassed by tests
+[2mruntime         [0mpassed by tests
+[2mtest-quality    [0mpassed by tests
+[2mregressions     [0mpassed by tests
+[2msecurity        [0mnot checked. No check covers it.
+[2mbuild           [0mpassed by tests
+[2mconfiguration   [0mpassed by tests
+[2mdone-check      [0mpassed by tests
+[2mevidence        [0mpassed
+[2mrelease-gate    [0mnot checked, accepted. The independent review and GitHub checks are not read
+                yet.
+
+[1;38;5;63mNot required[0m
+[2msimplicity     [0mpassed by tests
+[2mperformance    [0mpassed by tests
+[2mrechecks       [0mpassed by tests
+[2mafter-release  [0mpassed by tests
+[2mself-check     [0mpassed by tests
+
+[1;38;5;63mWhat the passed checks leave out[0m
+[2mtests       [0mOnly what the tests cover.
+
+[1;38;5;63mRisks you accepted[0m
+[2mrelease-gate  [0mI read the review myself. Until 2027-01-15.
+
+Passed means these checks passed on this commit. It does not say that the app works.

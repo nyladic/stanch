@@ -17,6 +17,7 @@ In a terminal (no model call)
 scan        read the project and plan the AI review
 report      write the report and show the verdict
 status      count the findings and name the next one
+gate        run your own release checks on one commit
 
 Used by the plugin (no model call)
 shards       list review files that are missing
@@ -39,6 +40,6 @@ Exit codes
 0           it worked
 1           a check found a problem
 2           a usage error, or the command could not finish
-3           Stanch refused to fix this finding
+3           Stanch refused, as it does for a secret
 
 See one command with stanch help scan.

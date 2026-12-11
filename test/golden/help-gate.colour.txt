@@ -1,0 +1,19 @@
+[1mStanch[0m[2m · [0m[2mhelp[0m[2m · [0m[2mgate[0m
+
+  stanch gate <dir> --policy FILE
+
+Copies the commit, runs the checks your policy file names, and shows which release areas passed,
+failed or were not checked. It runs your project's code, and no other Stanch command does. Linux
+only for now, and early.
+
+[1;38;5;63mOptions[0m
+[2m--policy FILE  [0myour checks, kept in a file outside the project
+
+[1;38;5;63mExamples[0m
+  stanch gate . --policy ~/gates/shop.json
+
+[1;38;5;63mExit codes[0m
+[2m0           [0mevery required area passed or was accepted
+[2m1           [0ma required area failed
+[2m2           [0ma required area was not checked
+[2m3           [0mthe folder or the policy was refused
