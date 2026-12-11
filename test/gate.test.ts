@@ -128,6 +128,22 @@ test('5 a program that cannot be stopped ends the whole run', onLinux, async () 
   try { await assert.rejects(session.run(['node', '-e', 'setInterval(() => {}, 1000)'], session.scratch, 1), CleanupFailed); } finally { process.kill = kill; if (group !== 0) kill(group, 'SIGKILL'); session.close(); }
 });
 
+test('5 ended processes that nobody collected do not count, and a new one that starts while they are read does', onLinux, async () => {
+  const real = { kill: process.kill.bind(process), readdir: fs.readdirSync, read: fs.readFileSync };
+  const look = async (scans: string[][]): Promise<string> => {
+    const session = new Session([], {});
+    let group = 0; let scan = -1;
+    process.kill = (pid: number, signal?: string | number) => { if (pid >= 0) return real.kill(pid, signal); group = -pid; return true; };
+    fs.readdirSync = ((dir: string, ...rest: Raw[]) => { if (dir !== '/proc') return (real.readdir as Raw)(dir, ...rest); scan += 1; return (scans[Math.min(scan, scans.length - 1)] ?? []).map((entry) => entry.split(':')[0]); }) as Raw;
+    fs.readFileSync = ((file: string, ...rest: Raw[]) => { const name = /^\/proc\/(\d+)\/stat$/.exec(file)?.[1]; if (name === undefined) return (real.read as Raw)(file, ...rest); const state = scans[Math.min(scan, scans.length - 1)]!.find((entry) => entry.startsWith(`${name}:`))!.split(':')[1]; return `${name} (a) b) ${state} 1 ${group} 0`; }) as Raw;
+    try { return (await session.run(['node', '-e', '0'], session.scratch, 10)).ended.kind; } catch (cause) { return cause instanceof CleanupFailed ? 'cleanup failed' : String(cause); } finally { process.kill = real.kill; fs.readdirSync = real.readdir; fs.readFileSync = real.read; session.close(); }
+  };
+  assert.equal(await look([['900001:Z']]), 'exit');
+  assert.equal(await look([['900001:Z'], ['900001:Z', '900002:S']]), 'cleanup failed', 'a child that the first look missed');
+  assert.equal(await look([['900001:Z'], ['900002:Z'], ['900003:Z'], ['900004:S']]), 'cleanup failed', 'one after another');
+  assert.equal(await look([[]]), 'cleanup failed', 'the system says it is there and the list shows nothing');
+});
+
 test('6 a required area with no check is not checked, exit 2', onLinux, () => {
   const done = run(shop(), policyOf({ checks: [check({ areas: COVERED.filter((area) => area !== 'database') })] }));
   assert.equal(done.status, 2, done.all);

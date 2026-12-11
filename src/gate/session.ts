@@ -34,24 +34,35 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
 }
 
 /**
- * Whether a process of this group still runs. A process that has ended stays listed until its parent collects it, and in a
- * container there may be nobody to do that, so one that has ended is not counted.
+ * The processes of this group that have ended and that nobody has collected, or null when one still runs or none could be
+ * seen. A process that has ended stays listed until its parent collects it, and in a container there may be nobody to do that.
  */
-function groupRuns(pid: number): boolean {
-  if (!signalGroup(pid, 0)) return false;
+function endedOnly(pid: number): string | null {
   let names: string[];
-  try { names = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)); } catch { return true; }
-  return names.some((name) => {
+  try { names = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)); } catch { return null; }
+  const ended: string[] = [];
+  for (const name of names) {
     let stat: string;
-    try { stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8'); } catch { return false; }
+    try { stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8'); } catch { continue; }
     // The second field is the program's name in brackets and may hold anything, so the rest starts after the last bracket.
     const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    return Number(group) === pid && state !== 'Z' && state !== 'X';
-  });
+    if (Number(group) !== pid) continue;
+    if (state !== 'Z' && state !== 'X') return null;
+    ended.push(name);
+  }
+  return ended.length === 0 ? null : ended.join(' ');
 }
 
+/**
+ * Wait for a group to end. The system's own answer that the group is gone is final. A look through the process list is not,
+ * because a process can start a new one while the list is read, so the same ended processes must show twice in a row.
+ */
 async function groupEnds(pid: number, within: number): Promise<boolean> {
-  for (let waited = 0; groupRuns(pid); waited += POLL_MS) {
+  let before: string | null = null;
+  for (let waited = 0; signalGroup(pid, 0); waited += POLL_MS) {
+    const ended = endedOnly(pid);
+    if (ended !== null && ended === before) return true;
+    before = ended;
     if (waited >= within) return false;
     await pause(POLL_MS);
   }
