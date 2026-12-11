@@ -62,7 +62,7 @@ test('stanch shards exits 1 and names the missing files, 0 when complete', () =>
   assert.match(out, /ai-access-2\.json/);
   assert.match(out, /ai-logic\.json/);
   const ok = planProject(onePlan([{ n: 1, files: ['a'] }]), AI_PASSES.map((p) => `ai-${p}.json`));
-  assert.equal(execFileSync('node', [BIN, 'shards', ok], { encoding: 'utf8' }).trim(), 'all shard files present');
+  assert.equal(execFileSync('node', [BIN, 'shards', ok], { encoding: 'utf8' }), 'Stanch · shards\n\nAll shard files are present.\n');
 });
 
 // ---- 2. logic pass

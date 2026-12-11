@@ -1,24 +1,17 @@
-import { STATUSES } from '../src/config.js';
 import { open } from '../src/store/index.js';
 import { sweepStanch } from '../src/envelope.js';
-import { maskSecrets } from '../src/secret.js';
 import { describeError } from '../src/errors.js';
+import { statusScreen } from '../src/cli/screens.js';
+import { show, showError, type Out } from '../src/cli/ui.js';
 
-export function runStatus(args: string[] = [], out: Pick<NodeJS.WriteStream, 'write'> = process.stdout, err: Pick<NodeJS.WriteStream, 'write'> = process.stderr): number {
+export function runStatus(args: string[] = [], out: Out = process.stdout, err: Out = process.stderr): number {
   try {
     sweepStanch(args[0] ?? '.');
-    const s = open(args[0] ?? '.', { readonly: true });
-    const all = s.list();
-    if (!all.length) { out.write('No findings recorded. Run /stanch:check first.\n'); return 0; }
-    const lines = STATUSES.map((st) => [st, all.filter((r) => r.status === st).length]).filter(([, n]) => n).map(([st, n]) => `${st}: ${n}`);
-    const run = s.lastRun();
-    if (run && !run.complete) lines.push('Last run was inconclusive: nothing was marked gone.');
-    const n = s.next();
-    lines.push(n ? `Next: ${n.id} ${n.severity} ${n.title} (${n.file}:${n.line})` : 'Next: nothing open.');
-    out.write(maskSecrets(lines.join('\n')) + '\n');
+    const store = open(args[0] ?? '.', { readonly: true });
+    show(statusScreen({ records: store.list(), next: store.next(), inconclusive: store.lastRun()?.complete === false }), out);
     return 0;
   } catch (e) {
-    err.write(maskSecrets(`stanch status: ${describeError(e)}`) + '\n');
+    showError(describeError(e), err);
     return 2;
   }
 }

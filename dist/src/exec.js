@@ -29,6 +29,12 @@ function realOrSame(dir) {
 }
 /** Brand a list of folders as untrusted. Tests and `untrustedRoots` use it; production code asks `untrustedRoots`. */
 export const distrust = (...roots) => Object.assign(roots, { __untrusted: true });
+/** The repository a `gitdir:` line points into, or null. Git writes forward slashes on Windows too, so both kinds count there. */
+export function ownerFromGitdir(root, target, flavor = path) {
+    const spelled = flavor.sep === '\\' ? target.replaceAll('/', '\\') : target;
+    const marks = ['worktrees', 'modules'].map((kind) => spelled.indexOf(['', '.git', kind, ''].join(flavor.sep))).filter((at) => at > 0);
+    return marks.length ? flavor.resolve(root, spelled.slice(0, Math.min(...marks))) : null;
+}
 /**
  * `root`, plus the repository that owns it when `root` is a linked worktree or a submodule. A worktree's gitdir is
  * `<main>/.git/worktrees/x` and a submodule's is `<parent>/.git/modules/x`, which may itself hold worktrees; the first marker
@@ -38,11 +44,9 @@ export function untrustedRoots(root) {
     try {
         const link = fs.readFileSync(path.join(root, '.git'), 'utf8');
         const target = /^gitdir:\s*(.+?)\s*$/m.exec(link)?.[1];
-        if (target !== undefined) {
-            const marks = ['worktrees', 'modules'].map((kind) => target.indexOf(`${path.sep}.git${path.sep}${kind}${path.sep}`)).filter((at) => at > 0);
-            if (marks.length)
-                return distrust(root, path.resolve(root, target.slice(0, Math.min(...marks))));
-        }
+        const owner = target === undefined ? null : ownerFromGitdir(root, target);
+        if (owner !== null)
+            return distrust(root, owner);
     }
     catch { /* a plain repository has a .git folder, not a file */ }
     return distrust(root);

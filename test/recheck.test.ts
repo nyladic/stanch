@@ -128,7 +128,7 @@ test('recheck: more than a third changed asks for a full check and plans no AI p
   assert.deepEqual(missingShards(dir), []);
   const out = cli('scan', dir, '--recheck', `--audit-snapshot=${SNAP}`);
   assert.equal(out.status, 0);
-  assert.match(out.stdout, /full check is needed[^\n]*\/stanch:check full/);
+  assert.match(out.stdout.replace(/\s+/g, ' '), /re-check A full check is needed\. [^/]* Run \/stanch:check full\./);
   // a changed plan asks for a full check too, with nothing edited
   const dir2 = repo(app(), { git: true });
   fullRun(dir2);

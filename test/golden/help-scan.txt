@@ -1,0 +1,21 @@
+Stanch · help · scan
+
+  stanch scan [dir]
+
+Reads the project without running it, records what it finds and plans what the AI subagents will
+read.
+
+Options
+--light                plan at most 3 AI subagents
+--recheck              plan only what changed since the last full check
+--model=NAME           price the estimate for opus, sonnet or haiku
+--no-audit             skip the dependency check
+--no-history           skip the git history
+--audit-snapshot=FILE  read saved dependency advice
+
+Examples
+  stanch scan . --light
+
+Exit codes
+0           it worked
+2           a usage error, or the command could not finish

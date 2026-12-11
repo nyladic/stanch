@@ -82,10 +82,10 @@ export function progressLine(dir: string, kind: 'started' | 'done', batch: numbe
   const plan = readPlan(dir);
   const batches = batchesOf(plan);
   const members = batches[batch - 1];
-  if (!members) throw new StanchError(ERROR_CODES.invalidInput, `There is no review batch ${batch}; this plan has ${batches.length}.`, 'Give a batch number from 1 up.');
+  if (!members) throw new StanchError(ERROR_CODES.invalidInput, `There is no review batch ${batch}. This plan has ${batches.length}.`, 'Give a batch number from 1 up.');
   if (kind === 'done') return `Review batch ${batch} of ${batches.length} done, ${findingsSoFar(dir, plan, batches)} findings so far.`;
   const names = [...new Set(members.map((m) => ownGet(NAMES, m.pass) ?? m.pass))];
-  return `Review batch ${batch} of ${batches.length} started: ${names.join(', ')}.`;
+  return `Review batch ${batch} of ${batches.length} started, looking at ${names.join(', ')}.`;
 }
 
 const oneLine = (text: string): string => maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, MAX_CHECKLIST_TEXT);

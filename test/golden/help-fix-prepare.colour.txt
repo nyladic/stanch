@@ -1,0 +1,14 @@
+[1mStanch[0m[2m · [0m[2mhelp[0m[2m · [0m[2mfix-prepare[0m
+
+  stanch fix-prepare <dir> <id>
+
+Makes a branch and a worktree for one finding, and records which files the fix may touch.
+
+[1;38;5;63mExamples[0m
+  stanch fix-prepare . S-001
+
+[1;38;5;63mExit codes[0m
+[2m0           [0mit worked
+[2m1           [0mthe fix or the check did not pass
+[2m2           [0ma usage error, or the command could not finish
+[2m3           [0mStanch refused, as it does for a secret

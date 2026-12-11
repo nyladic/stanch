@@ -1,0 +1,3 @@
+Stanch · shards
+
+All shard files are present.

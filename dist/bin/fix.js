@@ -1,36 +1,39 @@
 import { prepare, finish, verify } from '../src/fix/flow.js';
 import { normalizeId } from '../src/ids.js';
-import { maskSecrets } from '../src/secret.js';
 import { describeError } from '../src/errors.js';
 import { EXIT, ERROR_MAX_LENGTH } from '../src/config.js';
-function printPrepared(result) {
+import { usageOf } from '../src/cli/help.js';
+import { outcomeScreen, preparedScreen } from '../src/cli/screens.js';
+import { show, showError } from '../src/cli/ui.js';
+function printPrepared(id, result) {
     if (!result.ok) {
-        console.log(maskSecrets(result.message));
+        show(outcomeScreen(id, result.message), process.stdout);
         return result.refused ? EXIT.refused : EXIT.failed;
     }
-    console.log(`worktree: ${result.worktree}\nbranch: ${result.branch}\nbase: ${result.base}\nallowed: ${result.scope.allowedFiles.join(', ')} and new files in ${result.scope.allowedDirs.join(', ')}`);
+    const { worktree, branch, base, scope } = result;
+    show(preparedScreen({ id, worktree, branch, base, allowedFiles: scope.allowedFiles, allowedDirs: scope.allowedDirs }), process.stdout);
     return EXIT.done;
 }
-function printOutcome(cmd, result) {
-    console.log(maskSecrets(result.message));
-    if (cmd === 'fix-finish' && 'awaiting' in result && result.awaiting)
-        console.log(`status: awaiting re-check\ncommit: ${result.commit}\ncheck: ${result.check}\nrun: ${result.run ?? ''}`);
+function printOutcome(cmd, id, result) {
+    const awaiting = cmd === 'fix-finish' && 'awaiting' in result && result.awaiting ? { commit: result.commit, check: result.check, run: result.run ?? '' } : undefined;
+    show(outcomeScreen(id, result.message, awaiting), process.stdout);
     return result.ok ? EXIT.done : EXIT.failed;
 }
 export async function runFix(cmd, args) {
     const [dir, raw] = args;
     const id = raw === undefined ? undefined : (normalizeId(raw) ?? raw);
     if (!dir || !id) {
-        console.error(`usage: stanch ${cmd} <dir> <id>`);
+        showError(`${cmd} needs the project folder and a finding id.`, process.stderr);
+        process.stderr.write(`usage: ${usageOf(cmd)}\n`);
         return EXIT.usage;
     }
     try {
         if (cmd === 'fix-prepare')
-            return printPrepared(await prepare(dir, id));
-        return printOutcome(cmd, cmd === 'fix-finish' ? await finish(dir, id) : await verify(dir, id));
+            return printPrepared(id, await prepare(dir, id));
+        return printOutcome(cmd, id, cmd === 'fix-finish' ? await finish(dir, id) : await verify(dir, id));
     }
     catch (error) {
-        console.error(`stanch ${cmd} failed: ${describeError(error).slice(0, ERROR_MAX_LENGTH)}`);
+        showError(describeError(error).slice(0, ERROR_MAX_LENGTH), process.stderr);
         return EXIT.usage;
     }
 }

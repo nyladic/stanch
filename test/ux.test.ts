@@ -61,7 +61,7 @@ test('the CLI resolves lowercase and padded ids and an unknown id lists the clos
   }
   const out = spawnSync(process.execPath, [bin, 'fix-prepare', dir, 's-009'], { encoding: 'utf8' });
   assert.match(out.stdout, /no finding S-009/);
-  assert.match(out.stdout, /Open ids: S-001/);
+  assert.match(out.stdout, /Open ids are S-001/);
 });
 test('the report and docs show ids as typed and say lowercase works', () => {
   assert.match(read('README.md'), /lowercase/i);

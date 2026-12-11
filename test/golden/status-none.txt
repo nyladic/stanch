@@ -1,0 +1,3 @@
+Stanch · status
+
+No findings recorded. Run /stanch:check first.

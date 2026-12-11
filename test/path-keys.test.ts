@@ -78,12 +78,12 @@ test('estimate: a re-check asks with its own sentence, naming its files and sayi
   fullRun(dir);
   fs.appendFileSync(path.join(dir, 'lib/plain1.ts'), '// edit\n');
   const out = cli('scan', dir, '--recheck', `--audit-snapshot=${SNAP}`).stdout;
-  assert.match(out, /^plan: a re-check will review \d+ files? and is much cheaper than a full run\./m);
+  assert.match(out, /^plan +A re-check will review \d+ files? and is much cheaper than a full run\./m);
   assert.doesNotMatch(out, /uses much more of your plan/);
-  assert.match(out, /^estimate: /m);
+  assert.match(out, /^estimate +\d/m);
   const skill = fs.readFileSync(path.join(ROOT, 'skills/check/SKILL.md'), 'utf8');
   assert.match(skill, /A re-check will review \[N\] files[^\n]*much cheaper than a full run/);
   assert.match(skill, /`recheck yes`[^\n]*do not wait/i);
   // a full run keeps its own sentence
-  assert.match(cli('scan', app(), `--audit-snapshot=${SNAP}`).stdout, /^plan: a full run uses much more of your plan than the light check\./m);
+  assert.match(cli('scan', app(), `--audit-snapshot=${SNAP}`).stdout, /^plan +A full run uses much more of your plan than the light check\./m);
 });

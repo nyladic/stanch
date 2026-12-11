@@ -34,7 +34,7 @@ const KEY_VERSION = '1';
 const INDEX_MIGRATIONS = new Map();
 export function migrate(state) {
     if (state.schema > SCHEMA)
-        throw new StanchError(ERROR_CODES.stateTooNew, `state.json is schema ${state.schema}, newer than this Stanch (${SCHEMA}); upgrade Stanch`);
+        throw new StanchError(ERROR_CODES.stateTooNew, `state.json has schema ${state.schema}, which is newer than this Stanch reads (${SCHEMA}).`, 'Update Stanch, then run the command again.');
     let current = state;
     while (current.schema < SCHEMA) {
         const upgrade = INDEX_MIGRATIONS.get(current.schema);
@@ -75,7 +75,7 @@ function createJournal(eventsFile) {
     };
     return { event, move };
 }
-const busyLock = (dir, pid) => new StanchError(ERROR_CODES.storeLocked, `another stanch process (pid ${pid}) is writing ${dir}; wait for it to finish and run again`);
+const busyLock = (dir, pid) => new StanchError(ERROR_CODES.storeLocked, `Another Stanch process (pid ${pid}) is writing ${dir}.`, 'Wait for it to finish, then run the command again.');
 function createLockFile(lockFile) {
     try {
         const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | NOFOLLOW, MODES.file);
@@ -99,7 +99,7 @@ function acquireLock(dir, lockFile) {
         if (holderAlive && attempt === 0)
             throw busyLock(dir, holder);
         if (attempt > MAX_LOCK_ATTEMPTS)
-            throw new StanchError(ERROR_CODES.storeLocked, `could not take the lock ${lockFile}`);
+            throw new StanchError(ERROR_CODES.storeLocked, `Stanch could not take the lock ${lockFile}.`);
         if (holderAlive)
             throw busyLock(dir, holder);
         try {
@@ -115,7 +115,7 @@ function loadState(stateFile) {
     catch (error) {
         if (errnoCode(error) !== 'ENOENT') {
             const code = error instanceof StanchError ? error.code : ERROR_CODES.stateUnreadable;
-            throw new StanchError(code, `cannot read ${stateFile}: ${errorMessage(error)}`);
+            throw new StanchError(code, `Stanch could not read ${stateFile}. ${errorMessage(error)}`);
         }
         return { schema: SCHEMA, nextId: 1, findings: {}, runs: [] };
     }
@@ -135,7 +135,7 @@ function removeStaleTemps(dir) {
 function changeStatus({ state, journal }, id, status, detail) {
     const record = ownGet(state.findings, id);
     if (!record)
-        throw new StanchError(ERROR_CODES.unknownFinding, `no finding ${id}`);
+        throw new StanchError(ERROR_CODES.unknownFinding, `There is no finding ${id}.`);
     if (!STATUSES.includes(status))
         throw new StanchError(ERROR_CODES.invalidInput, `unknown status ${status}`);
     if (!NEXT[record.status].some((allowed) => allowed === status))

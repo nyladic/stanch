@@ -1,0 +1,21 @@
+[1mStanch[0m[2m · [0m[2mhelp[0m[2m · [0m[2mscan[0m
+
+  stanch scan [dir]
+
+Reads the project without running it, records what it finds and plans what the AI subagents will
+read.
+
+[1;38;5;63mOptions[0m
+[2m--light                [0mplan at most 3 AI subagents
+[2m--recheck              [0mplan only what changed since the last full check
+[2m--model=NAME           [0mprice the estimate for opus, sonnet or haiku
+[2m--no-audit             [0mskip the dependency check
+[2m--no-history           [0mskip the git history
+[2m--audit-snapshot=FILE  [0mread saved dependency advice
+
+[1;38;5;63mExamples[0m
+  stanch scan . --light
+
+[1;38;5;63mExit codes[0m
+[2m0           [0mit worked
+[2m2           [0ma usage error, or the command could not finish

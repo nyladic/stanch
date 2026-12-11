@@ -1,0 +1,18 @@
+[1mStanch[0m[2m · [0m[2mscan[0m[2m · [0m[2mlight check[0m[2m · [0m[2mdone[0m[2m · [0m[2m0.2s[0m
+
+[2mfindings    [0m0
+[2mstack       [0mother, generic checks only
+[2mfiles read  [0m2
+[2mAI review   [0mat most 3 subagents, over the riskiest files
+
+[1;38;5;63mTools[0m
+[2mfile list    [0mgit
+[2mgit          [0mran
+[2mnpm audit    [0mskipped, no package-lock.json
+[2mosv-scanner  [0mnot installed
+
+[2mestimate    [0m42 files to review, 8 AI subagents, about 4 to 15 minutes, $2.40 to $7.10 at Opus
+            5.5 API list prices (based on 26 measured runs, 1 and 3 December 2026)
+[2mplan        [0mA full run uses much more of your plan than the light check.
+
+The results are in .stanch/scan.json and .stanch/map.json.

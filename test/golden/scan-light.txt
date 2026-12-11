@@ -1,0 +1,18 @@
+Stanch · scan · light check · done · 0.2s
+
+findings    0
+stack       other, generic checks only
+files read  2
+AI review   at most 3 subagents, over the riskiest files
+
+Tools
+file list    git
+git          ran
+npm audit    skipped, no package-lock.json
+osv-scanner  not installed
+
+estimate    42 files to review, 8 AI subagents, about 4 to 15 minutes, $2.40 to $7.10 at Opus
+            5.5 API list prices (based on 26 measured runs, 1 and 3 December 2026)
+plan        A full run uses much more of your plan than the light check.
+
+The results are in .stanch/scan.json and .stanch/map.json.

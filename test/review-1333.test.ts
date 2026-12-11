@@ -28,13 +28,13 @@ test('state folder: a child literally named ..state is inside the project, a sib
 });
 
 // 4. links and unsafe existing folders
-test('state folder: a base that is a link to a folder elsewhere is refused', () => {
+test('state folder: a base that is a link to a folder elsewhere is refused', { skip: !posix }, () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const link = path.join(tmp(), 'link');
   fs.symlinkSync(tmp(), link);
   assert.throws(() => withBase(link, () => stateDir(dir)), /link/);
 });
-test('state folder: a base below a linked ancestor is refused', () => {
+test('state folder: a base below a linked ancestor is refused', { skip: !posix }, () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const link = path.join(tmp(), 'up');
   fs.symlinkSync(tmp(), link);

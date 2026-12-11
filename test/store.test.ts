@@ -150,7 +150,7 @@ test('ids are never reused', () => {
 
 test('a second writer is refused with a clear message, a reader is not', () => {
   const dir = tmp(); const s = open(dir);
-  assert.throws(() => open(dir), /another stanch process \(pid \d+\) is writing/);
+  assert.throws(() => open(dir), /Another Stanch process \(pid \d+\) is writing/);
   assert.doesNotThrow(() => open(dir, { readonly: true }));
   s.close();
   assert.doesNotThrow(() => { open(dir).close(); });
@@ -235,8 +235,8 @@ test('report syncs ids into report.md and a second run keeps them; status prints
   const bin = path.join(BUILT, 'bin/stanch.js');
   const out = spawnSync(process.execPath, [bin, 'status', dir], { encoding: 'utf8' });
   assert.equal(out.status, 0);
-  assert.match(out.stdout, /open: 1/);
-  assert.match(out.stdout, /Next: S-001/);
+  assert.match(out.stdout, /^open {8}1$/m);
+  assert.match(out.stdout, /^Next\n1\. S-001 · /m);
 });
 
 test('an unfinished report run does not mark findings gone', () => {

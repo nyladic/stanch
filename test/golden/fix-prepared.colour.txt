@@ -1,0 +1,6 @@
+[1mStanch[0m[2m · [0m[2mfix[0m[2m · [0m[2mS-001[0m[2m · [0m[2mprepared[0m
+
+[2mworktree    [0m/home/me/My Apps/.stanch-worktrees/shop-S-001
+[2mbranch      [0mstanch/fix-S-001
+[2mbase        [0mabc1234
+[2mallowed     [0mapp/admin/route.ts and new files in app/admin

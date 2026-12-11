@@ -1,0 +1,8 @@
+Stanch · fix · S-001
+
+Committed abc1234. The check is gone and no new serious finding appeared.
+
+status      awaiting re-check
+commit      abc1234
+check       auth.admin
+run         0123456789abcdef

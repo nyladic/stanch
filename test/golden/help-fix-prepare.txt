@@ -1,0 +1,14 @@
+Stanch · help · fix-prepare
+
+  stanch fix-prepare <dir> <id>
+
+Makes a branch and a worktree for one finding, and records which files the fix may touch.
+
+Examples
+  stanch fix-prepare . S-001
+
+Exit codes
+0           it worked
+1           the fix or the check did not pass
+2           a usage error, or the command could not finish
+3           Stanch refused, as it does for a secret

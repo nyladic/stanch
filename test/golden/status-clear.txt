@@ -1,0 +1,5 @@
+Stanch · status · 1 finding
+
+fixed       1
+
+Nothing is open. Check again with /stanch:check.

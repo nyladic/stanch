@@ -1,0 +1,12 @@
+Stanch · status · 2 findings
+
+open        1
+wont fix    1
+
+The last run was inconclusive, so nothing was marked gone.
+
+Next
+1. S-001 · high · Admin route has no login check
+   app/admin/route.ts:4
+
+Fix it with /stanch:fix S-001.

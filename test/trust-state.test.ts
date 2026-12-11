@@ -21,7 +21,7 @@ test('progress: a shard without the scan run token is not counted, one with it i
   assert.match(progressLine(honest, 'done', 1), /1 findings so far/);
 });
 
-test('state folder: a base below a folder another user can write to is refused, a sticky one is accepted', () => {
+test('state folder: a base below a folder another user can write to is refused, a sticky one is accepted', { skip: process.platform === 'win32' && 'Windows has no Unix file modes' }, () => {
   const dir = repo({ 'a.ts': 'export const a = 1;\n' });
   const open = tmp(); fs.chmodSync(open, 0o777);
   assert.throws(() => withBase(path.join(open, 'st'), () => stateDir(dir)), /another user could replace/);

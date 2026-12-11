@@ -1,0 +1,5 @@
+[1mStanch[0m[2m · [0m[2mreport[0m
+
+[2mverdict     [0mgo
+
+Read the full report in .stanch/report.md or .stanch/report.html.

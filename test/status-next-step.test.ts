@@ -15,7 +15,7 @@ const status = (dir: string): { code: number; text: string } => {
 test('with no findings recorded, status tells the user to run /stanch:check, the command the skill names', () => {
   const { code, text } = status(tmpProject({}));
   assert.equal(code, 0);
-  assert.equal(text, 'No findings recorded. Run /stanch:check first.\n');
+  assert.equal(text, 'Stanch · status\n\nNo findings recorded. Run /stanch:check first.\n');
 });
 
 test('the status skill and the status text name the same next step', () => {

@@ -1,0 +1,20 @@
+Stanch · scan · done · 1.4s
+
+findings    3 (1 critical, 1 high)
+dev tools   1 more in tools that never ship, listed separately
+stack       Next.js
+files read  2
+
+Tools
+file list    git
+git          ran
+npm audit    skipped, no package-lock.json
+osv-scanner  not installed
+
+re-check    1 file changed since the full check on 2026-12-03. 2 files will be reviewed again
+            and 1 keep that check's review.
+estimate    42 files to review, 8 AI subagents, about 4 to 15 minutes, $2.40 to $7.10 at Opus
+            5.5 API list prices (based on 26 measured runs, 1 and 3 December 2026)
+plan        A re-check will review 42 files and is much cheaper than a full run.
+
+The results are in .stanch/scan.json and .stanch/map.json.

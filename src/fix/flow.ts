@@ -65,7 +65,7 @@ async function unknownId(store: FixStore, id: string): Promise<string> {
   let open: string[] = [];
   try { open = (await store.list({ status: 'open' })).map((record) => record.id); } catch { /* a store without list shows no suggestions */ }
   const near = closestIds(id, open);
-  return `no finding ${mask(id)} in the store.${near.length ? ` Open ids: ${near.join(SUGGESTION_SEPARATOR)}.` : ''}`;
+  return `There is no finding ${mask(id)}.${near.length ? ` Open ids are ${near.join(SUGGESTION_SEPARATOR)}.` : ''}`;
 }
 
 const closeStore = async (store: FixStore, own: boolean): Promise<void> => { if (own) await store.close?.(); };
@@ -120,12 +120,12 @@ export function scopeProjectProblem(dir: string, worktree: string, scope: FixSco
 export function rotationSteps(finding: StoredFinding): string {
   return [
     `${finding.id} is a secret (${mask(finding.title)}). Stanch never edits secrets, so it will not change code for this one.`,
-    `Where: ${finding.file}:${finding.line}. What: ${mask(finding.evidence)}`,
-    'Steps, done by you:',
-    '  1. Create a new key in the provider dashboard and revoke the old one first if you think it was used.',
-    '  2. Put the new key in your host environment variables (never in the repo) and redeploy.',
-    '  3. Remove the old value from the code, and from git history if it was committed.',
-    '  4. Mark it done in Stanch (status rotated_by_user). Until you do, it stays open.',
+    `It is at ${finding.file}:${finding.line}, where Stanch saw ${mask(finding.evidence)}`,
+    'Do these steps yourself.',
+    '1. Create a new key in the provider dashboard and revoke the old one first if you think it was used.',
+    '2. Put the new key in your host environment variables (never in the repo) and redeploy.',
+    '3. Remove the old value from the code, and from git history if it was committed.',
+    '4. Mark it done in Stanch, with the status rotated_by_user. Until you do, it stays open.',
   ].join('\n');
 }
 
@@ -133,19 +133,19 @@ interface Ready { ok: true; base: string; file: string }
 
 /** The repository must be a clean git root with a commit, and the finding's file must have no unsaved work. */
 function inspectRepository(root: string, finding: StoredFinding): Fail | Ready {
-  if (!isTopLevel(root)) return fail('fix needs the project root of a git repository');
+  if (!isTopLevel(root)) return fail('A fix needs the root folder of a git repository.');
   const head = run(root, ['rev-parse', '--verify', 'HEAD']);
-  if (head.status !== 0) return fail('the repository has no commits yet, so there is no clean base to fix on');
+  if (head.status !== 0) return fail('The repository has no commits yet, so there is no clean base to fix on.');
   const file = normRel(finding.file);
   const dirty = run(root, ['status', '--porcelain', '-uall', '--', file]).stdout.trim();
-  if (dirty) return fail(`${file} has uncommitted changes in your working tree. Commit or stash them first; Stanch will not fix on top of unsaved work.`, { refused: 'dirty' });
+  if (dirty) return fail(`${file} has uncommitted changes in your working tree. Commit or stash them first. Stanch will not fix on top of unsaved work.`, { refused: 'dirty' });
   return { ok: true, base: head.stdout.trim(), file };
 }
 
 /** Refuse when the fix's worktree folder or branch is already taken. */
 function findLeftovers(root: string, worktree: string, branch: string): Fail | null {
-  if (fs.existsSync(worktree)) return fail(`${worktree} already exists; review or delete it first (git worktree remove)`);
-  if (run(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).status === 0) return fail(`branch ${branch} already exists; review or delete it first`);
+  if (fs.existsSync(worktree)) return fail(`${worktree} already exists. Review it, or delete it with git worktree remove, then try again.`);
+  if (run(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).status === 0) return fail(`The branch ${branch} already exists. Review it or delete it, then try again.`);
   return null;
 }
 
@@ -180,7 +180,7 @@ async function prepareFinding(store: FixStore, dir: string, id: string, scanFn: 
   if (leftover) return leftover;
   fs.mkdirSync(path.dirname(worktree), { recursive: true });
   const added = run(root, ['worktree', 'add', '-b', branch, worktree, ready.base]);
-  if (added.status !== 0) return fail(`git worktree add failed: ${added.stderr.slice(0, LIMITS.gitError)}`);
+  if (added.status !== 0) return fail(`Git could not add the worktree. ${added.stderr.slice(0, LIMITS.gitError)}`);
   const baseline = writeFixState(worktree, scope, scanFn);
   writeRecord(root, { id, worktree: canonicalPath(worktree), scope, baseline });
   await store.setStatus(id, 'in_progress', JSON.stringify({ branch, base: ready.base }));
@@ -189,7 +189,7 @@ async function prepareFinding(store: FixStore, dir: string, id: string, scanFn: 
 
 export async function prepare(dir: string, id: string, { store, scan: scanFn = scan }: FlowOpts = {}): Promise<Fail | PrepareOk> {
   sweepStanch(dir);
-  if (!isSafeId(id)) return fail(`not a valid finding id: ${mask(id)}`);
+  if (!isSafeId(id)) return fail(`${mask(id)} is not a valid finding id.`);
   const own = !store;
   const active = store ?? loadStore(dir);
   try { return await prepareFinding(active, dir, id, scanFn); } finally { await closeStore(active, own); }
@@ -248,7 +248,7 @@ function assess(result: FixResult, branch: string, postStatus: string, postNotRu
     return {
       status: 'failed', awaiting: false,
       detail: `commit ${commit}: introduced ${newHigh.length} new critical or high finding(s): ${newHigh.join('; ')}`,
-      message: `The fix introduced new serious findings (${newHigh.join('; ')}). Attempt failed; the commit ${short} is on ${branch} for inspection only.`,
+      message: `The fix brought in new serious findings (${newHigh.join(', ')}), so this attempt failed. Commit ${short} is on ${branch} for inspection only.`,
     };
   }
   if (result.aiOnly) {
@@ -260,10 +260,10 @@ function assess(result: FixResult, branch: string, postStatus: string, postNotRu
   }
   if (!result.checkComplete) {
     const when = !result.coverage.postFixComplete ? `after the fix (scan ${postStatus}${postNotRunChecks.includes(check) ? ', the check did not run' : ''})` : 'before the fix';
-    return { status: 'unverified', awaiting: false, detail: `commit ${commit}: the check ${check} did not complete ${when}`, message: `Committed ${short}, but the check ${check} did not complete ${when}, so "gone" cannot be shown. Unverified.` };
+    return { status: 'unverified', awaiting: false, detail: `commit ${commit}: the check ${check} did not complete ${when}`, message: `Committed ${short}, but the check ${check} did not complete ${when}, so Stanch cannot say the problem is gone. It stays unverified.` };
   }
   if (result.checkStillPresent) {
-    return { status: 'unverified', awaiting: false, detail: `commit ${commit}: the finding's check still reports it`, message: `Committed ${short}, but the check ${check} still reports this finding. Fixed is not claimed: unverified.` };
+    return { status: 'unverified', awaiting: false, detail: `commit ${commit}: the finding's check still reports it`, message: `Committed ${short}, but the check ${check} still reports this finding, so it stays unverified.` };
   }
   return { status: 'fixed', awaiting: true, detail: `commit ${commit}: awaiting re-check`, message: `Committed ${short}. The check is gone and no new serious finding appeared. Awaiting re-check by a fresh-context reviewer.` };
 }
@@ -296,9 +296,9 @@ async function finishFinding(store: FixStore, worktree: string, scope: FixScope,
   if (!finding) return fail(await unknownId(store, id));
   if (!hasCommitIdentity(worktree)) throw new StanchError(ERROR_CODES.fixRefused, 'Stanch cannot commit the fix because git does not know who you are.', 'Set git user.name and user.email, then run fix-finish again.');
   const changed = changedPaths(worktree, scope.base);
-  if (!changed.length) { await store.setStatus(id, 'failed', 'the fixer changed nothing'); return fail('no change was made, so there is nothing to commit', { status: 'failed' }); }
+  if (!changed.length) { await store.setStatus(id, 'failed', 'the fixer changed nothing'); return fail('No change was made, so there is nothing to commit.', { status: 'failed' }); }
   const bad = pathsOutsideScope(worktree, scope, changed);
-  if (bad.length) { await store.setStatus(id, 'failed', `diff outside scope: ${bad.join(', ')}`); return fail(`diff touches paths outside scope: ${bad.join(', ')}. Nothing was committed.`, { status: 'failed', outOfScope: bad }); }
+  if (bad.length) { await store.setStatus(id, 'failed', `diff outside scope: ${bad.join(', ')}`); return fail(`The fix touches files outside its scope (${bad.join(', ')}). Nothing was committed.`, { status: 'failed', outOfScope: bad }); }
   run(worktree, ['add', '-A', '--', '.', `:(exclude)${FIX_DIR}`]);
   // Never commit a credential: look at what is staged first, and refuse before the commit exists.
   const leaks = stagedCredentials(worktree);
@@ -306,11 +306,11 @@ async function finishFinding(store: FixStore, worktree: string, scope: FixScope,
     run(worktree, ['reset', '-q']);
     const where = [...new Set(leaks.map((leak) => `${leak.file} (${leak.what})`))].slice(0, LIMITS.credentialFiles).join(', ');
     await store.setStatus(id, 'failed', `the fix adds a credential: ${where}`);
-    return fail(`The fix adds what looks like a credential: ${where}. Nothing was committed. Remove it and keep secrets in environment variables.`, { status: 'failed', credentials: leaks.map((leak) => leak.file) });
+    return fail(`The fix adds what looks like a credential (${where}). Nothing was committed. Remove it and keep secrets in environment variables.`, { status: 'failed', credentials: leaks.map((leak) => leak.file) });
   }
   const title = collapse(mask(finding.title)).slice(0, LIMITS.commitTitle);
   const committed = run(worktree, ['-c', 'core.hooksPath=/dev/null', 'commit', '--no-verify', '--no-gpg-sign', '-q', '-m', `fix(stanch): ${id} ${title}`]);
-  if (committed.status !== 0) { await store.setStatus(id, 'failed', 'commit failed'); return fail(`commit failed: ${(committed.stderr || committed.stdout).slice(0, LIMITS.gitError)}`, { status: 'failed' }); }
+  if (committed.status !== 0) { await store.setStatus(id, 'failed', 'commit failed'); return fail(`Git could not commit the fix. ${(committed.stderr || committed.stdout).slice(0, LIMITS.gitError)}`, { status: 'failed' }); }
   const commit = run(worktree, ['rev-parse', 'HEAD']).stdout.trim();
   const { result, postStatus, postNotRun } = rescan(worktree, scope, finding, commit, scanFn, record.baseline);
   const verdict = assess(result, scope.branch, postStatus, postNotRun);
@@ -326,11 +326,11 @@ async function finishFinding(store: FixStore, worktree: string, scope: FixScope,
 export async function finish(dir: string, id: string, { store, scan: scanFn = scan }: FlowOpts = {}): Promise<Fail | FinishOk> {
   sweepStanch(dir);
   const found = findFix(dir, id);
-  if (!found) return fail(`no fix worktree for ${id} (run fix-prepare first)`);
+  if (!found) return fail(`There is no fix worktree for ${id}. Run fix-prepare first.`);
   const { worktree, scope, record } = found;
   const refused = scopeProjectProblem(dir, worktree, scope, id);
-  if (refused !== null) return fail(`${worktree} was not used: ${refused}, so Stanch stopped without reading or writing there.`);
-  if (record.baseline === undefined) return fail(`no baseline was recorded for ${id}; run fix-prepare again`);
+  if (refused !== null) return fail(`${worktree} was not used, because ${refused}. Stanch stopped without reading or writing there.`);
+  if (record.baseline === undefined) return fail(`No baseline was recorded for ${id}. Run fix-prepare again.`);
   // A verify file already there was not written by this fix's fresh check (a repo can ship one), so it is never read.
   fs.rmSync(verifyFile(scope.projectDir, id), { force: true });
   const own = !store;
@@ -350,9 +350,9 @@ function judgeEnvelope(data: unknown, id: string, recorded: FixResult, run: stri
   if (envelope?.stanch !== VERIFY_ENVELOPE_VERSION || envelope.kind !== 'verify' || envelope.id !== id) return unverified('the fresh check result file is not a Stanch verify envelope for this finding');
   // A repository can ship a verify file that names the right commit and check. Only the fresh check was given the run token fix-finish made.
   if (run === undefined || envelope.run !== run) return unverified('the fresh check result does not carry the run token fix-finish printed, so it is not known to come from the fresh check');
-  if (envelope.commit !== recorded.commit) return unverified(`the fresh check is stale: it names commit ${envelope.commit.slice(0, 9)}, the fix is ${recorded.commit.slice(0, 9)}`);
+  if (envelope.commit !== recorded.commit) return unverified(`the fresh check is stale, naming commit ${envelope.commit.slice(0, 9)} when the fix is ${recorded.commit.slice(0, 9)}`);
   if (envelope.check !== recorded.requiredCheck.check) return unverified(`the fresh check answered for ${mask(envelope.check)}, not for ${recorded.requiredCheck.check}`);
-  if (envelope.result === 'present') return unverified(`commit ${recorded.commit}: the fresh check says the problem is still present`, true);
+  if (envelope.result === 'present') return unverified(`the fresh check says the problem is still present at commit ${recorded.commit}`, true);
   if (envelope.result !== 'absent') return unverified('the fresh check gave no clear absent or present');
   const evidence = collapse(mask(envelope.evidence)).slice(0, LIMITS.evidence);
   if (!evidence) return unverified('the fresh check said absent with no evidence line, which is treated as partial');
@@ -361,7 +361,7 @@ function judgeEnvelope(data: unknown, id: string, recorded: FixResult, run: stri
 
 async function verifyFinding(store: FixStore, worktree: string, scope: FixScope, id: string, record: FixRecord): Promise<Fail | VerifyOk> {
   const recorded = record.result ?? null;
-  const unverified = async (why: string): Promise<Fail> => { await store.setStatus(id, 'unverified', why); return fail(`unverified: ${why}`, { status: 'unverified' }); };
+  const unverified = async (why: string): Promise<Fail> => { await store.setStatus(id, 'unverified', why); return fail(`The fix is unverified, because ${why}.`, { status: 'unverified' }); };
   const settle = (result: FixResult): void => { result.awaiting = false; writeRecord(scope.projectDir, { ...record, result }); writeJsonFile(fixFile(worktree, FIX_FILES.result), result); };
   if (!recorded?.awaiting) return await unverified('no fix awaiting re-check (the earlier checks did not pass)');
   if (!recorded.checkComplete && !recorded.aiOnly) return await unverified('the check did not complete in both scans (before and after the fix), so a fresh answer alone cannot verify it');
@@ -390,10 +390,10 @@ async function verifyFinding(store: FixStore, worktree: string, scope: FixScope,
 export async function verify(dir: string, id: string, { store }: { store?: FixStore } = {}): Promise<Fail | VerifyOk> {
   sweepStanch(dir);
   const found = findFix(dir, id);
-  if (!found) return fail(`no fix worktree for ${id}`);
+  if (!found) return fail(`There is no fix worktree for ${id}.`);
   const { worktree, scope, record } = found;
   const refused = scopeProjectProblem(dir, worktree, scope, id);
-  if (refused !== null) return fail(`${worktree} was not used: ${refused}, so Stanch stopped without reading or writing there.`);
+  if (refused !== null) return fail(`${worktree} was not used, because ${refused}. Stanch stopped without reading or writing there.`);
   const own = !store;
   const active = store ?? loadStore(scope.projectDir);
   try { return await verifyFinding(active, worktree, scope, id, record); } finally { await closeStore(active, own); }

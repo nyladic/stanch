@@ -1,0 +1,5 @@
+Stanch · report
+
+verdict     go
+
+Read the full report in .stanch/report.md or .stanch/report.html.

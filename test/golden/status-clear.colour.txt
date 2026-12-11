@@ -1,0 +1,5 @@
+[1mStanch[0m[2m · [0m[2mstatus[0m[2m · [0m[2m1 finding[0m
+
+[2mfixed       [0m1
+
+Nothing is open. Check again with /stanch:check.

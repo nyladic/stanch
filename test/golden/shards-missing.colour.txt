@@ -1,0 +1,5 @@
+[1mStanch[0m[2m · [0m[2mshards[0m[2m · [0m[2m2 missing[0m
+
+[1;31mMissing shard files[0m
+1. ai-access.json
+2. ai-logic.json

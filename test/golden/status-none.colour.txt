@@ -1,0 +1,3 @@
+[1mStanch[0m[2m · [0m[2mstatus[0m
+
+No findings recorded. Run /stanch:check first.

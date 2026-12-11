@@ -7,9 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { MODES } from './config.js';
 import { ERROR_CODES, StanchError } from './errors.js';
+import { canonicalPath } from './paths.js';
 
 const nonEmpty = (v: string | undefined): string | undefined => (v !== undefined && v !== '' ? v : undefined);
-const refuse = (why: string): never => { throw new StanchError(ERROR_CODES.invalidInput, `Stanch will not keep its state there: ${why}.`, 'Point STANCH_STATE_DIR at a private folder outside the project, or unset it.'); };
+const refuse = (why: string): never => { throw new StanchError(ERROR_CODES.invalidInput, `Stanch will not keep its state there, because ${why}.`, 'Point STANCH_STATE_DIR at a private folder outside the project, or unset it.'); };
 /** True when child is parent or below it. `..` must be a whole path component: a child named `..state` is inside. */
 export const inside = (child: string, parent: string): boolean => { const rel = path.relative(parent, child); return rel === '' || (rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel)); };
 const uid = (): number | undefined => (process.platform === 'win32' ? undefined : process.getuid?.());
@@ -45,6 +46,13 @@ function ancestorUnsafe(abs: string): string | null {
     cur = up;
   }
 }
+/** A path as the file system spells it, also when its last parts do not exist yet. Windows may hand out a short name such as RUNNER~1, which would not match the long one. */
+function realSpelling(abs: string): string {
+  try { return canonicalPath(abs); } catch {
+    const up = path.dirname(abs);
+    return up === abs ? abs : path.join(realSpelling(up), path.basename(abs));
+  }
+}
 /** Windows has no mode bits to read here, so the folder must sit in this user's profile, whose access list is the user's by default. */
 export function windowsLocationOk(realBase: string, profiles: readonly (string | undefined)[]): boolean {
   const norm = (p: string): string => path.win32.resolve(p).toLowerCase();
@@ -62,14 +70,14 @@ function stateBase(): string {
 export function stateDir(projectDir: string): string {
   const base = stateBase();
   if (!path.isAbsolute(base)) return refuse('the state folder must be an absolute path');
-  const root = fs.realpathSync(path.resolve(projectDir));
+  const root = canonicalPath(projectDir);
   const link = linkOnPath(path.resolve(base));
   if (link !== null) return refuse('it is, or sits below, a link');
-  if (inside(path.resolve(base), root)) return refuse('it is inside the project being checked');
+  if (inside(realSpelling(path.resolve(base)), root)) return refuse('it is inside the project being checked');
   fs.mkdirSync(base, { recursive: true, mode: MODES.dir });
-  const realBase = fs.realpathSync(base);
+  const realBase = canonicalPath(base);
   if (inside(realBase, root)) return refuse('it is inside the project being checked');
-  if (process.platform === 'win32' && !windowsLocationOk(realBase, [os.homedir(), process.env['LOCALAPPDATA']])) return refuse('on Windows it must be inside your user profile, where only you have access');
+  if (process.platform === 'win32' && !windowsLocationOk(realBase, [os.homedir(), process.env['LOCALAPPDATA']].flatMap((p) => (p === undefined || p === '' ? [] : [realSpelling(path.resolve(p))])))) return refuse('on Windows it must be inside your user profile, where only you have access');
   const unsafe = ancestorUnsafe(realBase);
   if (unsafe !== null) return refuse(`another user could replace the folder ${path.basename(unsafe) || unsafe} above it`);
   if (!privateToUser(realBase)) return refuse('it is not owned by you or other users can write to it');
@@ -78,6 +86,6 @@ export function stateDir(projectDir: string): string {
   fs.mkdirSync(dir, { recursive: true, mode: MODES.dir });
   try { fs.chmodSync(dir, MODES.dir); } catch { return refuse('its project folder cannot be made private'); }
   if (process.platform !== 'win32' && (fs.statSync(dir).uid !== uid() || (fs.statSync(dir).mode & 0o077) !== 0)) return refuse('its project folder is not private to you');
-  if (fs.realpathSync(dir) !== dir || inside(fs.realpathSync(dir), root)) return refuse('it resolves through a link');
+  if (canonicalPath(dir) !== dir || inside(canonicalPath(dir), root)) return refuse('it resolves through a link');
   return dir;
 }
