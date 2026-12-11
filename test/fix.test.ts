@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { repo } from './helpers.js';
+import { repo, stateOf } from './helpers.js';
 import { canonicalPath } from '../src/paths.js';
 import { fakeStore, finding } from './fake-store.js';
 import * as flow from '../src/fix/flow.js';
@@ -142,7 +142,10 @@ test('malicious fixer: edits to tests/ and .stanch/state.json go through the gua
 // What the fresh-check subagent writes: <project>/.stanch/verify-<id>.json
 const checkFile = (d: string, o: Raw = {}, id = 'S-003') => {
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
-  fs.writeFileSync(path.join(d, '.stanch', `verify-${id}.json`), JSON.stringify({ stanch: '0.1', kind: 'verify', id, result: 'absent', evidence: 'rls enabled on orders', ...o }));
+  // the run token fix-finish made is kept in the state folder, and the fresh check is given it
+  const rec = fs.readdirSync(stateOf(d)).find((n: string) => n.startsWith('fix-'));
+  const run = rec ? JSON.parse(fs.readFileSync(path.join(stateOf(d), rec), 'utf8')).run : undefined;
+  fs.writeFileSync(path.join(d, '.stanch', `verify-${id}.json`), JSON.stringify({ stanch: '0.1', kind: 'verify', ...(run ? { run } : {}), id, result: 'absent', evidence: 'rls enabled on orders', ...o }));
 };
 const changedAfter = (wt: string) => git(wt, 'status', '--porcelain', '-uall').split('\n').filter((l: string) => l && !l.includes('.stanch-fix')).join('\n');
 
@@ -239,6 +242,15 @@ test('verify trusts only the fresh-check file: missing, stale commit, wrong chec
   assert.equal((await verify(g.wt, 'S-003', { store: g.st })).ok, false);
 });
 
+test('a verify file the repo shipped before fix-finish is removed, so it cannot verify the fix', async () => {
+  const { d, st, wt } = await ready();
+  checkFile(d, { commit: 'deadbeef', check: 'db.rls_missing' }); // present before the fix is finished
+  write(wt, 'supabase/migrations/001.sql', FIXED);
+  await finish(wt, 'S-003', { store: st });
+  assert.ok(!fs.existsSync(path.join(d, '.stanch', 'verify-S-003.json')));
+  assert.equal((await verify(wt, 'S-003', { store: st })).ok, false);
+});
+
 test('a verify that found no file can be retried once the fresh check has written it', async () => {
   const { d, st, wt } = await ready();
   write(wt, 'supabase/migrations/001.sql', FIXED);
@@ -262,4 +274,29 @@ test('a non-database finding denies existing migrations; a database finding allo
   assert.ok(decideT(input(wt, 'Write', 'supabase/migrations/001.sql')));
   assert.ok(decideT(input(wt, 'Write', 'supabase/migrations/009_new.sql')));
   assert.equal(decideT(input(wt, 'Write', 'app/api/new.ts')), null);
+});
+
+test('trust: the fix baseline is read from the state folder, so a replaced or missing worktree copy changes nothing', async () => {
+  const { d, st, wt } = await ready();
+  fs.writeFileSync(path.join(wt, '.stanch-fix', 'baseline.json'), '{"status":"done","checked":["db.rls_missing"],"notRun":[],"findings":"forged"}');
+  write(wt, 'supabase/migrations/001.sql', FIXED);
+  const r = await finish(wt, 'S-003', { store: st });
+  assert.ok(r.ok, r.message);
+  fs.rmSync(path.join(wt, '.stanch-fix', 'baseline.json'));
+  checkFile(d, { commit: r.commit, check: 'db.rls_missing' });
+  assert.equal((await verify(wt, 'S-003', { store: st })).status, 'verified');
+});
+
+test('trust: a verify file with the wrong run token, and a forged worktree result, are not accepted', async () => {
+  const { d, st, wt } = await ready();
+  write(wt, 'supabase/migrations/001.sql', FIXED);
+  const r = await finish(wt, 'S-003', { store: st });
+  fs.writeFileSync(path.join(wt, '.stanch-fix', 'result.json'), JSON.stringify({ id: 'S-003', commit: 'abc1234', awaiting: true }));
+  checkFile(d, { commit: r.commit, check: 'db.rls_missing', run: '00000000000000000000000000000000' });
+  const wrong = await verify(wt, 'S-003', { store: st });
+  assert.notEqual(wrong.status, 'verified'); assert.match(wrong.message, /run token/);
+  // a worktree scope the repository replaced is not followed: the fix is not found
+  fs.writeFileSync(path.join(wt, '.stanch-fix', 'scope.json'), '{"forged":true}');
+  checkFile(d, { commit: r.commit, check: 'db.rls_missing' });
+  assert.match((await verify(wt, 'S-003', { store: st })).message, /no fix worktree/);
 });

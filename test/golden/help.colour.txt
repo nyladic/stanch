@@ -1,0 +1,44 @@
+[1mStanch[0m[2m · [0m[2mhelp[0m[2m · [0m[2mevery command[0m
+
+[1mA launch check for apps built with AI.[0m
+Stanch looks for leaked keys, open databases, unchecked admin routes and broken customer flows,
+and explains them plainly.
+
+In Claude Code, run /stanch:check.
+
+[1;38;5;63mIn Claude Code[0m
+[2m/stanch:check   [0mcheck the app before you launch it
+[2m/stanch:done    [0mlist what the app should do, and check it is connected
+[2m/stanch:fix ID  [0mfix one finding on its own branch
+[2m/stanch:status  [0mcount the findings and name the next one
+[2m/stanch:report  [0mshow the last verdict and report
+
+[1;38;5;63mIn a terminal (no model call)[0m
+[2mscan        [0mread the project and plan the AI review
+[2mreport      [0mwrite the report and show the verdict
+[2mstatus      [0mcount the findings and name the next one
+
+[1;38;5;63mUsed by the plugin (no model call)[0m
+[2mshards       [0mlist review files that are missing
+[2mprogress     [0msay how far the review is
+[2mchecklist    [0mlist old findings a subagent must answer
+[2mreported     [0mlist what was already found
+[2mfix-prepare  [0mmake a branch and worktree for one fix
+[2mfix-finish   [0mcommit the fix and scan again
+[2mfix-verify   [0mmark the fix verified if a fresh check proves it
+
+[1;38;5;63mOptions[0m
+[2m-h, --help  [0mthis guide, or one command after its name
+[2m--version   [0mthe version that is running
+
+[1;38;5;63mEnvironment[0m
+[2mSTANCH_STATE_DIR  [0mwhere Stanch keeps its memory of findings
+[2mNO_COLOR          [0mset it to turn colour off
+
+[1;38;5;63mExit codes[0m
+[2m0           [0mit worked
+[2m1           [0ma check found a problem
+[2m2           [0ma usage error, or the command could not finish
+[2m3           [0mStanch refused to fix this finding
+
+See one command with stanch help scan.

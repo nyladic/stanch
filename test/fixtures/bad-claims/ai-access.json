@@ -3,7 +3,7 @@
  "kind": "ai",
  "pass": "access",
  "status": "done",
- "fingerprint": "sha256:aaaa",
+ "fingerprint": "sha256:aaaa", "run": "0123456789abcdef0123456789abcdef",
  "scope": [],
  "excluded": [],
  "errors": [],

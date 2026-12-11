@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { readInside } from './fsutil.js';
 import { inputPaths } from './context.js';
 /** Git blob id of a buffer (same as `git hash-object`). */
 export function blobHash(buf) {
@@ -14,12 +13,9 @@ export function blobHash(buf) {
 export function computeFingerprint(root) {
     const lines = [];
     for (const rel of inputPaths(root).paths) {
-        const abs = path.join(root, rel);
         let buf;
         try {
-            if (!fs.statSync(abs).isFile())
-                continue;
-            buf = fs.readFileSync(abs);
+            buf = readInside(root, rel);
         }
         catch {
             continue;

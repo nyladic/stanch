@@ -2,9 +2,12 @@
 import path from 'node:path';
 import { AI_PASSES, BATCH_MAX, FILES, PASS_OWNS, STANCH_DIR } from './config.js';
 import { readMaskedValue } from './envelope.js';
+import { stateDir } from './state-dir.js';
+import { assertStanchTree } from './fsutil.js';
 import { ERROR_CODES, StanchError } from './errors.js';
 import { isRecord } from './parse.js';
 import { maskSecrets } from './secret.js';
+import { ownGet } from './text.js';
 import { isChecklistFile, isScopePlan, passNameOf } from './shapes.js';
 import type { ScopePlan } from './types.js';
 
@@ -38,20 +41,29 @@ export function batchesOf(plan: ScopePlan): BatchShard[][] {
 }
 
 function readPlan(dir: string): ScopePlan {
-  const map = readMaskedValue(path.join(dir, STANCH_DIR, FILES.map)).data;
+  assertStanchTree(dir);
+  const map = readMaskedValue(path.join(stateDir(dir), FILES.map)).data;
   const plan = isRecord(map) ? map['scopePlan'] : undefined;
   if (!isScopePlan(plan)) throw new StanchError(ERROR_CODES.invalidInput, 'There is no scope plan in .stanch/map.json.', 'Run stanch scan first.');
   return plan;
 }
 
+/** The run token of the scan in the trusted state folder, or null. The fingerprint can be worked out from the repository; only this scan's agents were given the token. */
+function scanRun(dir: string): string | null {
+  const scan = readMaskedValue(path.join(stateDir(dir), FILES.scan)).data;
+  return isRecord(scan) && typeof scan['run'] === 'string' ? scan['run'] : null;
+}
+
 /** The envelope of a finished shard of this scan, or null when it is missing or belongs to another scan. */
 function readShardEnvelope(dir: string, plan: ScopePlan, pass: string, n: number): Record<string, unknown> | null {
+  const run = scanRun(dir);
+  if (run === null) return null;
   const planned = passNameOf(pass);
   const count = planned === undefined ? 0 : plan.passes[planned].shards.length;
   const names = count > 1 ? [`ai-${pass}-${n}.json`] : [`ai-${pass}.json`, `ai-${pass}-1.json`];
   for (const name of names) {
     const read = readMaskedValue(path.join(dir, STANCH_DIR, name));
-    if (isRecord(read.data) && read.data['fingerprint'] === plan.fingerprint && Array.isArray(read.data['findings'])) return read.data;
+    if (isRecord(read.data) && read.data['fingerprint'] === plan.fingerprint && read.data['run'] === run && Array.isArray(read.data['findings'])) return read.data;
   }
   return null;
 }
@@ -70,10 +82,10 @@ export function progressLine(dir: string, kind: 'started' | 'done', batch: numbe
   const plan = readPlan(dir);
   const batches = batchesOf(plan);
   const members = batches[batch - 1];
-  if (!members) throw new StanchError(ERROR_CODES.invalidInput, `There is no review batch ${batch}; this plan has ${batches.length}.`, 'Give a batch number from 1 up.');
+  if (!members) throw new StanchError(ERROR_CODES.invalidInput, `There is no review batch ${batch}. This plan has ${batches.length}.`, 'Give a batch number from 1 up.');
   if (kind === 'done') return `Review batch ${batch} of ${batches.length} done, ${findingsSoFar(dir, plan, batches)} findings so far.`;
-  const names = [...new Set(members.map((m) => NAMES[m.pass] ?? m.pass))];
-  return `Review batch ${batch} of ${batches.length} started: ${names.join(', ')}.`;
+  const names = [...new Set(members.map((m) => ownGet(NAMES, m.pass) ?? m.pass))];
+  return `Review batch ${batch} of ${batches.length} started, looking at ${names.join(', ')}.`;
 }
 
 const oneLine = (text: string): string => maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, MAX_CHECKLIST_TEXT);
@@ -81,7 +93,7 @@ const oneLine = (text: string): string => maskSecrets(text.replace(/\s+/g, ' ').
 /** The checklist block for one shard of a re-check, to put in that subagent's prompt. Empty when there is nothing to list. */
 export function checklistText(dir: string, pass: string, shard: number): string {
   const plan = readPlan(dir);
-  const read = readMaskedValue(path.join(dir, STANCH_DIR, FILES.checklist));
+  const read = readMaskedValue(path.join(stateDir(dir), FILES.checklist));
   if (!isChecklistFile(read.data) || read.data.fingerprint !== plan.fingerprint) return '';
   const list = read.data;
   const named = passNameOf(pass);
@@ -150,7 +162,7 @@ function ownedText(plan: ScopePlan, pass: string, files: ReadonlySet<string>): s
 }
 
 function reportedItemsText(dir: string, plan: ScopePlan, pass: string, shard: number, files: ReadonlySet<string>): string {
-  const scanRead = readMaskedValue(path.join(dir, STANCH_DIR, FILES.scan));
+  const scanRead = readMaskedValue(path.join(stateDir(dir), FILES.scan));
   const scanData = scanRead.data;
   const items = isRecord(scanData) && scanData['fingerprint'] === plan.fingerprint ? listedFrom(scanData['findings'], 'scan', files) : [];
   const [first, second] = roundsOf(plan);

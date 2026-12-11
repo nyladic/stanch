@@ -1,6 +1,6 @@
 // Plain-language layer: for each check, why it matters in founder words and who has to act.
 // AI findings carry their own `why` and `who_acts`; the class fallback covers a pass that left them out.
-import { collapse } from '../text.js';
+import { collapse, ownGet } from '../text.js';
 import type { Finding, FindingClass, Plain, WhoKey } from '../types.js';
 import { WHO } from '../config.js';
 import { maskThenCut } from '../secret.js';
@@ -115,7 +115,7 @@ export function plainFor(g: Finding): Plain {
   if (isTestValue(g)) {
     return { known: true, head: `A test key is written in your code (${g.file})`, why: 'It looks like a test or example value, which cannot spend money or reach real data.', who: 'code', whoLabel: WHO.code, first: 'Confirm it is a dummy value. If it turns out to be a real key, rotate it.' };
   }
-  const base = PLAIN[g.check];
+  const base = ownGet(PLAIN, g.check);
   const cls = CLASS_PLAIN[g.class];
   const aiWhy = typeof g.why === 'string' && g.why.trim().length >= 8 ? oneLine(g.why, 240) : null;
   const aiFirst = isAiFinding(g) && typeof g.first_action === 'string' && g.first_action.trim().length >= 8 ? oneLine(g.first_action, 140).replace(/[.\s]+$/, '') + '.' : null;
@@ -132,4 +132,4 @@ export function plainFor(g: Finding): Plain {
 export { at as locOf };
 export const effortFor = (who: string): string => isWhoKey(who) ? EFFORT[who] : EFFORT.code;
 export const exposedNow = (g: Finding): boolean => !isTestValue(g) && g.confidence === 'certain' && (NOW.has(g.check) || (g.class === 'secrets' && isSecret(g)));
-export const labelFor = (id: string): string | null => CHECK_LABEL[id] ?? null;
+export const labelFor = (id: string): string | null => ownGet(CHECK_LABEL, id) ?? null;

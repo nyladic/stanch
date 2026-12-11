@@ -2,7 +2,6 @@ import test from 'node:test';
 import { ROOT, type Raw } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scan } from '../src/scan.js';
@@ -10,9 +9,10 @@ import { mergeFindings } from '../src/report/index.js';
 import { compareExact } from '../src/report/merge.js';
 import { f } from './helpers.js';
 import { canonicalBase } from '../src/store/index.js';
+import { tempDir } from './helpers.js';
 
 function proj(files: Raw) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-p2-'));
+  const dir = tempDir('p2');
   for (const [n, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), c as string); }
   return dir;
 }
@@ -97,7 +97,7 @@ test('advisory: unsupported or unreadable lockfiles say why, per lockfile', () =
 });
 test('advisory: yarn.lock and pnpm-lock.yaml are read through osv-scanner when present', { skip: process.platform === 'win32' && 'the fake scanner is a shebang script, which Windows cannot run' }, () => {
   const dir = proj({ 'package.json': PKG, 'yarn.lock': '# yarn\n', 'pnpm-lock.yaml': 'lockfileVersion: 9\n' });
-  const bin = path.join(os.tmpdir(), `fake-osv-${process.pid}.js`);
+  const bin = path.join(tempDir('f'), `fake-osv-${process.pid}.js`);
   fs.writeFileSync(bin, `#!/usr/bin/env node
 if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
 const i = process.argv.findIndex((a) => a === '-L' || a === '--lockfile'); const lf = process.argv[i + 1];
@@ -110,8 +110,8 @@ console.log(JSON.stringify({ results: [{ source: { path: lf }, packages: [{ pack
 
 test('advisory: osv findings of a nested package-lock.json are kept when the root npm audit ran; the root file is not double-reported', { skip: process.platform === 'win32' && 'the fake scanner is a shebang script, which Windows cannot run' }, () => {
   const dir = proj({ 'package.json': PKG, 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }), 'web/package.json': PKG, 'web/package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }) });
-  const snapPath = path.join(os.tmpdir(), `snap-nested-${process.pid}.json`); fs.writeFileSync(snapPath, JSON.stringify({ vulnerabilities: {} }));
-  const bin = path.join(os.tmpdir(), `fake-osv-nested-${process.pid}.js`);
+  const snapPath = path.join(tempDir('f'), `snap-nested-${process.pid}.json`); fs.writeFileSync(snapPath, JSON.stringify({ vulnerabilities: {} }));
+  const bin = path.join(tempDir('f'), `fake-osv-nested-${process.pid}.js`);
   fs.writeFileSync(bin, `#!/usr/bin/env node
 if (process.argv[2] === '--version') { console.log('osv-scanner 2'); process.exit(0); }
 const i = process.argv.findIndex((a) => a === '-L' || a === '--lockfile'); const lf = process.argv[i + 1];
@@ -123,7 +123,7 @@ console.log(JSON.stringify({ results: [{ source: { path: lf }, packages: [{ pack
 
 // ---- 2. advisory noise
 const lock = (pk: Raw) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...pk } });
-const snap = (o: Raw) => { const p = path.join(os.tmpdir(), `snap-${process.pid}-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify({ vulnerabilities: o })); return p; };
+const snap = (o: Raw) => { const p = path.join(tempDir('f'), `snap-${process.pid}-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify({ vulnerabilities: o })); return p; };
 const adv = (id: Raw, range: Raw, sev = 'high') => ({ source: id.length, name: 'root-pkg', title: `T ${id}`, url: `https://github.com/advisories/${id}`, severity: sev, range });
 test('advisories group by root package, take the fix from the patched range and never go below installed', () => {
   const dir = proj({ 'package.json': JSON.stringify({ name: 'x', dependencies: { 'top-dep': '1.0.0' } }), 'package-lock.json': lock({ 'node_modules/root-pkg': { version: '2.1.0' }, 'node_modules/top-dep': { version: '1.0.0' } }) });

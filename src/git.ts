@@ -1,6 +1,5 @@
-import { spawnSync } from 'node:child_process';
 import { copyEnv } from './env.js';
-import type { SpawnSyncReturns } from 'node:child_process';
+import { runTool, untrustedRoots, type ToolResult } from './exec.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { withUnixLineEndings } from './text.js';
@@ -8,6 +7,7 @@ import { canonicalPath, isSamePath } from './paths.js';
 import { GIT_DEFAULTS, MAX_HISTORY_LINE_LENGTH, MAX_HISTORY_ERROR_LENGTH } from './config.js';
 import { GIT_GIT_TIMEOUTS_MS } from './config.js';
 import { maskThenCut } from './secret.js';
+import { isObjectId } from './ids.js';
 
 /** Git settings that keep output stable and stop a repository's own config from running programs. */
 const GIT_SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false'] as const;
@@ -28,8 +28,9 @@ export function gitEnv(): Record<string, string> {
   return env;
 }
 
-export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs }: { maxBuffer?: number; timeout?: number } = {}): SpawnSyncReturns<string> {
-  return spawnSync('git', [...GIT_SAFE_CONFIG, ...args], { cwd: root, env: gitEnv(), encoding: 'utf8', maxBuffer, timeout });
+export function git(root: string, args: string[], { maxBuffer = GIT_DEFAULTS.maxBuffer, timeout = GIT_DEFAULTS.timeoutMs }: { maxBuffer?: number; timeout?: number } = {}): ToolResult {
+  // The repository is untrusted: git is found only outside it and its owners, and started by its full path.
+  return runTool('git', [...GIT_SAFE_CONFIG, ...args], untrustedRoots(root), { cwd: root, env: gitEnv(), maxBuffer, timeout });
 }
 
 export function isTopLevel(root: string): boolean {
@@ -47,7 +48,22 @@ export function hasCommitIdentity(dir: string): boolean {
 export function listFiles(root: string): string[] | null {
   const result = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
   if (result.status !== 0) return null;
-  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => fs.existsSync(path.join(root, file)));
+  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => existsAsEntry(root, file));
+}
+
+/** A file or a link, even a dangling one: a link must reach the readers, which refuse it by name. */
+function existsAsEntry(root: string, file: string): boolean {
+  try { fs.lstatSync(path.join(root, file)); return true; } catch { return false; }
+}
+
+/**
+ * Untracked files that the repository's own ignore rules hide. The repository is untrusted, so a `.gitignore` it ships must
+ * not decide what is scanned: the caller adds back the ignored files that are scan inputs.
+ */
+export function listIgnoredUntracked(root: string): string[] {
+  const result = git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**'], { timeout: GIT_GIT_TIMEOUTS_MS.listFiles });
+  if (result.status !== 0) return [];
+  return [...new Set(result.stdout.split('\0').filter(Boolean))].filter((file) => existsAsEntry(root, file));
 }
 
 export interface HistoryAdd { commit: string; file: string; line: number; text: string }
@@ -79,7 +95,12 @@ function parseAdditions(log: string): HistoryAdd[] {
   return adds;
 }
 
-/** Files renamed since `previousHead`, plus staged renames, as old path to new path. Empty outside a repo. */
+/**
+ * Files renamed since `previousHead`, plus staged renames, as old path to new path. Empty outside a repo.
+ * `previousHead` comes from the findings memory under .stanch, which the scanned repository can supply, so it is used only
+ * when it is a full object id. A value such as `--output=<path>` would otherwise make git write a file. Stanch states no
+ * minimum git version, and `--end-of-options` needs git 2.24, so the check is the guard and the flag is not used.
+ */
 export function renamesSince(dir: string, previousHead?: string | null): Record<string, string> {
   const renames: Record<string, string> = {};
   const collect = (args: string[]): void => {
@@ -90,7 +111,7 @@ export function renamesSince(dir: string, previousHead?: string | null): Record<
       if (from !== undefined && to !== undefined) renames[from] = to;
     }
   };
-  if (previousHead) collect(['diff', '-M', '--name-status', previousHead, 'HEAD']);
+  if (isObjectId(previousHead)) collect(['diff', '-M', '--name-status', previousHead, 'HEAD']);
   collect(['diff', '-M', '--name-status', '--cached']);
   return renames;
 }

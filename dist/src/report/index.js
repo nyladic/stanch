@@ -11,13 +11,14 @@ import { computeFingerprint } from '../fingerprint.js';
 import { redactInPlace } from '../redact.js';
 import { planProblems } from '../plan.js';
 import { readMaskedValue, sweepStanch } from '../envelope.js';
+import { stateDir } from '../state-dir.js';
 import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
-import { asText } from '../text.js';
+import { asText, ownGet } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
 import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import fs from 'node:fs';
-import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline } from '../recheck.js';
+import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline, COVERAGE_VERSION } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
 import { isRecord } from '../parse.js';
 import { roundsOf } from '../progress.js';
@@ -116,12 +117,16 @@ function readRecheck(dir, stanchDir, map, currentFingerprint) {
     const carriedRead = readMaskedValue(path.join(stanchDir, FILES.carried));
     const carried = isCarried(carriedRead.data) && carriedRead.data.fingerprint === currentFingerprint ? carriedRead.data : null;
     const gaps = [];
+    // The scan checked the baseline's coverage rule, but an older build may have started this re-check and this one is reporting it.
+    const earlier = readEarlier(dir, currentFingerprint);
+    if (earlier?.coverageVersion !== COVERAGE_VERSION)
+        gaps.push(didNotFinish('re-check', 'the earlier full check is missing or was saved by an older version of Stanch that counted skipped files as read, so its review cannot be carried: run /stanch:check full'));
     if (!carried)
         gaps.push(didNotFinish('re-check', 'carried.json is missing or belongs to another scan, so the earlier review cannot be carried: scan again'));
     else if (carried.notCarried > 0)
         gaps.push(didNotFinish('re-check', `${carried.notCarried} earlier finding${plural(carried.notCarried)} sit in files that were not planned, so they could not be carried`));
     const now = hashFiles(dir, plan.carriedFiles.map((c) => c.path));
-    const moved = plan.carriedFiles.filter((c) => now[c.path] !== c.hash).map((c) => c.path);
+    const moved = plan.carriedFiles.filter((c) => ownGet(now, c.path) !== c.hash).map((c) => c.path);
     if (moved.length > 0)
         gaps.push({ unfinished: ['carried files'], notRun: moved.slice(0, MAX_SHOWN_PROBLEMS * 4).map((file) => `carried file ${file} no longer matches the hash it had at the full check, so its earlier review does not count`) });
     return { gaps: joinGaps(...gaps), carried, checklist };
@@ -190,12 +195,13 @@ function readFinishedScan(shape) {
         checked: Array.isArray(fields['checked']) ? textList(fields['checked']) : [DEFAULT_CHECKED],
         scope: textList(shape.scope),
         fingerprint: shape.fingerprint,
+        run: isText(fields['run']) ? fields['run'] : null,
     };
 }
 function readScan(stanchDir, currentFingerprint) {
     const read = readMaskedValue(path.join(stanchDir, FILES.scan));
     const footer = fieldsOf(read.data)['footer'];
-    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, footer: isText(footer) ? footer : '' });
+    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, run: null, footer: isText(footer) ? footer : '' });
     const envelope = read.error ? { ok: false, problems: [read.error] } : readEnvelope(read.data, { kind: 'scan', pass: 'scan' });
     if (!envelope.ok)
         return unread(didNotFinish('scan', `invalid: ${envelope.problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')}`));
@@ -229,7 +235,7 @@ function readShardFile(stanchDir, pass, shard, isSharded) {
     }
     return { file: first, read };
 }
-function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, checklist, moved) {
+function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, run, checklist, moved) {
     const step = passStep(pass);
     const isSharded = shardCount > 1;
     const label = isSharded ? `shard ${shard.n}/${shardCount}: ` : '';
@@ -243,6 +249,9 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, check
     const { shape } = envelope;
     if (shape.fingerprint !== currentFingerprint)
         return unfinishedShard(notFinished('stale: input fingerprint differs from the scan'));
+    // The fingerprint can be worked out from the repository's files. The run token cannot: only this scan's agents were given it.
+    if (run === null || shape.fields['run'] !== run)
+        return unfinishedShard(notFinished('not from this scan: its run token is missing or differs from the scan\'s, so the file is ignored'));
     if (shape.status === 'failed')
         return unfinishedShard(notFinished(`status failed${errorSuffix(shape.errors)}`));
     const { findings, claims, dropped, notes: classNotes } = salvageShape(shape, pass);
@@ -259,7 +268,7 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, check
         ],
     };
     // notRun order is by kind in the report, so the partial note comes first and the other notes follow.
-    const excludedWithReason = excluded.filter((entry) => isText(entry['why']) && entry['why'].trim()).map((entry) => normalizePath(entry['path']));
+    // A file the shard only excluded was not read, whatever reason it gave: the scanned code can talk an agent into excluding what it should read.
     const scope = shape.scope.map(normalizePath);
     const answered = readChecklistAnswers(shape.fields, shard.files ?? [], checklist, moved);
     const answerGaps = joinGaps(...answered.problems.map((problem) => notFinished(problem)));
@@ -270,12 +279,12 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, check
         finished: shape.status !== 'partial',
         findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic),
         outcomes: claims,
-        covered: [...excludedWithReason, ...scope],
+        covered: scope,
         scope,
         planned: shard.files ?? [],
     };
 }
-function readAiPass(pass, { stanchDir, map, fingerprint: currentFingerprint, carried, checklist, second, moved }) {
+function readAiPass(pass, { run, stanchDir, map, fingerprint: currentFingerprint, carried, checklist, second, moved }) {
     const passPlan = fieldsOf(fieldsOf(map.plan?.['passes'])[pass]);
     // Outcomes an unchanged claim file keeps from the full run. A fresh outcome for the same claim replaces it.
     const carriedAll = (carried?.judged ?? []).filter((j) => j.pass === pass).map((j) => j.o);
@@ -283,7 +292,7 @@ function readAiPass(pass, { stanchDir, map, fingerprint: currentFingerprint, car
     if ((map.light || map.mode === 'recheck') && passPlan['skipped'])
         return { skipped: true, pass, byChoice: map.light, carriedOutcomes: carriedAll };
     const shards = plannedShards(passPlan);
-    const reads = shards.map((shard) => readShard(stanchDir, pass, shard, shards.length, currentFingerprint, checklist, moved));
+    const reads = shards.map((shard) => readShard(stanchDir, pass, shard, shards.length, currentFingerprint, run, checklist, moved));
     const finished = reads.every((read) => read.finished);
     const fresh = reads.flatMap((read) => read.outcomes);
     const freshIds = new Set(fresh.map((o) => o.claim_id));
@@ -294,7 +303,7 @@ function readAiPass(pass, { stanchDir, map, fingerprint: currentFingerprint, car
     const covered = new Set(reads.flatMap((read) => read.covered));
     const unreadFiles = [...new Set(reads.flatMap((read) => read.planned).map(normalizePath))].filter((file) => !covered.has(file));
     const unreadGaps = unreadFiles.length > 0
-        ? { unfinished: [step], notRun: [`${step} did not read ${unreadFiles.length} planned file${plural(unreadFiles.length)} and did not exclude ${unreadFiles.length > 1 ? 'them' : 'it'} with a reason`] }
+        ? { unfinished: [step], notRun: [`${step} did not read ${unreadFiles.length} planned file${plural(unreadFiles.length)}`] }
         : NO_GAPS;
     return {
         skipped: false,
@@ -501,22 +510,23 @@ function leaveBaseline(dir, map, scan, passes, findings) {
     const ai = findings.filter((g) => !g.id.startsWith('CL-') && g.sources.length > 0 && g.sources.every((source) => source.startsWith('ai:')));
     const windows = Object.fromEntries(ai.flatMap((g) => { const w = g.sid === undefined ? null : windowHash(dir, g.file, g.line); return g.sid !== undefined && w !== null ? [[g.sid, w]] : []; }));
     writeBaseline(dir, {
-        version: 1, date: new Date().toISOString(), commit: currentHead(dir), fingerprint: scan.fingerprint, planSignature: map.planSignature, fileHashes: map.fileHashes,
+        version: 1, coverageVersion: COVERAGE_VERSION, date: new Date().toISOString(), commit: currentHead(dir), fingerprint: scan.fingerprint, planSignature: map.planSignature, fileHashes: map.fileHashes,
         claims: (map.mapClaims ?? []).map((c) => ({ claim_id: c.claim_id, file: c.file, text: asText(c.text) })), findings: ai, judged: passes.judged, windows,
     });
 }
 export function buildReport(dir = '.', options = {}) {
     sweepStanch(dir);
     const stanchDir = path.join(dir, STANCH_DIR);
-    const map = readMap(stanchDir);
+    const trust = stateDir(dir);
+    const map = readMap(trust);
     const currentFingerprint = computeFingerprint(path.resolve(dir)); // what the files are now, to compare with the scan and every AI envelope
-    const scan = readScan(stanchDir, currentFingerprint);
-    const recheck = readRecheck(path.resolve(dir), stanchDir, map, currentFingerprint);
+    const scan = readScan(trust, currentFingerprint);
+    const recheck = readRecheck(path.resolve(dir), trust, map, currentFingerprint);
     const second = new Set(isScopePlan(map.plan) ? roundsOf(map.plan)[1].map((p) => `${p.pass}:${p.n}`) : []);
     const baseline = readEarlier(path.resolve(dir), currentFingerprint);
     const baselineHashes = toMap(baseline?.fileHashes ?? []);
-    const moved = (file) => baseline !== null && hashFiles(path.resolve(dir), [file])[file] !== baselineHashes[file]; // changed, new or deleted since the last full check
-    const passes = readAiPasses({ stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second, moved });
+    const moved = (file) => baseline !== null && ownGet(hashFiles(path.resolve(dir), [file]), file) !== ownGet(baselineHashes, file); // changed, new or deleted since the last full check
+    const passes = readAiPasses({ run: scan.run, stanchDir, map, fingerprint: currentFingerprint, carried: recheck.carried, checklist: recheck.checklist?.items ?? [], second, moved });
     const binding = bindSameAs(passes.findings, recheck.checklist?.items ?? [], scan.findings);
     passes.confirmed.push(...binding.bound.filter((item) => !passes.confirmed.some((c) => c.id === item.id)));
     const repeats = countRepeats(binding.rest, passes.roundOf, scan.findings);

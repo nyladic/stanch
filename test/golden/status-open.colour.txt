@@ -1,0 +1,12 @@
+[1mStanch[0m[2m · [0m[2mstatus[0m[2m · [0m[2m2 findings[0m
+
+[2mopen        [0m1
+[2mwont fix    [0m1
+
+The last run was inconclusive, so nothing was marked gone.
+
+[1;38;5;63mNext[0m
+1. S-001 · high · Admin route has no login check
+   [2mapp/admin/route.ts:4[0m
+
+Fix it with /stanch:fix S-001.

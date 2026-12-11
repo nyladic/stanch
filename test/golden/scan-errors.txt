@@ -1,0 +1,23 @@
+Stanch · scan · failed · 1.4s
+
+findings    3 (1 critical, 1 high)
+dev tools   1 more in tools that never ship, listed separately
+stack       Next.js
+files read  2
+
+Tools
+file list    git
+git          ran
+npm audit    skipped, no package-lock.json
+osv-scanner  not installed
+
+What went wrong
+1. files changed during the scan
+
+re-check    There is no earlier complete full check to compare with, so this is a full check. It
+            runs after the same plan warning and estimate as a full check.
+estimate    42 files to review, 8 AI subagents, about 4 to 15 minutes, $2.40 to $7.10 at Opus
+            5.5 API list prices (based on 26 measured runs, 1 and 3 December 2026)
+plan        A full run uses much more of your plan than the light check.
+
+The results are in .stanch/scan.json and .stanch/map.json.

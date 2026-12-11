@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { scan, writeOutputs, CHECKS } from '../src/scan.js';
@@ -10,8 +9,9 @@ import { buildReport } from '../src/report/index.js';
 import { maskSecrets as maskEvidence, secretLabels as credentialHits } from '../src/secret.js';
 import { prepare as prepare0, finish as finish0, verify as verify0, verifyFile } from '../src/fix/flow.js';
 import type { Raw } from './helpers.js';
-import { repo, f, aiEnv } from './helpers.js';
+import { repo, f, aiEnv, stanchFile } from './helpers.js';
 import { fakeStore, finding } from './fake-store.js';
+import { tempDir } from './helpers.js';
 
 // the flow results are a union of ok and failure shapes; the tests read either side, so they are typed loosely here
 const prepare = (...a: Parameters<typeof prepare0>): Promise<Raw> => prepare0(...a);
@@ -20,9 +20,9 @@ const verify = (...a: Parameters<typeof verify0>): Promise<Raw> => verify0(...a)
 
 const PKG = '{"dependencies":{"next":"14.0.0","@supabase/supabase-js":"2"}}';
 const LOCK = '{"name":"x","lockfileVersion":3,"packages":{}}';
-const snap = () => { const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
+const snap = () => { const p = path.join(tempDir('snap'), 'a.json'); fs.writeFileSync(p, '{"vulnerabilities":{}}'); return p; };
 const git = (d: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd: d, encoding: 'utf8' });
-const sd = (dir: string, rel: string) => path.join(dir, '.stanch', rel);
+const sd = (dir: string, rel: string) => stanchFile(dir, rel);
 const read = (dir: string, rel: string) => { try { return fs.readFileSync(sd(dir, rel), 'utf8'); } catch { return ''; } };
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
 
@@ -32,7 +32,7 @@ function writeAi(dir: string, res: Raw, over: Raw = {}) {
     for (const sh of p.shards) {
       const many = p.shards.length > 1;
       const claims = pass === 'claims' ? (sh.claims ?? []).map((id: string) => ({ claim_id: id, outcome: 'kept', evidence: [] })) : [];
-      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
+      const env = aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: sh.files, claims, ...(many ? { shard: sh.n } : {}), ...over[pass] });
       fs.writeFileSync(path.join(dir, '.stanch', many ? `ai-${pass}-${sh.n}.json` : `ai-${pass}.json`), JSON.stringify(env));
     }
   }
@@ -200,7 +200,7 @@ test('fix-finish: an AI-only check is never gone by scan; only a valid verify en
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
   fs.writeFileSync(verifyFile(d, 'S-003'), '{not json');
   assert.equal((await verify(d, 'S-003', { store: st })).status, 'unverified');
-  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: r.commit, check: 'ai.logic.refund_twice', result: 'absent', evidence: 'refund is guarded now, password=exampleRealSecret789' }));
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: r.run, id: 'S-003', commit: r.commit, check: 'ai.logic.refund_twice', result: 'absent', evidence: 'refund is guarded now, password=exampleRealSecret789' }));
   const v = await verify(d, 'S-003', { store: st });
   assert.equal(v.status, 'verified', v.message);
   assert.ok(!fs.readFileSync(verifyFile(d, 'S-003'), 'utf8').includes('exampleRealSecret789'), 'raw verify file masked');
@@ -211,6 +211,6 @@ test('fix-verify: a deterministic check that never completed cannot be verified 
   fs.writeFileSync(path.join(wt, 'supabase/migrations/001.sql'), FIXED);
   const r = await finish(d, 'S-003', { store: st, scan: mkScan({ checked: [] }) });
   fs.mkdirSync(path.join(d, '.stanch'), { recursive: true });
-  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', id: 'S-003', commit: r.commit, check: 'db.rls_missing', result: 'absent', evidence: 'ok' }));
+  fs.writeFileSync(verifyFile(d, 'S-003'), JSON.stringify({ stanch: '0.1', kind: 'verify', run: r.run, id: 'S-003', commit: r.commit, check: 'db.rls_missing', result: 'absent', evidence: 'ok' }));
   assert.equal((await verify(d, 'S-003', { store: st })).status, 'unverified');
 });

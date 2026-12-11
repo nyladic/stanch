@@ -206,7 +206,8 @@ const detailsOf = (p: ProblemView): string => {
   parts.push(`Found by ${[...new Set(p.items.flatMap((x) => x.sources))].join(', ')}`);
   return parts.join('. ') + '.';
 };
-export const itemLine = (g: Finding): string => `\`${loc(g)}\` ${one(g.title)} (${g.severity}, ${g.confidence}) [${sidOf(g)}]`;
+/** An entry shows its stored id. A copy folded into an entry shows none: its own id comes from a pass or the scan, numbered from 1 like the stored ids, so it could name another problem (`/stanch:fix` takes the entry's id). */
+export const itemLine = (g: Finding, folded = false): string => `\`${loc(g)}\` ${one(g.title)} (${g.severity}, ${g.confidence})${folded ? '' : ` [${sidOf(g)}]`}`;
 
 function problemMd(p: ProblemView, n: number): string[] {
   const out = [`${n ? `### ${n}. ` : '### '}${one(p.head)} (${p.severity})`, ''];
@@ -220,7 +221,8 @@ function problemMd(p: ProblemView, n: number): string[] {
   out.push(p.action.type === 'fix' ? `- Fix: \`${p.action.text}\`` : `- ${p.action.text}. Stanch never edits secrets.`);
   if (n) out.push(`- Still unknown: ${p.unknown}`);
   if (p.keys.length) out.push(`- Keys to rotate, each one separately: ${p.keys.map((k) => `\`${k}\``).join(', ')}`);
-  if (p.items.length > 1) out.push(`- Found in ${p.items.length} places:`, ...p.items.map((g) => `  - ${itemLine(g)}`));
+  const folded = new Set(p.items.flatMap((g) => g.merged_from ?? []));
+  if (p.items.length > 1) out.push(`- Found in ${p.items.length} places:`, ...p.items.map((g) => `  - ${itemLine(g, folded.has(g))}`));
   else out.push(`- Where: \`${loc(p.top)}\` [${sidOf(p.top)}]`);
   out.push(`  - Details: ${detailsOf(p)}`);
   out.push('');
@@ -249,7 +251,7 @@ function claimsMd(w: View): string[] {
 
 function unreadMd(w: View): string[] {
   if (!w.unread.length) return [];
-  const out = ['## Planned files not read', '', 'The scope plan listed these files, but no shard read them or excluded them with a reason, so their pass is partial.', ''];
+  const out = ['## Planned files not read', '', 'The scope plan listed these files, but no shard read them, so their pass is partial. A file a shard only excluded counts as not read.', ''];
   for (const u of w.unread) out.push(`- ${u.pass}: ${u.files.slice(0, 40).map((x) => `\`${x}\``).join(', ')}${u.files.length > 40 ? ` and ${u.files.length - 40} more` : ''}`);
   out.push('');
   return out;

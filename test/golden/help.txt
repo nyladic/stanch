@@ -1,0 +1,44 @@
+Stanch · help · every command
+
+A launch check for apps built with AI.
+Stanch looks for leaked keys, open databases, unchecked admin routes and broken customer flows,
+and explains them plainly.
+
+In Claude Code, run /stanch:check.
+
+In Claude Code
+/stanch:check   check the app before you launch it
+/stanch:done    list what the app should do, and check it is connected
+/stanch:fix ID  fix one finding on its own branch
+/stanch:status  count the findings and name the next one
+/stanch:report  show the last verdict and report
+
+In a terminal (no model call)
+scan        read the project and plan the AI review
+report      write the report and show the verdict
+status      count the findings and name the next one
+
+Used by the plugin (no model call)
+shards       list review files that are missing
+progress     say how far the review is
+checklist    list old findings a subagent must answer
+reported     list what was already found
+fix-prepare  make a branch and worktree for one fix
+fix-finish   commit the fix and scan again
+fix-verify   mark the fix verified if a fresh check proves it
+
+Options
+-h, --help  this guide, or one command after its name
+--version   the version that is running
+
+Environment
+STANCH_STATE_DIR  where Stanch keeps its memory of findings
+NO_COLOR          set it to turn colour off
+
+Exit codes
+0           it worked
+1           a check found a problem
+2           a usage error, or the command could not finish
+3           Stanch refused to fix this finding
+
+See one command with stanch help scan.

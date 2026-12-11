@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { ROOT, BUILT, type Raw } from './helpers.js';
+import { ROOT, BUILT, type Raw, stateOf } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +50,7 @@ test('light plan: missingShards does not ask for skipped passes', () => {
   const dir = repo(big());
   const res = scan(dir, { audit: false, history: false, light: true });
   fs.mkdirSync(path.join(dir, '.stanch'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.stanch/map.json'), JSON.stringify(res.map));
+  fs.writeFileSync(path.join(stateOf(dir), 'map.json'), JSON.stringify(res.map));
   assert.deepEqual(missingShards(dir).map((m) => m.file).sort(), ['ai-access.json', 'ai-general.json', 'ai-money-data.json']);
 });
 
@@ -58,9 +58,9 @@ test('cli: scan --light writes a light plan and a plain scan stays full', () => 
   const dir = repo(big());
   const bin = path.join(BUILT, 'bin/stanch.js');
   execFileSync('node', [bin, 'scan', dir, '--light', '--no-audit', '--no-history'], { stdio: 'pipe' });
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.stanch/map.json'), 'utf8')).scopePlan.mode, 'light');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stateOf(dir), 'map.json'), 'utf8')).scopePlan.mode, 'light');
   execFileSync('node', [bin, 'scan', dir, '--no-audit', '--no-history'], { stdio: 'pipe' });
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.stanch/map.json'), 'utf8')).scopePlan.mode, 'full');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stateOf(dir), 'map.json'), 'utf8')).scopePlan.mode, 'full');
 });
 
 test('full mode is unchanged: six passes, access split into shards, nothing skipped', () => {

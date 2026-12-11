@@ -6,6 +6,7 @@ import path from 'node:path';
 import { mergeFindings } from '../src/report/merge.js';
 import { open, canonicalBase } from '../src/store/index.js';
 import { f, type Raw } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 // Spec section 11. Properties of mergeFindings, proved over fixtures, not cases: permutation invariance, idempotence, id stability.
 const clone = (list: Raw[]): Raw[] => list.map((x) => JSON.parse(JSON.stringify(x)));
@@ -75,7 +76,7 @@ for (const [name, list] of Object.entries(FIXTURES)) {
     assert.equal(JSON.stringify(run(once)), JSON.stringify(once));
   });
   test(`id stability across a second run in another order: ${name}`, () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-prop-'));
+    const dir = tempDir('prop');
     const s = open(dir);
     const sync = (list2: Raw[]) => { const out = run(list2); const r = s.syncRun({ complete: true, exists: () => true }, out as never, { files: out.map((e) => e.file) }); return r; };
     const first = sync(list);

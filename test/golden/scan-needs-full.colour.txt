@@ -1,0 +1,17 @@
+[1mStanch[0m[2m · [0m[2mscan[0m[2m · [0m[2mdone[0m[2m · [0m[2m1.4s[0m
+
+[2mfindings    [0m3 (1 critical, 1 high)
+[2mdev tools   [0m1 more in tools that never ship, listed separately
+[2mstack       [0mNext.js
+[2mfiles read  [0m2
+
+[1;38;5;63mTools[0m
+[2mfile list    [0mgit
+[2mgit          [0mran
+[2mnpm audit    [0mskipped, no package-lock.json
+[2mosv-scanner  [0mnot installed
+
+[2mre-check    [0mA full check is needed. More than a third of the planned files changed. No AI pass
+            was planned. Run /stanch:check full.
+
+The results are in .stanch/scan.json and .stanch/map.json.

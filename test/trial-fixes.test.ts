@@ -13,7 +13,7 @@ import { buildContext } from '../src/context.js';
 import { buildScopePlan, missingShards } from '../src/plan.js';
 import { claimCategory } from '../src/checks/claims.js';
 
-import { FP, f, scanEnv, aiEnv, allAi, tmpProject, repo, type Raw } from './helpers.js';
+import { FP, f, scanEnv, aiEnv, allAi, tmpProject, repo, tempDir, type Raw } from './helpers.js';
 import type { ScanResult } from '../src/types.js';
 import { UNVERIFIABLE } from '../src/report/ai-rules.js';
 import { AI_AREA } from '../src/report/render.js';
@@ -62,7 +62,7 @@ test('stanch shards exits 1 and names the missing files, 0 when complete', () =>
   assert.match(out, /ai-access-2\.json/);
   assert.match(out, /ai-logic\.json/);
   const ok = planProject(onePlan([{ n: 1, files: ['a'] }]), AI_PASSES.map((p) => `ai-${p}.json`));
-  assert.equal(execFileSync('node', [BIN, 'shards', ok], { encoding: 'utf8' }).trim(), 'all shard files present');
+  assert.equal(execFileSync('node', [BIN, 'shards', ok], { encoding: 'utf8' }), 'Stanch · shards\n\nAll shard files are present.\n');
 });
 
 // ---- 2. logic pass
@@ -194,7 +194,7 @@ test('deploy: nginx serving a build folder and denying dotfiles is not flagged',
 const adv = (name: string, sev: string) => ({ [name]: { name, severity: sev, isDirect: false, range: '<9', via: [{ source: 1, name, title: 'Bad', url: 'https://github.com/advisories/GHSA-aaaa-bbbb-cccc', severity: sev }] } });
 test('dev-only advisories are marked devOnly by the scan, and the report keeps them out of problems and counts', () => {
   const dir = repo({ 'package.json': JSON.stringify({ dependencies: { next: '14.0.0' }, devDependencies: { vitest: '1.0.0' } }) });
-  const snap = path.join(dir, '..', `snap-${path.basename(dir)}.json`);
+  const snap = path.join(tempDir('snap'), 'audit.json');
   fs.writeFileSync(snap, JSON.stringify({ vulnerabilities: { ...adv('vitest', 'high'), ...adv('next', 'high') } }));
   const g = scan(dir, { history: false, auditSnapshot: snap }).scan.findings.filter((x) => x.check === 'config.dependency_advisory') as Raw[];
   assert.equal(g.find((x) => x.resource === 'vitest').devOnly, true);

@@ -1,11 +1,26 @@
 {
-  "description": "Stanch fix guard: inside a fix worktree, deny writes outside the finding's scope",
+  "description": "Stanch hooks: a fix guard that denies writes outside a finding's scope, and a done check for projects with a PROMISES.md",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/src/hooks/fix-guard.js\"", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/src/hooks/fix-guard.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/src/hooks/done-gate.js\"",
+            "timeout": 20
+          }
         ]
       }
     ]

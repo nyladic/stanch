@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { listFiles } from './git.js';
+import { readInside, sizeInside } from './fsutil.js';
+import { listFiles, listIgnoredUntracked } from './git.js';
 import { Masker } from './mask.js';
 import { toPosix } from './paths.js';
 import { isRecord, parseJson, parsePackageJson } from './parse.js';
 import type { Ctx, Excluded, PackageJson, SrcFile, Route, ScanOptions, Stack } from './types.js';
-import { MAX_BYTES, BINARY_SNIFF_BYTES } from './config.js';
+import { MAX_BYTES, BINARY_SNIFF_BYTES, LOCKFILES, TRIVY_FILES, SHRINKWRAP_NAME } from './config.js';
 import { captured, withUnixLineEndings } from './text.js';
 import { CODE_EXTENSIONS } from './langs.js';
 import { findEntryPoints } from './entrypoints.js';
@@ -49,6 +50,8 @@ const IMPORT_RE = /(?:\bimport\s[^'"`;]{0,2000}?\bfrom\s*|\bexport\s[^'"`;]{0,20
 const VITE_FALLBACK_ENTRIES = ['src/main.tsx', 'src/main.jsx', 'src/main.ts', 'src/main.js', 'src/index.tsx', 'src/index.jsx'];
 
 export type { Ctx, SrcFile };
+/** Source code and dependency files: what a scan reads even when the repository's ignore rules name it. */
+const isScanInput = (rel: string): boolean => isCode(rel) || [...LOCKFILES, ...TRIVY_FILES, SHRINKWRAP_NAME].includes(path.basename(rel));
 export const isGeneratedName = (rel: string): boolean => GENERATED_NAME.test(path.basename(rel));
 const isGeneratedHeader = (rel: string, text: string): boolean => !/\.(?:sql|md|mdx|json|lock|ya?ml|toml)$/i.test(rel) && GENERATED_HEADER.test(text.split('\n', 5).join('\n'));
 
@@ -62,7 +65,8 @@ function walk(root: string, dir = '', out: string[] = []): string[] {
   for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     if (HIDDEN_DIRS.has(e.name)) continue;
     const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.isDirectory()) walk(root, rel, out); else if (e.isFile()) out.push(rel);
+    // A link is listed, not followed: the readers refuse it by name, so a linked lockfile is reported and never skipped.
+    if (e.isDirectory()) walk(root, rel, out); else if (e.isFile() || e.isSymbolicLink()) out.push(rel);
   }
   return out;
 }
@@ -72,7 +76,9 @@ function walk(root: string, dir = '', out: string[] = []): string[] {
  * dependencies and build output. The fingerprint hashes exactly this list.
  */
 export function inputPaths(root: string): { paths: string[]; generated: Map<string, number>; source: 'git' | 'walk' } {
-  const tracked = listFiles(root);
+  const listing = listFiles(root);
+  // A repository's own ignore rules may hide a lockfile or source file; those are added back so they are scanned or reported.
+  const tracked = listing === null ? null : [...listing, ...listIgnoredUntracked(root).filter(isScanInput)];
   const source = tracked ? 'git' : 'walk';
   const listed = (tracked ?? walk(root)).map(toPosix).filter((rel) => !rel.split('/').some((s) => HIDDEN_DIRS.has(s))).sort();
   const generated = new Map<string, number>();
@@ -114,9 +120,8 @@ function readSources(root: string, listed: string[], generated: Map<string, numb
     if (isGeneratedName(rel)) { excluded.push({ path: rel, why: GENERATED_REASON }); continue; }
     let buf: Buffer;
     try {
-      const st = fs.statSync(path.join(root, rel));
-      if (st.size > MAX_BYTES) { excluded.push({ path: rel, why: `larger than ${MAX_BYTES} bytes` }); continue; }
-      buf = fs.readFileSync(path.join(root, rel));
+      if (sizeInside(root, rel) > MAX_BYTES) { excluded.push({ path: rel, why: `larger than ${MAX_BYTES} bytes` }); continue; }
+      buf = readInside(root, rel, MAX_BYTES);
     } catch { errors.push(`cannot read ${rel}`); excluded.push({ path: rel, why: 'unreadable' }); continue; }
     if (buf.subarray(0, BINARY_SNIFF_BYTES).includes(0)) { countBinary(ext || 'bin'); continue; }
     const text = withUnixLineEndings(buf.toString('utf8'));

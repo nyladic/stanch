@@ -1,15 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { scan, writeOutputs } from '../src/scan.js';
 import { buildReport } from '../src/report/index.js';
-import { aiEnv, repo, PASSES, BUILT, ROOT, type Raw } from './helpers.js';
+import { aiEnv, repo, PASSES, BUILT, ROOT, type Raw, stanchFile, tempDir } from './helpers.js';
 
-const SNAP = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-snap-')), 'audit.json');
+const SNAP = path.join(tempDir('snap'), 'audit.json');
 fs.writeFileSync(SNAP, JSON.stringify({ vulnerabilities: {} }));
 const opts = { history: true, auditSnapshot: SNAP } as const;
 // every word the secret key rule reacts to, as a folder or file name
@@ -24,10 +23,10 @@ function aiRun(dir: string, res: ReturnType<typeof scan>): void {
   for (const pass of PASSES) {
     const plan = (res.map.scopePlan.passes as Raw)[pass];
     if (plan.skipped) continue;
-    for (const s of plan.shards) fs.writeFileSync(path.join(dir, '.stanch', plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}) })));
+    for (const s of plan.shards) fs.writeFileSync(path.join(dir, '.stanch', plan.shards.length > 1 ? `ai-${pass}-${s.n}.json` : `ai-${pass}.json`), JSON.stringify(aiEnv(pass, [], { fingerprint: res.scan.fingerprint, run: res.scan.run, scope: s.files, ...(plan.shards.length > 1 ? { shard: s.n } : {}) })));
   }
 }
-const readJson = (dir: string, name: string): Raw => JSON.parse(fs.readFileSync(path.join(dir, '.stanch', name), 'utf8'));
+const readJson = (dir: string, name: string): Raw => JSON.parse(fs.readFileSync(stanchFile(dir, name), 'utf8'));
 const sha = (dir: string, rel: string): string => crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, rel))).digest('hex');
 /** The stored hash of a path, whether the plan keeps hashes as records or as a map. */
 const stored = (hashes: Raw, rel: string): string | undefined => (Array.isArray(hashes) ? hashes.find((h: Raw) => h.path === rel)?.hash : hashes[rel]);
@@ -79,12 +78,12 @@ test('estimate: a re-check asks with its own sentence, naming its files and sayi
   fullRun(dir);
   fs.appendFileSync(path.join(dir, 'lib/plain1.ts'), '// edit\n');
   const out = cli('scan', dir, '--recheck', `--audit-snapshot=${SNAP}`).stdout;
-  assert.match(out, /^plan: a re-check will review \d+ files? and is much cheaper than a full run\./m);
+  assert.match(out, /^plan +A re-check will review \d+ files? and is much cheaper than a full run\./m);
   assert.doesNotMatch(out, /uses much more of your plan/);
-  assert.match(out, /^estimate: /m);
+  assert.match(out, /^estimate +\d/m);
   const skill = fs.readFileSync(path.join(ROOT, 'skills/check/SKILL.md'), 'utf8');
   assert.match(skill, /A re-check will review \[N\] files[^\n]*much cheaper than a full run/);
   assert.match(skill, /`recheck yes`[^\n]*do not wait/i);
   // a full run keeps its own sentence
-  assert.match(cli('scan', app(), `--audit-snapshot=${SNAP}`).stdout, /^plan: a full run uses much more of your plan than the light check\./m);
+  assert.match(cli('scan', app(), `--audit-snapshot=${SNAP}`).stdout, /^plan +A full run uses much more of your plan than the light check\./m);
 });

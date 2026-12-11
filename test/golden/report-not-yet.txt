@@ -1,0 +1,21 @@
+Stanch · report
+
+verdict     not yet
+
+Fix these first
+1. critical · A live secret key is written into your code
+   config.go:12
+2. critical · A live secret key is written into your code
+   config.go:12
+3. critical · A live secret key is written into your code
+   config.go:12
+4. critical · A live secret key is written into your code
+   config.go:12
+5. critical · A live secret key is written into your code
+   config.go:12
+And 2 more.
+
+Did not finish
+1. AI pass access
+
+Read the full report in .stanch/report.md or .stanch/report.html.

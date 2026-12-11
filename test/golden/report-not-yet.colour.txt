@@ -1,0 +1,21 @@
+[1mStanch[0m[2m · [0m[2mreport[0m
+
+[2mverdict     [0mnot yet
+
+[1;31mFix these first[0m
+1. critical · A live secret key is written into your code
+   [2mconfig.go:12[0m
+2. critical · A live secret key is written into your code
+   [2mconfig.go:12[0m
+3. critical · A live secret key is written into your code
+   [2mconfig.go:12[0m
+4. critical · A live secret key is written into your code
+   [2mconfig.go:12[0m
+5. critical · A live secret key is written into your code
+   [2mconfig.go:12[0m
+And 2 more.
+
+[1;31mDid not finish[0m
+1. AI pass access
+
+Read the full report in .stanch/report.md or .stanch/report.html.

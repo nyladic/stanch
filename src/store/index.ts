@@ -6,13 +6,14 @@ import { readEnv } from '../env.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { maskSecrets } from '../secret.js';
-import { FILES, MODES, STANCH_DIR } from '../config.js';
+import { FILES, MODES } from '../config.js';
+import { stateDir } from '../state-dir.js';
 import { ERROR_CODES, StanchError } from '../errors.js';
-import { privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
+import { appendPrivate, assertStanchTree, NOFOLLOW, privateDir, readJsonFile, writeAtomic } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { parseStoreState } from '../parse.js';
 
-import { asText, collapse, errorMessage } from '../text.js';
+import { asText, collapse, errorMessage, ownGet } from '../text.js';
 import type { Finding, StoredFinding, StoreEvent, StoreState, RunRecord, Status, StoredFindingId } from '../types.js';
 import { SCHEMA, STATUSES, KEPT_RUNS, KEY_HASH_LENGTH, TITLE_MAX_LENGTH, DETAIL_MAX_LENGTH, MAX_LOCK_ATTEMPTS, CRASH_ENV } from '../config.js';
 import { INDEX_ID_DIGITS, INDEX_EVIDENCE_MAX_LENGTH, REPORT_SEVERITY_RANK } from '../config.js';
@@ -40,11 +41,11 @@ const KEY_VERSION = '1';
 const INDEX_MIGRATIONS: ReadonlyMap<number, (state: StoreState) => StoreState> = new Map();
 
 export function migrate(state: StoreState): StoreState {
-  if (state.schema > SCHEMA) throw new StanchError(ERROR_CODES.stateTooNew, `state.json is schema ${state.schema}, newer than this Stanch (${SCHEMA}); upgrade Stanch`);
+  if (state.schema > SCHEMA) throw new StanchError(ERROR_CODES.stateTooNew, `state.json has schema ${state.schema}, which is newer than this Stanch reads (${SCHEMA}).`, 'Update Stanch, then run the command again.');
   let current = state;
   while (current.schema < SCHEMA) {
     const upgrade = INDEX_MIGRATIONS.get(current.schema);
-    if (upgrade === undefined) throw new StanchError(ERROR_CODES.stateUnreadable, `state.json is schema ${current.schema}, which this Stanch cannot upgrade. Delete .stanch/state.json and run /stanch:check again.`);
+    if (upgrade === undefined) throw new StanchError(ERROR_CODES.stateUnreadable, `state.json is schema ${current.schema}, which this Stanch cannot upgrade. Delete the state.json in the Stanch state folder (see docs/reference.md) and run /stanch:check again.`);
     current = upgrade(current);
   }
   return current;
@@ -95,7 +96,7 @@ interface Journal {
 
 function createJournal(eventsFile: string): Journal {
   const event = (body: EventBody): void => {
-    fs.appendFileSync(eventsFile, JSON.stringify({ t: new Date().toISOString(), ...body }) + '\n', { mode: MODES.file });
+    appendPrivate(eventsFile, JSON.stringify({ t: new Date().toISOString(), ...body }) + '\n');
   };
   const move = (record: StoredFinding, to: Status, why: string, by = 'system'): void => {
     event({ id: record.id, type: 'status', from: record.status, to, why, by });
@@ -105,11 +106,11 @@ function createJournal(eventsFile: string): Journal {
 }
 
 const busyLock = (dir: string, pid: number): StanchError =>
-  new StanchError(ERROR_CODES.storeLocked, `another stanch process (pid ${pid}) is writing ${dir}; wait for it to finish and run again`);
+  new StanchError(ERROR_CODES.storeLocked, `Another Stanch process (pid ${pid}) is writing ${dir}.`, 'Wait for it to finish, then run the command again.');
 
 function createLockFile(lockFile: string): boolean {
   try {
-    const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, MODES.file);
+    const fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | NOFOLLOW, MODES.file);
     fs.writeSync(fd, String(process.pid));
     fs.closeSync(fd);
     return true;
@@ -126,7 +127,7 @@ function acquireLock(dir: string, lockFile: string): void {
     const holder = Number(fs.readFileSync(lockFile, 'utf8'));
     const holderAlive = holder > 0 && isAlive(holder);
     if (holderAlive && attempt === 0) throw busyLock(dir, holder);
-    if (attempt > MAX_LOCK_ATTEMPTS) throw new StanchError(ERROR_CODES.storeLocked, `could not take the lock ${lockFile}`);
+    if (attempt > MAX_LOCK_ATTEMPTS) throw new StanchError(ERROR_CODES.storeLocked, `Stanch could not take the lock ${lockFile}.`);
     if (holderAlive) throw busyLock(dir, holder);
     try { fs.unlinkSync(lockFile); } catch { /* another process removed it first */ }
   }
@@ -138,7 +139,7 @@ function loadState(stateFile: string): StoreState {
   } catch (error) {
     if (errnoCode(error) !== 'ENOENT') {
       const code = error instanceof StanchError ? error.code : ERROR_CODES.stateUnreadable;
-      throw new StanchError(code, `cannot read ${stateFile}: ${errorMessage(error)}`);
+      throw new StanchError(code, `Stanch could not read ${stateFile}. ${errorMessage(error)}`);
     }
     return { schema: SCHEMA, nextId: 1, findings: {}, runs: [] };
   }
@@ -154,8 +155,8 @@ function removeStaleTemps(dir: string): void {
 
 /** Check that `id` may move to `status`, record it in the journal and apply it. The caller saves. */
 function changeStatus({ state, journal }: { state: StoreState; journal: Journal }, id: string, status: Status, detail: string): StoredFinding {
-  const record = state.findings[id];
-  if (!record) throw new StanchError(ERROR_CODES.unknownFinding, `no finding ${id}`);
+  const record = ownGet(state.findings, id);
+  if (!record) throw new StanchError(ERROR_CODES.unknownFinding, `There is no finding ${id}.`);
   if (!STATUSES.includes(status)) throw new StanchError(ERROR_CODES.invalidInput, `unknown status ${status}`);
   if (!NEXT[record.status].some((allowed) => allowed === status)) throw new StanchError(ERROR_CODES.illegalTransition, `illegal transition ${record.status} -> ${status} for ${id}`);
   if (status === 'rotated_by_user' && !(record.check ?? '').startsWith(SECRET_CHECK_PREFIX)) throw new StanchError(ERROR_CODES.illegalTransition, `rotated_by_user is only for secrets, ${id} is ${record.check}`);
@@ -194,7 +195,8 @@ function loadOrRelease(stateFile: string, release: () => void): StoreState {
  * exists?: (path) => boolean, checkVersions?} and coverage {files: [...]} (the files the run read) or an array of them.
  */
 export function open(dir: string, { readonly = false }: { readonly?: boolean } = {}): Store {
-  const stanchDir = path.join(dir, STANCH_DIR);
+  assertStanchTree(dir);
+  const stanchDir = stateDir(dir);
   const stateFile = path.join(stanchDir, FILES.state);
   const lockFile = path.join(stanchDir, FILES.lock);
   const journal = createJournal(path.join(stanchDir, FILES.events));
@@ -210,7 +212,7 @@ export function open(dir: string, { readonly = false }: { readonly?: boolean } =
   const list = (filter: { status?: Status } = {}): StoredFinding[] => listFindings(state, filter.status);
 
   return {
-    get: (id) => (state.findings[id] === undefined ? null : view(state.findings[id])),
+    get: (id) => { const record = ownGet(state.findings, id); return record === undefined ? null : view(record); },
     list,
     lastRun: () => state.runs[state.runs.length - 1] ?? null,
     next: () => list({ status: 'open' }).sort((a, b) => rankOf(b) - rankOf(a) || a.n - b.n)[0] ?? null,
@@ -338,8 +340,8 @@ function matchMovedFiles(context: SyncContext, items: RunItem[]): RunItem[] {
     const [old] = olds;
     const [first] = group;
     const oldFile = old?.file ?? '';
-    if (old && first && group.length === 1 && olds.length === 1 && (renames[oldFile] === first.file || !exists(oldFile))) {
-      context.journal.event({ id: old.id, type: 'moved', from: old.file, to: first.file, why: renames[oldFile] === first.file ? 'git rename' : 'old file gone' });
+    if (old && first && group.length === 1 && olds.length === 1 && (ownGet(renames, oldFile) === first.file || !exists(oldFile))) {
+      context.journal.event({ id: old.id, type: 'moved', from: old.file, to: first.file, why: ownGet(renames, oldFile) === first.file ? 'git rename' : 'old file gone' });
       keepRecord(context, old, first);
       context.result.moved.push(old.id);
     } else {

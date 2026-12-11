@@ -3,14 +3,14 @@ import { STRIPE_LIVE_ALPHABET, STRIPE_LIVE_CANARY } from './fake-secrets.js';
 import { BUILT, type Raw } from './helpers.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fxFilled } from './helpers.js';
+import { tempDir } from './helpers.js';
 
 const bin = path.join(BUILT, 'bin/stanch.js');
 function copyFx(name: Raw) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stanch-cli-'));
+  const d = tempDir('cli');
   fs.cpSync(fxFilled(name), d, { recursive: true });
   return d;
 }
@@ -27,7 +27,10 @@ test('scan writes envelope scan.json and map.json, prints a summary, twice ident
   for (const f of env.findings) for (const k of ['id', 'check', 'resource', 'class', 'severity', 'confidence', 'file', 'line', 'title', 'evidence', 'fix', 'sources']) assert.ok(k in f, k);
   assert.match(a.stdout, /finding/);
   run();
-  assert.equal(fs.readFileSync(path.join(d, '.stanch/scan.json'), 'utf8'), s1, 'second run: same scan.json');
+  const s2 = fs.readFileSync(path.join(d, '.stanch/scan.json'), 'utf8');
+  const bare = (text: string): unknown => { const { run, ...rest } = JSON.parse(text) as Record<string, unknown>; assert.match(String(run), /^[0-9a-f]{32}$/); return rest; };
+  assert.deepEqual(bare(s2), bare(s1), 'second run: same scan.json apart from its run token');
+  assert.notEqual(JSON.parse(s2).run, env.run, 'every scan makes a new run token');
 });
 test('canary: short, long and multiline secrets never appear in any output', () => {
   const d = copyFx('canary');

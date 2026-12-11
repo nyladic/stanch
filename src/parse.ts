@@ -1,6 +1,7 @@
 // The edge of the program. Everything read from disk, from an agent or from stdin is `unknown` until one of these
 // functions has checked it. Each throws a StanchError that names the first thing wrong, as a path like `findings[2].line`.
 import { ERROR_CODES, StanchError } from './errors.js';
+import { isObjectId } from './ids.js';
 import { isStoredFindingId, CLASS_VALUES, CONFIDENCE_VALUES, ENVELOPE_STATUS_VALUES, OUTCOME_VALUES, PASS_VALUES, SEVERITY_VALUES, STATUS_VALUES } from './types.js';
 import type {
   AiEnvelope, BaseEntry, BaselineFile, Claim, ClaimAnswer, Envelope, EnvelopeSpec, Excluded, Finding, FixResult, FixScope, HookInput, NotRun, PackageJson, PassPlan, RunRecord,
@@ -136,7 +137,7 @@ export function parseEnvelope(v: unknown, spec: EnvelopeSpec, where = 'envelope'
   if (spec.kind === 'scan') {
     const stack = obj(o['stack'], `${where}.stack`);
     const scan: ScanEnvelope = {
-      ...base, kind: 'scan', pass: 'scan',
+      ...base, kind: 'scan', pass: 'scan', ...(typeof o['run'] === 'string' ? { run: o['run'] } : {}),
       claims: list(o['claims'], `${where}.claims`, parseClaim),
       stack: { name: str(stack['name'], `${where}.stack.name`), supported: bool(stack['supported'], `${where}.stack.supported`) },
       tools: stringMap(o['tools'], `${where}.tools`),
@@ -304,11 +305,18 @@ export function parsePackageJson(v: unknown, where = 'package.json'): PackageJso
   return { pkg, problems };
 }
 
+/** A full git object id, because the scope's base goes to git as an argument. */
+function objectId(v: unknown, where: string): string {
+  const text = str(v, where);
+  if (!isObjectId(text)) throw new StanchError(ERROR_CODES.invalidInput, `${where} is not a full git commit id.`);
+  return text;
+}
+
 /** `.stanch-fix/scope.json`. */
 export function parseFixScope(v: unknown, where = 'scope.json'): FixScope {
   const o = obj(v, where);
   return {
-    version: num(o['version'], `${where}.version`), id: str(o['id'], `${where}.id`), branch: str(o['branch'], `${where}.branch`), base: str(o['base'], `${where}.base`),
+    version: num(o['version'], `${where}.version`), id: str(o['id'], `${where}.id`), branch: str(o['branch'], `${where}.branch`), base: objectId(o['base'], `${where}.base`),
     projectDir: str(o['projectDir'], `${where}.projectDir`), allowedFiles: strings(o['allowedFiles'], `${where}.allowedFiles`), allowedDirs: strings(o['allowedDirs'], `${where}.allowedDirs`),
     denied: strings(o['denied'], `${where}.denied`), deniedExisting: strings(o['deniedExisting'], `${where}.deniedExisting`),
   };
@@ -352,7 +360,7 @@ export function parseBaseline(v: unknown, where = 'baseline.json'): BaseEntry[] 
 export function parseVerifyEnvelope(v: unknown): VerifyEnvelope | null {
   if (!isObj(v)) return null;
   const text = (key: string): string => (typeof v[key] === 'string' ? v[key] : '');
-  return { stanch: text('stanch'), kind: text('kind'), id: text('id'), commit: text('commit'), check: text('check'), result: text('result'), evidence: text('evidence') };
+  return { run: text('run'), stanch: text('stanch'), kind: text('kind'), id: text('id'), commit: text('commit'), check: text('check'), result: text('result'), evidence: text('evidence') };
 }
 
 /** `.stanch-fix/result.json`. */

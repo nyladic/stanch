@@ -1,0 +1,8 @@
+[1mStanch[0m[2m · [0m[2mfix[0m[2m · [0m[2mS-001[0m
+
+Committed abc1234. The check is gone and no new serious finding appeared.
+
+[2mstatus      [0mawaiting re-check
+[2mcommit      [0mabc1234
+[2mcheck       [0mauth.admin
+[2mrun         [0m0123456789abcdef

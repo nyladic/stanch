@@ -1,0 +1,6 @@
+Stanch · fix · S-001 · prepared
+
+worktree    /home/me/My Apps/.stanch-worktrees/shop-S-001
+branch      stanch/fix-S-001
+base        abc1234
+allowed     app/admin/route.ts and new files in app/admin

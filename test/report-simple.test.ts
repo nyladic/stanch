@@ -142,7 +142,7 @@ test('stanch report passes the three optional rows as flags and refuses an unkno
   const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
   for (const text of ['Acme Ltd', 'Pilot check', 'Deleted from our machine on 2026-12-08']) assert.ok(html.includes(text), text);
   const errors: string[] = [];
-  assert.equal(runReport([dir, '--clent=Acme'], sink, { write: (text) => { errors.push(String(text)); return true; } }), 2);
+  assert.equal(runReport([dir, '--clent=Acme'], sink, { write: (text) => { errors.push(text); return true; } }), 2);
   assert.match(errors.join(''), /Unknown option --clent/);
 });
 
@@ -178,7 +178,7 @@ test('stanch report rejects a --code-deleted-on that is not a real YYYY-MM-DD da
   const sink = { write: () => true };
   for (const bad of ['31 February 2026', 'not-a-date', '2026-02-31', '2026-13-01', '2026-2-3', '8 December 2026']) {
     const errors: string[] = [];
-    assert.equal(runReport([dir, `--code-deleted-on=${bad}`], sink, { write: (text) => { errors.push(String(text)); return true; } }), 2, bad);
+    assert.equal(runReport([dir, `--code-deleted-on=${bad}`], sink, { write: (text) => { errors.push(text); return true; } }), 2, bad);
     assert.match(errors.join(''), /--code-deleted-on.*YYYY-MM-DD/, bad);
   }
   assert.equal(runReport([dir, '--code-deleted-on=2028-02-29'], sink, sink), 0);

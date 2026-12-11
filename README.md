@@ -10,55 +10,63 @@
 <a href="https://github.com/nyladic/stanch/actions/workflows/test.yml"><img alt="CI" src="https://github.com/nyladic/stanch/actions/workflows/test.yml/badge.svg"></a>
 </p>
 
-Stanch checks an app before you launch it. It looks for leaked keys, open databases, unchecked admin routes and broken customer flows, then explains findings plainly. Stanch is a free, open source Claude Code plugin and is still early.
+Your AI says the app is done. Stanch checks if that is true, before your users find out.
 
-We tested it on 8 sealed apps of our own, with 133 planted bugs and 62 decoys. A separate agent scored them. Stanch alone caught 92.5 percent, Codex alone 88 percent, and both together 97 percent. See [the full results and method](docs/results.md).
+It is a free, open source Claude Code plugin with two checks.
 
-![A Stanch report on go-app, a made-up test app](assets/report.png)
+1. **Before launch.** It finds leaked keys, open databases, unchecked admin routes and broken customer flows, and tells you what to fix first.
+2. **While you build.** When Claude says it is done, it checks that everything your app should do is really connected.
+
+Stanch is early. It can miss problems and it can be wrong.
+
+![A Stanch report on go-app, a made-up test app, with the verdict and what to fix first](assets/report.png)
 
 ## Install
 
-Needs Claude Code and Node 20 or newer. Run `node --version` to check. Get Node from [nodejs.org](https://nodejs.org) if needed. Enter these commands in Claude Code.
+Needs Claude Code and Node 20 or newer. Run `node --version` to check, and get Node from [nodejs.org](https://nodejs.org) if needed. Then run this in a terminal.
 
-```text
-/plugin marketplace add nyladic/stanch
+```sh
+claude plugin marketplace add nyladic/stanch && claude plugin install stanch@stanch
 ```
 
-```text
-/plugin install stanch@stanch
-```
+In Windows PowerShell, run the two commands one at a time.
 
 ## First run
 
-1. Open Claude Code inside the project you want to check.
-2. Run the check. It is light by default and never gives a go. See [light and full modes](docs/reference.md#light-and-full-modes).
+1. Open Claude Code in your project and check the app.
 
    ```text
    /stanch:check
    ```
 
-3. Read the verdict and the "Fix these first" list. Replace `YOUR-ID` with an eligible id from your report. Rotate leaked keys by hand. See the [fix flow](docs/reference.md#the-fix-flow) for what it refuses. Lowercase ids work too.
+2. Read the verdict and what to fix first. This light check never gives a go. Run `/stanch:check full` to review every planned file.
+3. Fix one problem, with its id from the report. The fix lands on its own branch for you to review. Lowercase ids work too. Leaked keys are yours to change.
 
    ```text
-   /stanch:fix YOUR-ID
+   /stanch:fix S-001
    ```
 
-See the [reference](docs/reference.md#re-check-estimate-and-progress) for `estimate`, `stanch progress`, `/stanch:check full yes` and `/stanch:check recheck`.
+The [reference](docs/reference.md#light-and-full-modes) covers the cost estimate, `/stanch:check full yes` for scripts and `/stanch:check recheck` for later runs.
+
+## Done check
+
+An AI can say "done" when a feature is not connected to anything.
+
+1. Run `/stanch:done` once. It writes `PROMISES.md`, a plain list of what your app should do. Edit it as you like.
+2. From then on, when Claude says it is done, a second agent reads your code against the list, and Claude tells you what is not connected.
+
+![A real terminal recording of the done check finding eight unconnected features in a test app](docs/done-check.gif)
+
+This is a real recording on a test app with eight planted faults, with the waiting cut short. The check asks at most once per change. It uses your own Claude plan and adds about a minute. Your app is not run, so it never says a feature works. Delete `PROMISES.md` to turn it off. See [how it works](docs/done-check.md).
 
 ## Works with our other tools
 
-Nyladic Labs makes three tools that work together.
-
-1. Tabstop keeps where each project stopped, across your Claude Code and Codex sessions.
-2. Connect brings Tabstop's state, and the files you allow, into claude.ai and ChatGPT.
-3. Stanch checks an app before you launch it.
-
-You are reading about Stanch. Writing findings into Tabstop notes is planned, and it is not built yet. Stanch works on its own.
+[Tabstop](https://github.com/nyladic/tabstop) keeps where each project stopped. The two work on their own.
 
 ## Privacy
 
 1. Stanch reads your project files and git history, on your machine.
-2. Stanch stores its findings in `.stanch/`. Delete it to reset that memory. Fixes can also create a branch and a sibling worktree.
+2. Stanch keeps its findings memory in a private state folder outside your project (`~/.local/state/stanch/`), and the report and agent files in `.stanch/`. Delete the project's folder in the state folder to reset that memory. Fixes can also create a branch and a sibling worktree.
 3. Claude sends the project content it reads to Anthropic under your Claude terms. Dependency checks can contact your npm registry, registry.npmjs.org by default, and api.osv.dev. Trivy can fetch advisories from ghcr.io and mirror.gcr.io. See [what leaves your computer](docs/reference.md#what-leaves-the-computer). Nothing goes to us.
 4. The hosts the plugin declares, including registry.npmjs.org, are in `network.hosts` of `.claude-plugin/plugin.json`.
 
@@ -66,26 +74,20 @@ You are reading about Stanch. Writing findings into Tabstop notes is planned, an
 
 1. Stanch reads project files and git history. It cannot inspect your running app's settings or environment. It does not run or attack your app.
 2. Stanch can review 14 languages, and 8 are tested. See the [language table](docs/languages.md) for coverage.
-3. The benchmark apps are our own, and planted bugs are blunter than real ones. We have no study on real apps yet.
+3. On 8 test apps we made ourselves, a full check caught about 9 of every 10 planted bugs. Real bugs are harder to find, and we have not measured real apps yet. See [the results](docs/results.md).
 4. A go means the check finished without a blocker. AI review can miss things and can be wrong.
 
 ## Updating
 
-Turn on auto-update once. Run `/plugin` and open the Marketplaces tab. Choose the `stanch` marketplace and turn it on. Or update by hand, then restart Claude Code.
+Run this, then restart Claude Code. Or turn on auto-update once, under `/plugin` in the Marketplaces tab.
 
 ```sh
 claude plugin update stanch@stanch
 ```
 
-The About section of the report says which version ran. Changes are in [CHANGELOG.md](CHANGELOG.md).
-
 ## Docs
 
-1. The [reference](docs/reference.md) covers commands and files.
-2. The [architecture](docs/architecture.md) explains how a run works.
-3. [What it checks](docs/checks.md) describes the problems Stanch looks for.
-4. [Results](docs/results.md) gives the benchmark tables and method.
-5. Read the [FAQ](docs/faq.md) and [security policy](SECURITY.md).
+The [reference](docs/reference.md) covers every command, the [FAQ](docs/faq.md) answers common questions, and [what it checks](docs/checks.md), [results](docs/results.md), [architecture](docs/architecture.md), [security](SECURITY.md) and the [changelog](CHANGELOG.md) cover the rest.
 
 ## Help and license
 

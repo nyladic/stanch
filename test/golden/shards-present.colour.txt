@@ -1,0 +1,3 @@
+[1mStanch[0m[2m · [0m[2mshards[0m
+
+All shard files are present.
