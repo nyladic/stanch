@@ -45,11 +45,12 @@ function endedOnly(pid) {
     const ended = [];
     for (const name of names) {
         let stat;
+        // One that went away since the list was made may have been of this group and have started another, so this look proves nothing.
         try {
             stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
         }
         catch {
-            continue;
+            return null;
         }
         // The second field is the program's name in brackets and may hold anything, so the rest starts after the last bracket.
         const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
@@ -63,7 +64,8 @@ function endedOnly(pid) {
 }
 /**
  * Wait for a group to end. The system's own answer that the group is gone is final. A look through the process list is not,
- * because a process can start a new one while the list is read, so the same ended processes must show twice in a row.
+ * because a process can start a new one while the list is read. So the same ended processes must show twice in a row, with
+ * nothing gone in between. Whatever ran when the second list was made is in it, and an ended process starts nothing.
  */
 async function groupEnds(pid, within) {
     let before = null;

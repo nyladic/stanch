@@ -135,12 +135,15 @@ test('5 ended processes that nobody collected do not count, and a new one that s
     let group = 0; let scan = -1;
     process.kill = (pid: number, signal?: string | number) => { if (pid >= 0) return real.kill(pid, signal); group = -pid; return true; };
     fs.readdirSync = ((dir: string, ...rest: Raw[]) => { if (dir !== '/proc') return (real.readdir as Raw)(dir, ...rest); scan += 1; return (scans[Math.min(scan, scans.length - 1)] ?? []).map((entry) => entry.split(':')[0]); }) as Raw;
-    fs.readFileSync = ((file: string, ...rest: Raw[]) => { const name = /^\/proc\/(\d+)\/stat$/.exec(file)?.[1]; if (name === undefined) return (real.read as Raw)(file, ...rest); const state = scans[Math.min(scan, scans.length - 1)]!.find((entry) => entry.startsWith(`${name}:`))!.split(':')[1]; return `${name} (a) b) ${state} 1 ${group} 0`; }) as Raw;
+    fs.readFileSync = ((file: string, ...rest: Raw[]) => { const name = /^\/proc\/(\d+)\/stat$/.exec(file)?.[1]; if (name === undefined) return (real.read as Raw)(file, ...rest); const state = scans[Math.min(scan, scans.length - 1)]!.find((entry) => entry.startsWith(`${name}:`))!.split(':')[1]; if (state === 'gone') throw new Error('ENOENT'); return `${name} (a) b) ${state} 1 ${group} 0`; }) as Raw;
     try { return (await session.run(['node', '-e', '0'], session.scratch, 10)).ended.kind; } catch (cause) { return cause instanceof CleanupFailed ? 'cleanup failed' : String(cause); } finally { process.kill = real.kill; fs.readdirSync = real.readdir; fs.readFileSync = real.read; session.close(); }
   };
   assert.equal(await look([['900001:Z']]), 'exit');
   assert.equal(await look([['900001:Z'], ['900001:Z', '900002:S']]), 'cleanup failed', 'a child that the first look missed');
   assert.equal(await look([['900001:Z'], ['900002:Z'], ['900003:Z'], ['900004:S']]), 'cleanup failed', 'one after another');
+  assert.equal(await look([['900001:Z', '900002:gone'], ['900001:Z', '900003:gone'], ['900001:Z', '900004:gone'], ['900001:Z', '900005:S']]), 'cleanup failed', 'one after another, each collected before it is read');
+  assert.equal(await look([['900001:Z', '900002:gone'], ['900001:Z', '900003:gone'], ['900001:Z', '900004:gone']]), 'cleanup failed');
+  assert.equal(await look([['900001:Z', '900002:gone'], ['900001:Z']]), 'exit', 'something else on the computer ended');
   assert.equal(await look([[]]), 'cleanup failed', 'the system says it is there and the list shows nothing');
 });
 
