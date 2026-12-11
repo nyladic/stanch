@@ -247,6 +247,8 @@ test('10 a repository whose git settings start programs is refused, and they are
     fs.utimesSync(path.join(dir, 'value.txt'), 1, 1); // so git has to read the file again
     refused(run(dir, policyOf()), /starts programs/);
   }
+  const late = shop({ '.gitattributes': 'value.txt filter=x\n' });
+  refused(run(late, policyOf({ prepare: [{ run: ['git', 'config', 'filter.x.clean', touch], timeoutSeconds: 10 }] })), /starts programs/);
   const hooks = shop(); const planted = path.join(tempDir('hooks'), 'h'); fs.mkdirSync(planted);
   for (const name of ['post-index-change', 'post-checkout', 'reference-transaction']) fs.writeFileSync(path.join(planted, name), `#!/bin/sh\ntouch ${MARK}\n`, { mode: 0o755 });
   for (const [key, value] of [['core.hooksPath', planted], ['core.fsmonitor', path.join(planted, 'post-checkout')], ['core.sshCommand', `touch ${MARK}`], ['core.pager', `touch ${MARK}`]]) execFileSync('git', ['config', key!, value!], { cwd: hooks });
@@ -418,12 +420,27 @@ test('17 a record that is not whole or does not add up is never published', onLi
     ['a check that failed', (record) => { record.checks[0].outcome = 'failed'; }], ['a passed check without its program', (record) => { record.checks[0].program = null; }], ['a passed check with exit 1', (record) => { record.checks[0].exitCode = 1; }],
     ['a passed check without proof', (record) => { Reflect.deleteProperty(record.checks[0], 'canary'); }], ['a fault not noticed', (record) => { record.checks[0].canary.noticed = false; }], ['a proof that passed', (record) => { record.checks[0].canary.step.exitCode = 0; }],
     ['a version without its program', (record) => { record.checks[0].toolVersion.program = null; }], ['a preparation that failed', (record) => { record.prepare[0].exitCode = 2; }],
+    ['a check twice', (record) => { record.checks.push(record.checks[0]); }], ['a key nobody knows', (record) => { record.extra = 1; }], ['a check key nobody knows', (record) => { record.checks[0].extra = 1; }],
+    ...['method', 'reason', 'limits', 'command', 'program', 'exitCode', 'seconds', 'log', 'canary', 'areas', 'outcome'].map((key): [string, (record: Raw) => void] => [`a check without ${key}`, (record) => { Reflect.deleteProperty(record.checks[0], key); }]),
+    ...['patch', 'noticed', 'step'].map((key): [string, (record: Raw) => void] => [`a fault without ${key}`, (record) => { Reflect.deleteProperty(record.checks[0].canary, key); }]),
+    ...['command', 'program', 'text'].map((key): [string, (record: Raw) => void] => [`a version without ${key}`, (record) => { Reflect.deleteProperty(record.checks[0].toolVersion, key); }]),
+    ['a proof log that changed', (record) => { record.checks[0].canary.step.log.sha256 = 'c'.repeat(64); }], ['a preparation log that changed', (record) => { record.prepare[0].log.sha256 = 'c'.repeat(64); }],
     ['a log that changed', (record) => { record.checks[0].log.sha256 = 'c'.repeat(64); }], ['a log elsewhere', (record) => { record.checks[0].log.file = '../record.json'; }], ['a log that is missing', (record) => { record.checks[0].log.file = 'none.log'; }],
   ];
   for (const [what, change] of spoil) {
     const record = JSON.parse(good); change(record); fs.writeFileSync(file, JSON.stringify(record));
     assert.throws(() => { verifyRecord(done.run); }, what);
   }
+  // A check that was accepted unproved keeps its logs, and they are looked at too.
+  const unproved = run(shop(), policyOf({ checks: [check({ canary: { patch: 'value.patch', expect: 'another message' } })], accepted: [REVIEW_LATER, ...COVERED.map((area) => ({ area, reason: 'x', until: '2999-01-01' }))] }));
+  assert.equal(unproved.status, 0, unproved.all);
+  const spoiled = unproved.record; spoiled.checks[0].canary.step.log.sha256 = 'c'.repeat(64);
+  fs.writeFileSync(path.join(unproved.run, 'record.json'), JSON.stringify(spoiled));
+  assert.throws(() => { verifyRecord(unproved.run); });
+  // A sound record of another commit is not this run's record.
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(good), commit: 'd'.repeat(40) }));
+  verifyRecord(done.run);
+  assert.throws(() => { verifyRecord(done.run, JSON.parse(good)); }, /not what this run found/);
   fs.writeFileSync(file, 'not json');
   assert.throws(() => { verifyRecord(done.run); });
 
@@ -467,6 +484,9 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const done = run(shop(), policyOf({ checks: [script(code, { toolVersion: ['node', '-e', version] }), check({ id: 'bad', areas: ['simplicity'], run: ['node', '-e', `${code} process.exitCode = 1;`] })] }));
   assert.equal(done.status, 0, done.all);
   const logs = fs.readdirSync(done.run).filter((name) => name.endsWith('.log')).map((name) => fs.readFileSync(path.join(done.run, name), 'utf8')).join('\n');
+  const kept = logs + done.all + fs.readFileSync(path.join(done.run, 'record.json'), 'utf8');
+  for (const key of keys) assert.ok(!kept.includes(key), `${key.slice(0, 8)} was kept whole`);
+  // The record holds the check's command, and so the halves. Everything else must hold neither.
   for (const key of keys) for (const piece of [key, key.slice(14)]) assert.ok(!(logs + done.all).includes(piece), `${key.slice(0, 8)} was kept`);
   assert.equal((logs.match(/whole \S+\[masked\]/g) ?? []).length, 18, 'three keys, twice in each of three runs');
   assert.equal((logs.match(/split \S+\[masked\]/g) ?? []).length, 9);

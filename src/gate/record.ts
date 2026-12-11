@@ -82,10 +82,11 @@ export class Evidence {
 
   /** Write the record, check it, give the folder its final name, and check it again. Throws when any step fails. */
   publish(record: GateRecord): void {
-    writeJsonFile(path.join(this.staging, FINAL), redactDeep(record));
-    verifyRecord(this.staging);
+    const masked: unknown = JSON.parse(JSON.stringify(redactDeep(record)));
+    writeJsonFile(path.join(this.staging, FINAL), masked);
+    verifyRecord(this.staging, masked);
     fs.renameSync(this.staging, this.folder);
-    try { verifyRecord(this.folder); } catch (cause) { this.drop(); throw cause; }
+    try { verifyRecord(this.folder, masked); } catch (cause) { this.drop(); throw cause; }
   }
 
   /** Remove everything this run wrote. */
@@ -97,81 +98,110 @@ const HASH = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const LOG_NAME = /^[a-z0-9][a-z0-9-]*\.log$/;
 
-const object = (value: unknown, what: string): Record<string, unknown> => (isRecord(value) ? value : bad(`${what} is missing`));
+/** The object at `what`, when it holds every key of `keys`, and no key outside them and `maybe`. */
+function object(value: unknown, what: string, keys: readonly string[], maybe: readonly string[] = []): Record<string, unknown> {
+  if (!isRecord(value)) return bad(`${what} is missing`);
+  const lost = keys.find((key) => !Object.hasOwn(value, key));
+  if (lost !== undefined) return bad(`${what} has no ${lost}`);
+  const extra = Object.keys(value).find((key) => !keys.includes(key) && !maybe.includes(key));
+  return extra === undefined ? value : bad(`${what} has an unknown key ${extra}`);
+}
 const items = (value: unknown, what: string): unknown[] => (Array.isArray(value) ? value : bad(`${what} is missing`));
 const text = (value: unknown, what: string, form = /\S/): string => (typeof value === 'string' && form.test(value) ? value : bad(`${what} is missing or has the wrong form`));
 const named = <T extends string>(names: readonly T[], value: unknown, what: string): T => names.find((name) => name === value) ?? bad(`${what} is unknown`);
 
-/** One thing that ran: a program, how it ended, and a log that is there unchanged. */
-function soundStep(dir: string, value: unknown, what: string): { exitCode: number | null; known: boolean } {
-  const step = object(value, what);
-  if (!items(step['command'], `${what} command`).every((word) => typeof word === 'string')) bad(`${what} command is not text`);
-  const log = object(step['log'], `${what} log`);
-  const file = text(log['file'], `${what} log name`, LOG_NAME);
-  if (digest(fs.readFileSync(path.join(dir, file))) !== text(log['sha256'], `${what} log hash`, HASH)) bad(`${what} log changed`);
-  const { exitCode } = step;
-  if (exitCode !== null && typeof exitCode !== 'number') return bad(`${what} exit code is missing`);
-  if (typeof step['seconds'] !== 'number') bad(`${what} time is missing`);
-  return { exitCode, known: step['program'] !== null && soundProgram(step['program'], what) };
-}
+const words = (value: unknown, what: string): void => { if (!items(value, what).every((word) => typeof word === 'string')) bad(`${what} is not text`); };
+const STEP = ['command', 'program', 'exitCode', 'seconds', 'log'] as const;
+
 function soundProgram(value: unknown, what: string): boolean {
-  const program = object(value, `${what} program`);
+  if (value === null) return false;
+  const program = object(value, `${what} program`, ['file', 'sha256']);
   text(program['file'], `${what} program`);
   text(program['sha256'], `${what} program hash`, HASH);
   return true;
 }
 
-/** One check. A check that passed must hold everything that made it pass. */
+/** One thing that ran: a program, how it ended, and a log that is there unchanged. */
+function soundStep(dir: string, step: Record<string, unknown>, what: string): { exitCode: number | null; known: boolean } {
+  words(step['command'], `${what} command`);
+  const log = object(step['log'], `${what} log`, ['file', 'sha256']);
+  const file = text(log['file'], `${what} log name`, LOG_NAME);
+  if (digest(fs.readFileSync(path.join(dir, file))) !== text(log['sha256'], `${what} log hash`, HASH)) bad(`${what} log changed`);
+  const { exitCode } = step;
+  if (exitCode !== null && typeof exitCode !== 'number') return bad(`${what} exit code is missing`);
+  if (typeof step['seconds'] !== 'number') bad(`${what} time is missing`);
+  return { exitCode, known: soundProgram(step['program'], what) };
+}
+
+/** One check, with every log it names. A check that passed must hold everything that made it pass. */
 function soundCheck(dir: string, value: unknown): Judged {
-  const check = object(value, 'a check');
+  const ran = isRecord(value) && Object.hasOwn(value, 'log');
+  const check = object(value, 'a check', ['id', 'areas', 'method', 'limits', 'outcome', 'reason', ...(ran ? STEP : [])], ['toolVersion', 'canary']);
   const id = text(check['id'], 'a check id');
   const areas = items(check['areas'], `${id} areas`).map((name) => named(AREAS, name, `${id} area`));
   const outcome = named(OUTCOMES, check['outcome'], `${id} outcome`);
+  named(['static', 'runtime'], check['method'], `${id} method`);
   text(check['limits'], `${id} limits`);
-  const step = check['log'] === undefined ? null : soundStep(dir, check, id);
-  if (outcome === 'failed' && step === null) bad(`${id} failed without a log`);
-  if (outcome === 'passed') {
-    if (step?.exitCode !== 0 || !step.known) bad(`${id} passed without running`);
-    const canary = object(check['canary'], `${id} planted fault`);
-    const proof = soundStep(dir, canary['step'], `${id} planted fault`);
-    if (canary['noticed'] !== true || proof.exitCode === null || proof.exitCode === 0 || !proof.known) bad(`${id} passed without proof that it can fail`);
-    if (check['toolVersion'] !== undefined) soundProgram(object(check['toolVersion'], `${id} version`)['program'], `${id} version`);
+  text(check['reason'], `${id} reason`, outcome === 'passed' ? /^$/ : /\S/);
+  const step = ran ? soundStep(dir, check, id) : null;
+  let versionKnown = true;
+  if (check['toolVersion'] !== undefined) {
+    const version = object(check['toolVersion'], `${id} version`, ['command', 'program', 'text']);
+    words(version['command'], `${id} version command`);
+    versionKnown = soundProgram(version['program'], `${id} version`) && text(version['text'], `${id} version`, /^/) !== '';
   }
+  let proved = false;
+  if (check['canary'] !== undefined) {
+    const canary = object(check['canary'], `${id} planted fault`, ['patch', 'noticed'], ['step']);
+    text(canary['patch'], `${id} planted fault`);
+    const proof = canary['step'] === undefined ? null : soundStep(dir, object(canary['step'], `${id} proof`, STEP), `${id} proof`);
+    proved = canary['noticed'] === true && proof?.known === true && proof.exitCode !== null && proof.exitCode !== 0;
+  }
+  if (outcome === 'failed' && step === null) bad(`${id} failed without running`);
+  if (outcome === 'passed' && !(step?.exitCode === 0 && step.known && versionKnown && proved)) bad(`${id} passed without all that a pass needs`);
   return { id, areas, outcome, reason: '' };
 }
 
-/** Throws unless the record in `dir` is whole, every log it names is there unchanged, and its result follows from its checks. */
-export function verifyRecord(dir: string): void {
-  const record = object(readJsonFile(path.join(dir, FINAL)), 'the record');
+const RECORD = ['schema', 'project', 'commit', 'tree', 'policy', 'gate', 'platform', 'startedAt', 'endedAt', 'prepare', 'checks', 'areas', 'accepted', 'result'] as const;
+
+/**
+ * Throws unless the record in `dir` is whole, every log it names is there unchanged, and its result follows from its checks.
+ * With `expected`, it must also be that very record.
+ */
+export function verifyRecord(dir: string, expected?: unknown): void {
+  const read = readJsonFile(path.join(dir, FINAL));
+  const record = object(read, 'the record', RECORD);
   if (record['schema'] !== 1) bad('its schema is unknown');
   text(record['project'], 'the project');
   text(record['commit'], 'the commit', COMMIT);
   text(record['tree'], 'the tree', COMMIT);
   text(record['platform'], 'the platform');
-  const gate = object(record['gate'], 'the gate');
+  const gate = object(record['gate'], 'the gate', ['version', 'sha256']);
   text(gate['version'], 'the gate version');
   text(gate['sha256'], 'the gate hash', HASH);
-  const policy = items(record['policy'], 'the policy');
+  const policy = items(record['policy'], 'the policy').map((value) => object(value, 'a policy file', ['name', 'sha256']));
   if (policy.length === 0) bad('the policy is missing');
-  for (const file of policy) { text(object(file, 'a policy file')['name'], 'a policy file'); text(object(file, 'a policy file')['sha256'], 'a policy file hash', HASH); }
+  for (const file of policy) { text(file['name'], 'a policy file'); text(file['sha256'], 'a policy file hash', HASH); }
   const [started, ended] = [record['startedAt'], record['endedAt']].map((time) => Date.parse(text(time, 'a time')));
   if (started === undefined || ended === undefined || !(started <= ended)) return bad('its times do not add up');
 
-  const prepared = items(record['prepare'], 'the preparation').map((step) => soundStep(dir, step, 'the preparation')).every((step) => step.exitCode === 0 && step.known);
+  const prepared = items(record['prepare'], 'the preparation').map((value) => soundStep(dir, object(value, 'the preparation', STEP), 'the preparation')).every((step) => step.exitCode === 0 && step.known);
   const checks = items(record['checks'], 'the checks').map((check) => soundCheck(dir, check));
+  if (new Set(checks.map((check) => check.id)).size !== checks.length) bad('a check is in it twice');
   if (!prepared && checks.some((check) => check.outcome !== 'not checked')) bad('a check ran although the preparation failed');
 
   const accepted = items(record['accepted'], 'the accepted risks').map((value): Accepted => {
-    const entry = object(value, 'an accepted risk');
+    const entry = object(value, 'an accepted risk', ['area', 'reason', 'until']);
     return { area: named(AREAS, entry['area'], 'an accepted area'), reason: text(entry['reason'], 'an accepted reason'), until: text(entry['until'], 'an accepted date', /^\d{4}-\d{2}-\d{2}$/) };
   });
-  const areas = items(record['areas'], 'the areas').map((state) => object(state, 'an area'));
+  const areas = items(record['areas'], 'the areas').map((state) => object(state, 'an area', ['area', 'required', 'status', 'checks', 'why']));
   const skipped = areas.filter((state) => state['status'] === 'not applicable').map((state): NotApplicable => ({ area: named(AREAS, state['area'], 'an area'), reason: text(state['why'], 'a reason') }));
   const should = areaStates(checks, skipped, true);
   const same = areas.length === should.length && should.every((state, i) => {
     const got = areas[i];
-    return got?.['area'] === state.area && got['status'] === state.status && got['required'] === state.required && JSON.stringify(got['checks']) === JSON.stringify(state.checks);
+    return got?.['area'] === state.area && got['status'] === state.status && got['required'] === state.required && typeof got['why'] === 'string' && JSON.stringify(got['checks']) === JSON.stringify(state.checks);
   });
   if (!same) bad('its areas do not follow from its checks');
   if (named(RESULTS, record['result'], 'the result') !== resultOf(should, accepted, new Date(ended).toISOString().slice(0, 10))) bad('its result does not follow from its areas');
+  if (expected !== undefined && JSON.stringify(read) !== JSON.stringify(expected)) bad('it is not what this run found');
 }

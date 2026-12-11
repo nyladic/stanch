@@ -12,7 +12,17 @@ const SAFE = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.h
 const STARTS_PROGRAMS = /^filter\..*\.(?:clean|smudge|process)$/i;
 const WHO = ['-c', 'user.name=stanch', '-c', 'user.email=stanch@localhost', '-c', 'commit.gpgsign=false'];
 const refuse = (why, hint) => { throw new StanchError(ERROR_CODES.invalidInput, why, hint); };
+/**
+ * Run git for the gate itself. The settings are read first, every time, because a check's preparation can change them too.
+ * Reading them starts nothing. The home folder is empty, so every setting that shows comes from the project.
+ */
 async function git(session, cwd, args) {
+    if (args[0] !== 'config') {
+        const settings = await must(session, cwd, ['config', '--list', '--includes', '--name-only', '-z'], 'Git could not read its settings.');
+        const starts = settings.split('\0').find((key) => STARTS_PROGRAMS.test(key));
+        if (starts !== undefined)
+            return refuse(`The git setting ${starts} of this project starts programs, and only your policy may do that.`);
+    }
     const ran = await session.run(['git', ...SAFE, ...args], cwd, GIT_SECONDS);
     return ran.ended.kind === 'exit' && ran.ended.code === 0 ? ran.stdout : null;
 }
@@ -24,11 +34,6 @@ async function cleanCommit(session, folder) {
     const top = await git(session, folder, ['rev-parse', '--show-toplevel']);
     if (top === null || !isSamePath(canonicalPath(top.trim()), folder))
         return refuse(`${folder} is not the top folder of a git repository.`);
-    // Reading the settings starts nothing. The home folder is empty, so every setting here comes from the repository.
-    const settings = await must(session, folder, ['config', '--list', '--includes', '--name-only', '-z'], 'Git could not read its settings.');
-    const starts = settings.split('\0').find((key) => STARTS_PROGRAMS.test(key));
-    if (starts !== undefined)
-        return refuse(`The git setting ${starts} of this project starts programs, and only your policy may do that.`);
     // Looking inside a submodule would use its settings too, so a submodule is refused before anything is compared.
     const index = await must(session, folder, ['ls-files', '-s', '-z'], 'Git could not list the files.');
     if (index.split('\0').some((line) => line.startsWith('160000 ')))
