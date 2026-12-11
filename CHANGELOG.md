@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
 1. Early and Linux only: `stanch gate <dir> --policy FILE` runs your own release checks on one exact commit and shows which release areas passed, failed or were not checked. Why: a review by AI is an opinion, and a release needs checks that give the same answer twice and have shown that they can fail. It is the only command that runs your project's code.
 2. Fix: GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`) are masked everywhere Stanch shows or saves text, and a fix that would commit one is refused. Why: the masker knew other keys by their form, but a GitHub token only when its name said so.
 
