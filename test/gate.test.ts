@@ -122,8 +122,10 @@ test('5 a check that ends and leaves a child running is not checked, and the chi
 test('5 a program that cannot be stopped ends the whole run', onLinux, async () => {
   const session = new Session([], {});
   const kill = process.kill.bind(process);
-  process.kill = ((pid: number, signal?: string | number) => (pid < 0 ? true : kill(pid, signal)));
-  try { await assert.rejects(session.run(['node', '-e', '0'], session.scratch, 10), CleanupFailed); } finally { process.kill = kill; session.close(); }
+  let group = 0;
+  // Requests to the group are lost, so the program goes on.
+  process.kill = (pid: number, signal?: string | number) => { if (pid >= 0) return kill(pid, signal); group = pid; return true; };
+  try { await assert.rejects(session.run(['node', '-e', 'setInterval(() => {}, 1000)'], session.scratch, 1), CleanupFailed); } finally { process.kill = kill; if (group !== 0) kill(group, 'SIGKILL'); session.close(); }
 });
 
 test('6 a required area with no check is not checked, exit 2', onLinux, () => {
@@ -194,13 +196,13 @@ test('9 a policy with a mistake in it is refused, and nothing runs', onLinux, ()
 
 test('9 a policy, patch or program from the repository is refused', onLinux, () => {
   const inside = shop({ 'policy.json': JSON.stringify(policyOf()), 'value.patch': PATCH });
-  refused(run(inside, null, { at: path.join(inside, 'policy.json') }), /inside the repository/);
+  refused(run(inside, null, { at: path.join(inside, 'policy.json') }), /inside the\s+repository/);
   const link = path.join(tempDir('links'), 'in');
   linkFolder(inside, link);
-  refused(run(inside, null, { at: path.join(link, 'policy.json') }), /inside the repository/);
-  refused(run(inside, policyOf({ checks: [check({ canary: { patch: path.join(inside, 'value.patch'), expect: 'x' } })] })), /inside the repository/);
-  refused(run(inside, policyOf({ checks: [check({ run: [path.join(inside, 'check.js')] })] })), /inside the repository/);
-  refused(run(inside, policyOf({ checks: [check({ toolVersion: [path.join(inside, 'check.js')] })] })), /inside the repository/);
+  refused(run(inside, null, { at: path.join(link, 'policy.json') }), /inside the\s+repository/);
+  refused(run(inside, policyOf({ checks: [check({ canary: { patch: path.join(inside, 'value.patch'), expect: 'x' } })] })), /inside the\s+repository/);
+  refused(run(inside, policyOf({ checks: [check({ run: [path.join(inside, 'check.js')] })] })), /inside the\s+repository/);
+  refused(run(inside, policyOf({ checks: [check({ toolVersion: [path.join(inside, 'check.js')] })] })), /inside the\s+repository/);
   const open = ownerFolder(policyOf());
   fs.chmodSync(open, 0o666);
   refused(run(shop(), null, { at: open }), /Every user may write/);
@@ -210,7 +212,7 @@ test('9 the repository that owns a linked worktree counts as the repository', on
   const main = shop({ 'policy.json': JSON.stringify(policyOf()) });
   const tree = path.join(tempDir('tree'), 'wt');
   execFileSync('git', ['worktree', 'add', '-q', '--detach', tree], { cwd: main });
-  refused(run(tree, null, { at: path.join(main, 'policy.json') }), /inside the repository/);
+  refused(run(tree, null, { at: path.join(main, 'policy.json') }), /inside the\s+repository/);
   assert.equal(run(tree, policyOf()).status, 0, 'and a worktree can be checked');
 });
 
@@ -227,9 +229,9 @@ test('10 anything uncommitted, or a folder that is not the top of a repository, 
   const unstaged = shop(); fs.writeFileSync(path.join(unstaged, 'value.txt'), 'changed\n');
   const staged = shop(); fs.writeFileSync(path.join(staged, 'value.txt'), 'changed\n'); execFileSync('git', ['add', '.'], { cwd: staged });
   for (const dir of [untracked, unstaged, staged]) refused(run(dir, policyOf()), /not committed/);
-  refused(run(repo(FILES), policyOf()), /not the top folder of a git repository/);
+  refused(run(repo(FILES), policyOf()), /not the top folder of\s+a\s+git\s+repository/);
   const sub = shop({ 'deep/a.txt': 'x' });
-  refused(run(path.join(sub, 'deep'), policyOf()), /not the top folder of a git repository/);
+  refused(run(path.join(sub, 'deep'), policyOf()), /not the top folder of\s+a\s+git\s+repository/);
 });
 
 test('10 an ignored file may exist and no check sees it', onLinux, () => {
@@ -281,7 +283,7 @@ test('11 the copy cannot push back to the folder it came from', onLinux, () => {
 test('11 a link that leads out of the project is refused, and one inside it is not', onLinux, () => {
   const out = shop(); fs.symlinkSync(tempDir('elsewhere'), path.join(out, 'away'));
   const up = shop(); fs.symlinkSync('../../nothing', path.join(up, 'away'));
-  for (const dir of [out, up]) { execFileSync('git', ['add', '.'], { cwd: dir }); execFileSync('git', ['commit', '-q', '-m', 'link'], { cwd: dir }); refused(run(dir, policyOf()), /leads out of the project/); }
+  for (const dir of [out, up]) { execFileSync('git', ['add', '.'], { cwd: dir }); execFileSync('git', ['commit', '-q', '-m', 'link'], { cwd: dir }); refused(run(dir, policyOf()), /leads\s+out\s+of\s+the\s+project/); }
   const fine = shop(); fs.symlinkSync('value.txt', path.join(fine, 'same')); execFileSync('git', ['add', '.'], { cwd: fine }); execFileSync('git', ['commit', '-q', '-m', 'link'], { cwd: fine });
   assert.equal(run(fine, policyOf()).status, 0);
 });
@@ -299,7 +301,9 @@ test('12 a check gets a clean environment and its own home and temp folders', on
   const got = JSON.parse(fs.readFileSync(path.join(done.run, 'value.log'), 'utf8').split('\n')[0]!);
   assert.equal(got.seen, null); assert.equal(got.given, 'yes');
   assert.notEqual(got.home, process.env['HOME']);
-  assert.ok(got.home.startsWith(done.temp) && got.tmp.startsWith(done.temp));
+  // The folder may be spelled through a link, as it is on macOS, and the gate uses its real name.
+  const temp = fs.realpathSync(done.temp);
+  assert.ok(got.home.startsWith(temp) && got.tmp.startsWith(temp));
   assert.deepEqual(got.names, ['GIT_CONFIG_NOSYSTEM', 'GIT_NO_LAZY_FETCH', 'GIT_TERMINAL_PROMPT', 'GIVEN', 'HOME', 'LANG', 'LC_ALL', 'PATH', 'TEMP', 'TMP', 'TMPDIR']);
 });
 

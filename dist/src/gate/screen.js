@@ -1,5 +1,5 @@
 // What `stanch gate` shows at the end. It names what was checked and never says that anything works.
-import path from 'node:path';
+import { posix as path } from 'node:path'; // the gate runs on Linux only
 import { exactRow, heading, item, needsYou, plural, row, text } from '../cli/ui.js';
 const VERDICTS = {
     passed: () => 'Passed. Every required area was checked, or you accepted that it was not.',

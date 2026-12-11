@@ -1,6 +1,6 @@
 // One gate run's private workspace, and the only place the gate starts a program. Every program gets its own process group, a
 // clean environment, a time limit and an output limit, and whatever it leaves running is stopped.
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,8 +33,25 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   try { process.kill(-pid, signal); return true; } catch (cause) { return cause instanceof Error && 'code' in cause && cause.code === 'EPERM'; }
 }
 
+/**
+ * Whether a process of this group still runs. A process that has ended stays listed until its parent collects it, and in a
+ * container there may be nobody to do that, so one that has ended is not counted.
+ */
+function groupRuns(pid: number): boolean {
+  if (!signalGroup(pid, 0)) return false;
+  let names: string[];
+  try { names = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)); } catch { return true; }
+  return names.some((name) => {
+    let stat: string;
+    try { stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8'); } catch { return false; }
+    // The second field is the program's name in brackets and may hold anything, so the rest starts after the last bracket.
+    const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return Number(group) === pid && state !== 'Z' && state !== 'X';
+  });
+}
+
 async function groupEnds(pid: number, within: number): Promise<boolean> {
-  for (let waited = 0; signalGroup(pid, 0); waited += POLL_MS) {
+  for (let waited = 0; groupRuns(pid); waited += POLL_MS) {
     if (waited >= within) return false;
     await pause(POLL_MS);
   }
@@ -63,10 +80,11 @@ export class Session {
   private readonly roots: Untrusted;
   private readonly searchPath: string;
   private readonly extraEnv: Record<string, string>;
-  private live: ChildProcess | null = null;
+  /** Ends the program that runs now. */
+  private stopLive: ((why: string) => void) | null = null;
   private stopped = false;
   private runs = 0;
-  private readonly onSignal = (): void => { this.stopped = true; if (this.live?.pid !== undefined) void stopGroup(this.live.pid); };
+  private readonly onSignal = (): void => { this.stopped = true; this.stopLive?.('was interrupted'); };
 
   /** `roots` hold repository content, so no program is taken from them. The scratch folder is one of them too. */
   constructor(roots: readonly string[], extraEnv: Record<string, string>) {
@@ -108,12 +126,18 @@ export class Session {
     if (program === null) return ran({ kind: 'broken', why: `could not start, because ${name} was not found` });
 
     const child = spawn(program.file, args, { cwd, env: this.environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    this.live = child;
     const chunks: { from: 'stdout' | 'stderr'; data: Buffer }[] = [];
     let size = 0;
     const cut: { why: string | null } = { why: null };
     const { pid } = child;
-    const end = (why: string): void => { if (cut.why === null) { cut.why = why; if (pid !== undefined) void stopGroup(pid); } };
+    // A program that cannot be ended would keep the gate waiting for ever, so the wait ends when stopping it has failed.
+    let giveUp = (): void => undefined;
+    const end = (why: string): void => {
+      if (cut.why !== null || pid === undefined) return;
+      cut.why = why;
+      void stopGroup(pid).then((ended) => { if (!ended) giveUp(); });
+    };
+    this.stopLive = end;
     const take = (from: 'stdout' | 'stderr') => (data: Buffer): void => {
       size += data.length;
       if (size > MAX_OUTPUT_BYTES) { chunks.length = 0; end(`printed more than ${MAX_OUTPUT_BYTES / 1_000_000} MB`); } else if (cut.why === null) chunks.push({ from, data });
@@ -123,6 +147,7 @@ export class Session {
     const timer = setTimeout(() => { end(`did not finish in ${timeoutSeconds} seconds`); }, timeoutSeconds * 1000);
     const closed = new Promise<void>((done) => { child.once('close', () => { done(); }); });
     const exit = await new Promise<{ code: number | null; signal: string | null; error?: string }>((done) => {
+      giveUp = () => { done({ code: null, signal: null }); };
       child.once('error', (error) => { done({ code: null, signal: null, error: error.message }); });
       child.once('exit', (code, signal) => { done({ code, signal }); });
     });
@@ -137,7 +162,7 @@ export class Session {
     await Promise.race([closed, pause(SETTLE_MS)]);
     child.stdout.destroy();
     child.stderr.destroy();
-    this.live = null;
+    this.stopLive = null;
     if (this.isStopped()) throw new Interrupted();
 
     const textOf = (from: 'stdout' | 'stderr'): string => Buffer.concat(chunks.filter((chunk) => chunk.from === from).map((chunk) => chunk.data)).toString('utf8');

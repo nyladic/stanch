@@ -1,5 +1,5 @@
 // What `stanch gate` shows at the end. It names what was checked and never says that anything works.
-import path from 'node:path';
+import { posix as path } from 'node:path'; // the gate runs on Linux only
 import { exactRow, heading, item, needsYou, plural, row, text, type Line, type Screen } from '../cli/ui.js';
 import type { AreaState, Result } from './areas.js';
 import type { CheckRecord, GateRecord } from './record.js';
