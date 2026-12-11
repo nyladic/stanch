@@ -152,7 +152,7 @@ export interface RunOptions {
 const failed = (message: string): ToolResult => ({ pid: 0, output: [], stdout: '', stderr: message, status: null, signal: null, error: new Error(message) });
 
 /**
- * The only place Stanch starts another program. The program is found outside every untrusted root, started by its full path
+ * The only place Stanch starts another program, except for `stanch gate` (src/gate/session.ts). The program is found outside every untrusted root, started by its full path
  * (npm as node plus npm-cli.js on Windows), and given a PATH cleaned the same way. A tool that cannot be found or launched
  * comes back as a result with `error` set and is never replaced by a bare name.
  */

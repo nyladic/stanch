@@ -1,0 +1,42 @@
+Stanch · gate · shop · abc123456 · failed
+
+Failed. 1 required area failed.
+
+Required
+wiring          passed by tests
+contracts       passed by tests
+errors          passed by tests
+business-logic  passed by tests
+database        not applicable. It keeps none.
+concurrency     failed. races failed with exit code 66.
+runtime         passed by tests
+test-quality    passed by tests
+regressions     passed by tests
+security        passed by tests
+build           passed by tests
+configuration   passed by tests
+done-check      passed by tests
+evidence        passed
+release-gate    not checked, accepted. The independent review and GitHub checks are not read
+                yet.
+
+Not required
+simplicity     passed by tests
+performance    passed by tests
+rechecks       passed by tests
+after-release  passed by tests
+self-check     passed by tests
+
+Look at these
+1. races failed with exit code 66.
+   /home/me/.local/state/stanch/0123456789abcdef/gate/run/races.log
+
+What the passed checks leave out
+tests       Only what the tests cover.
+
+Risks you accepted
+release-gate  I read the review myself. Until 2027-01-15.
+
+Passed means these checks passed on this commit. It does not say that the app works.
+
+record      /home/me/.local/state/stanch/0123456789abcdef/gate/run/record.json

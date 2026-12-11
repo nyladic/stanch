@@ -1,0 +1,38 @@
+Stanch · gate · shop · abc123456 · passed
+
+Passed. Every required area was checked, or you accepted that it was not.
+
+Required
+wiring          passed by tests
+contracts       passed by tests
+errors          passed by tests
+business-logic  passed by tests
+database        passed by tests
+concurrency     passed by tests
+runtime         passed by tests
+test-quality    passed by tests
+regressions     passed by tests
+security        passed by tests
+build           passed by tests
+configuration   passed by tests
+done-check      passed by tests
+evidence        passed
+release-gate    not checked, accepted. The independent review and GitHub checks are not read
+                yet.
+
+Not required
+simplicity     passed by tests
+performance    passed by tests
+rechecks       passed by tests
+after-release  passed by tests
+self-check     passed by tests
+
+What the passed checks leave out
+tests       Only what the tests cover.
+
+Risks you accepted
+release-gate  I read the review myself. Until 2027-01-15.
+
+Passed means these checks passed on this commit. It does not say that the app works.
+
+record      /home/me/.local/state/stanch/0123456789abcdef/gate/run/record.json

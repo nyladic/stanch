@@ -26,6 +26,7 @@ Four commands run inside Claude Code. The rest are terminal commands that those 
 | `node dist/bin/stanch.js fix-prepare <dir> <id>` | Makes the fix worktree and branch for one finding and records the allowed paths. It refuses secrets, dirty files and protected files. |
 | `node dist/bin/stanch.js fix-finish <dir> <id>` | Checks the diff against the allowed paths, commits it, scans again, and compares with the scan taken before. |
 | `node dist/bin/stanch.js fix-verify <dir> <id>` | Reads the fresh-context check file and marks the finding verified only if that file proves it. |
+| `node dist/bin/stanch.js gate <dir> --policy FILE` | Runs your own release checks on the commit that is checked out. The only command that runs your project's code. See [The release gate](#the-release-gate). |
 
 `dir` defaults to the current folder. `fix-finish` and `fix-verify` accept the project folder or the fix worktree.
 
@@ -158,6 +159,58 @@ Stanch masks known secret formats and credential-shaped values in its scan, map,
 
 Paths in a fix scope are compared as the file system does. They are case-sensitive on Linux, so allowing `src/foo.ts` does not allow a tracked `src/FOO.ts`. On macOS and Windows a path is first mapped to the spelling git tracks.
 
+## The release gate
+
+`stanch gate <dir> --policy FILE` says whether one exact commit passes the checks you asked for. It is early, works on Linux only, and calls no model. Passed means those checks passed on that commit. It does not say that the app works.
+
+1. **It runs your project's code.** Nothing else in Stanch does. Your policy file chooses the commands, and it must sit outside the project, so a project can never choose what runs on your machine.
+2. **It checks a clean copy.** The folder must be the top of a git repository with everything committed. The commit is copied to a private temporary folder, and each check starts from its own copy. Submodules, Git LFS files and links that lead out of the project are refused. Ignored files are not copied.
+3. **A check is not locked in.** It gets an empty home folder, its own temporary folder and a short environment, so ordinary writes stay in the copy. It still runs as you, with your access to files and the network, so use test data and test services. Never put a password in a command.
+4. **A check must prove it can fail.** It names a patch that plants a fault. The gate runs the check again on a copy with that fault, and a check that does not notice counts as not checked.
+5. **What it keeps.** Each run writes a record and its logs to a private folder under Stanch's state folder. Known kinds of keys and passwords are masked first, which cannot cover every secret, and files that a check writes itself are not touched.
+6. **What it cannot stop.** A program that leaves its process group, or a container it starts, can outlive the check, so do not list such a check. If the gate itself is killed, its temporary folder can stay behind.
+
+The policy file is JSON.
+
+```json
+{
+  "version": 1,
+  "project": "shop",
+  "env": { "GOCACHE": "/home/me/.cache/go-build" },
+  "prepare": [{ "run": ["npm", "ci"], "timeoutSeconds": 600 }],
+  "checks": [
+    {
+      "id": "tests",
+      "areas": ["runtime", "business-logic"],
+      "method": "runtime",
+      "run": ["node", "--test", "--test-reporter=tap"],
+      "toolVersion": ["node", "--version"],
+      "timeoutSeconds": 600,
+      "mustMatch": "^# fail 0$",
+      "tests": "^# pass (\\d+)$",
+      "limits": "Only what the tests cover.",
+      "canary": { "patch": "canaries/price.patch", "expect": "not ok .* price" }
+    }
+  ],
+  "notApplicable": [{ "area": "database", "reason": "It keeps none." }],
+  "accepted": [{ "area": "release-gate", "reason": "I read the review myself.", "until": "2027-01-15" }]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `areas` | What the check covers. Required areas are `wiring`, `contracts`, `errors`, `business-logic`, `database`, `concurrency`, `runtime`, `test-quality`, `regressions`, `security`, `build`, `configuration` and `done-check`. The others are `simplicity`, `performance`, `rechecks`, `after-release` and `self-check`. |
+| `method` | `static` or `runtime`. A runtime check also needs `mustMatch` and `tests`. |
+| `run` | The program and its arguments, started without a shell. |
+| `mustMatch` | Must appear in the output, so a run that ended early does not pass. |
+| `tests` | Counts the tests that ran, one for each match, or adds up the numbers it captures. Zero fails the check. |
+| `canary` | The patch, next to the policy file, and the message the check prints when it notices the fault. |
+| `accepted` | An area you release without checking, until the end of that day in UTC. It never excuses a failure. |
+
+The gate decides two more required areas itself. `evidence` passes when the record was written. `release-gate` is not checked yet, so a run passes only when you accept that.
+
+It exits 0 when it passed, 1 when a required area failed, 2 when a required area was not checked, and 3 when the folder or the policy was refused.
+
 ## Language coverage
 
 Stanch never says "supports every language". It says what it did, per language, at three levels, in [languages.md](languages.md) and in `map.json` `coverage.languages`. Reports show it when coverage data is available.
@@ -212,7 +265,7 @@ Two things need judgement, so Stanch hands them to the AI passes through `map.js
 ## Limits
 
 1. Stanch reads project files and git history. It cannot inspect dashboards, hosting settings or runtime environment values. Findings that depend on unseen information can remain uncertain.
-2. It does not run your app or attack it.
+2. It does not attack your app, and it runs your project's code only when you type `stanch gate`.
 3. AI passes can miss things and can be wrong. Likely findings are a prompt to look.
 4. A pass file list is at most 25 files for each shard, ordered by risk.
 5. Stanch never edits a secret. You rotate it.

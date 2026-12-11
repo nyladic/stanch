@@ -1,0 +1,84 @@
+// A clean copy of one exact commit. What the checks see is what the commit holds and nothing else.
+import fs from 'node:fs';
+import path from 'node:path';
+import { ERROR_CODES, StanchError } from '../errors.js';
+import { readInside } from '../fsutil.js';
+import { canonicalPath, isSamePath } from '../paths.js';
+import { inside } from '../state-dir.js';
+const GIT_SECONDS = 300;
+const SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=always'];
+const WHO = ['-c', 'user.name=stanch', '-c', 'user.email=stanch@localhost', '-c', 'commit.gpgsign=false'];
+const refuse = (why, hint) => { throw new StanchError(ERROR_CODES.invalidInput, why, hint); };
+async function git(session, cwd, args) {
+    const ran = await session.run(['git', ...SAFE, ...args], cwd, GIT_SECONDS);
+    return ran.ended.kind === 'exit' && ran.ended.code === 0 ? ran.stdout : null;
+}
+async function must(session, cwd, args, why) {
+    return (await git(session, cwd, args)) ?? refuse(why);
+}
+/** The commit checked out in `folder`, once it is certain that nothing there is uncommitted. */
+async function cleanCommit(session, folder) {
+    const top = await git(session, folder, ['rev-parse', '--show-toplevel']);
+    if (top === null || !isSamePath(canonicalPath(top.trim()), folder))
+        return refuse(`${folder} is not the top folder of a git repository.`);
+    const dirty = await must(session, folder, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'], 'Git could not say whether everything is committed.');
+    if (dirty.trim() !== '')
+        return refuse('Something in the folder is not committed, and the gate checks one exact commit.', 'Commit or remove it, then run the gate again.');
+    const commit = (await must(session, folder, ['rev-parse', '--verify', 'HEAD^{commit}'], 'There is no commit to check.')).trim();
+    const tree = (await must(session, folder, ['rev-parse', '--verify', `${commit}^{tree}`], 'There is no commit to check.')).trim();
+    return { commit, tree };
+}
+/** Refuse what would make the copy differ from the commit, or let a check reach out of it by following a link. */
+async function refuseOddEntries(session, dir) {
+    const listed = await must(session, dir, ['ls-tree', '-r', '-z', 'HEAD'], 'Git could not list the commit.');
+    for (const line of listed.split('\0').filter(Boolean)) {
+        const tab = line.indexOf('\t');
+        const [mode] = line.slice(0, tab).split(' ');
+        const name = line.slice(tab + 1);
+        if (mode === '160000')
+            refuse(`The gate does not support submodules, and ${name} is one.`);
+        if (path.basename(name) === '.gitattributes' && /\bfilter=lfs\b/.test(readInside(dir, name).toString('utf8')))
+            refuse('The gate does not support files kept in Git LFS.');
+        if (mode === '120000') {
+            const target = path.resolve(path.dirname(path.join(dir, name)), fs.readlinkSync(path.join(dir, name)));
+            let real = target;
+            try {
+                real = canonicalPath(path.join(dir, name));
+            }
+            catch { /* a link to nothing */ }
+            if (!inside(target, dir) || !inside(real, dir))
+                refuse(`The link ${name} leads out of the project, so a check could change files outside it.`);
+        }
+    }
+}
+export async function takeSnapshot(session, folder) {
+    const { commit, tree } = await cleanCommit(session, folder);
+    const dir = path.join(session.scratch, 'src');
+    await must(session, session.scratch, ['clone', '-q', '--no-local', '--no-checkout', folder, dir], 'The commit could not be copied.');
+    await must(session, dir, ['checkout', '-q', '--detach', commit], 'The commit could not be checked out.');
+    const at = await must(session, dir, ['rev-parse', 'HEAD', 'HEAD^{tree}'], 'The copy could not be read.');
+    const changed = await must(session, dir, ['status', '--porcelain', '--untracked-files=all'], 'The copy could not be read.');
+    if (at.trim() !== `${commit}\n${tree}` || changed.trim() !== '')
+        refuse('The copy does not match the commit.');
+    // The copy must not be able to push to, or fetch from, the folder it came from.
+    await must(session, dir, ['remote', 'remove', 'origin'], 'The copy could not be cut off from the folder.');
+    await refuseOddEntries(session, dir);
+    return { dir, commit, tree };
+}
+/** A fresh copy of the prepared snapshot, for one check. */
+export async function copyOf(session, snapshot, name) {
+    const dir = session.folder(name);
+    const ran = await session.run(['cp', '-a', '--reflink=auto', `${snapshot.dir}/.`, dir], session.scratch, GIT_SECONDS);
+    if (ran.ended.kind !== 'exit' || ran.ended.code !== 0)
+        refuse('The project could not be copied for a check.');
+    return dir;
+}
+/** Plant a fault in a copy and commit it there, so a tool that reads the commit sees it too. False when the patch does not fit. */
+export async function plant(session, dir, patchText, name) {
+    const file = path.join(session.scratch, `${name}.patch`);
+    fs.writeFileSync(file, patchText, { mode: 0o600 });
+    await git(session, dir, ['update-index', '-q', '--refresh']);
+    if ((await git(session, dir, ['apply', '--index', '--whitespace=nowarn', file])) === null)
+        return false;
+    return (await git(session, dir, [...WHO, 'commit', '-q', '-m', 'planted fault'])) !== null;
+}

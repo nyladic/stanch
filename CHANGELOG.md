@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. Early and Linux only: `stanch gate <dir> --policy FILE` runs your own release checks on one exact commit and shows which release areas passed, failed or were not checked. Why: a review by AI is an opinion, and a release needs checks that give the same answer twice and have shown that they can fail. It is the only command that runs your project's code.
+
 ## [0.4.0] - 2026-12-11
 
 1. Upgrading: finding decisions you made before this version, including `wont_fix`, were kept in `.stanch/state.json` and are no longer read, and they are not copied over. Findings you left alone can come back as new ones, so mark them again. A baseline saved before this version is not read either, so run `/stanch:check full` once. Why: a repository can ship that file, so Stanch cannot tell your decision from its content.

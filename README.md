@@ -72,7 +72,7 @@ This is a real recording on a test app with eight planted faults, with the waiti
 
 ## Status and limits
 
-1. Stanch reads project files and git history. It cannot inspect your running app's settings or environment. It does not run or attack your app.
+1. Stanch reads project files and git history. It cannot inspect your running app's settings or environment. It does not attack your app, and runs its code only if you type [`stanch gate`](docs/reference.md#the-release-gate).
 2. Stanch can review 14 languages, and 8 are tested. See the [language table](docs/languages.md) for coverage.
 3. On 8 test apps we made ourselves, a full check caught about 9 of every 10 planted bugs. Real bugs are harder to find, and we have not measured real apps yet. See [the results](docs/results.md).
 4. A go means the check finished without a blocker. AI review can miss things and can be wrong.

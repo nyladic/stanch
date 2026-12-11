@@ -80,6 +80,10 @@ async function route(args: string[]): Promise<number> {
       const { runFix } = await import('./fix.js');
       return runFix(cmd, rest);
     }
+    case 'gate': {
+      const { gate } = await import('./gate.js');
+      return gate(rest);
+    }
     case 'help':
     case '-h':
     case '--help':

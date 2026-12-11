@@ -25,6 +25,12 @@ const COMMANDS = [
     { name: 'fix-prepare', args: '<dir> <id>', does: 'make a branch and worktree for one fix', about: 'Makes a branch and a worktree for one finding, and records which files the fix may touch.', example: 'stanch fix-prepare . S-001', exits: FIX_EXITS },
     { name: 'fix-finish', args: '<dir> <id>', does: 'commit the fix and scan again', about: 'Checks the change against the allowed files, commits it on the fix branch and scans again.', example: 'stanch fix-finish . S-001', exits: FIX_EXITS },
     { name: 'fix-verify', args: '<dir> <id>', does: 'mark the fix verified if a fresh check proves it', about: 'Reads the fresh check of the fix and marks the finding verified only when that check proves it.', example: 'stanch fix-verify . S-001', exits: FIX_EXITS },
+    {
+        name: 'gate', args: '<dir> --policy FILE', does: 'run your own release checks on one commit',
+        about: 'Copies the commit, runs the checks your policy file names, and shows which release areas passed, failed or were not checked. It runs your project\'s code, and no other Stanch command does. Linux only for now, and early.',
+        options: [['--policy FILE', 'your checks, kept in a file outside the project']],
+        example: 'stanch gate . --policy ~/gates/shop.json', exits: [['0', 'every required area passed or was accepted'], ['1', 'a required area failed'], ['2', 'a required area was not checked'], ['3', 'the folder or the policy was refused']],
+    },
 ];
 const rowsFor = (names) => COMMANDS.filter((c) => names.includes(c.name)).map((c) => row(c.name, c.does));
 export const isCommand = (name) => COMMANDS.some((c) => c.name === name);
@@ -35,11 +41,11 @@ export const guideScreen = () => ({
         [bold('A launch check for apps built with AI.'), text('Stanch looks for leaked keys, open databases, unchecked admin routes and broken customer flows, and explains them plainly.')],
         [text('In Claude Code, run /stanch:check.')],
         [heading('In Claude Code'), row('/stanch:check', 'check the app before you launch it'), row('/stanch:done', 'list what the app should do, and check it is connected'), row('/stanch:fix ID', 'fix one finding on its own branch'), row('/stanch:status', 'count the findings and name the next one'), row('/stanch:report', 'show the last verdict and report')],
-        [heading('In a terminal (no model call)'), ...rowsFor(['scan', 'report', 'status'])],
+        [heading('In a terminal (no model call)'), ...rowsFor(['scan', 'report', 'status', 'gate'])],
         [heading('Used by the plugin (no model call)'), ...rowsFor(['shards', 'progress', 'checklist', 'reported', 'fix-prepare', 'fix-finish', 'fix-verify'])],
         [heading('Options'), row('-h, --help', 'this guide, or one command after its name'), row('--version', 'the version that is running')],
         [heading('Environment'), row('STANCH_STATE_DIR', 'where Stanch keeps its memory of findings'), row('NO_COLOR', 'set it to turn colour off')],
-        [heading('Exit codes'), row('0', 'it worked'), row('1', 'a check found a problem'), row('2', 'a usage error, or the command could not finish'), row('3', 'Stanch refused to fix this finding')],
+        [heading('Exit codes'), row('0', 'it worked'), row('1', 'a check found a problem'), row('2', 'a usage error, or the command could not finish'), row('3', 'Stanch refused, as it does for a secret')],
         [text('See one command with stanch help scan.')],
     ],
 });

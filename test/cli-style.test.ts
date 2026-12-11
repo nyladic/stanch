@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commandScreen, guideScreen } from '../src/cli/help.js';
+import { AREAS, REQUIRED_AREAS } from '../src/gate/areas.js';
+import { gateScreen } from '../src/gate/screen.js';
 import { outcomeScreen, preparedScreen, reportScreen, scanScreen, shardsScreen, statusScreen } from '../src/cli/screens.js';
 import { draw, lookOf, showError, type Screen } from '../src/cli/ui.js';
 import { stanchVersion } from '../src/version.js';
@@ -20,7 +22,18 @@ const ESTIMATE: Raw = { files: 42, subagents: 8, minutes: [4, 15], costUsd: [2.4
 const mapOf = (recheck?: Raw, estimate: Raw = ESTIMATE): Raw => ({ scopePlan: { recheck }, estimate });
 const stored = (o: Raw = {}): Raw => ({ id: 'S-001', status: 'open', severity: 'high', title: 'Admin route has no login check', file: 'app/admin/route.ts', line: 4, check: 'auth.admin', ...o });
 
+const gateRecord = (result: string, over: Raw = {}): Raw => ({
+  project: 'shop', commit: 'abc123456789', result, accepted: [{ area: 'release-gate', reason: 'I read the review myself.', until: '2027-01-15' }],
+  areas: AREAS.map((area) => ({ area, required: REQUIRED_AREAS.some((name) => name === area), checks: ['tests'], status: 'passed', why: '', ...over[area] })),
+  checks: [{ id: 'tests', outcome: 'passed', reason: '', limits: 'Only what the tests cover.' }, ...(over.checks ?? [])],
+});
+const NOT_READ: Raw = { 'release-gate': { status: 'not checked', checks: [], why: 'The independent review and GitHub checks are not read yet' }, evidence: { checks: [] } };
+
 const SCREENS: Record<string, Screen> = {
+  'help-gate': commandScreen('gate'),
+  'gate-passed': gateScreen(gateRecord('passed', NOT_READ), '/home/me/.local/state/stanch/0123456789abcdef/gate/run'),
+  'gate-failed': gateScreen(gateRecord('failed', { ...NOT_READ, database: { status: 'not applicable', checks: [], why: 'It keeps none.' }, concurrency: { status: 'failed', checks: ['races'], why: 'races failed with exit code 66' }, checks: [{ id: 'races', outcome: 'failed', reason: 'failed with exit code 66', limits: 'Only races the tests reach.', log: { file: 'races.log' } }] }), '/home/me/.local/state/stanch/0123456789abcdef/gate/run'),
+  'gate-incomplete': gateScreen(gateRecord('incomplete', { ...NOT_READ, security: { status: 'not checked', checks: [], why: 'No check covers it' } }), ''),
   help: guideScreen(),
   'help-scan': commandScreen('scan'),
   'help-fix-prepare': commandScreen('fix-prepare'),

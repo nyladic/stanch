@@ -116,6 +116,9 @@ test('no source file outside fsutil reads a repository file directly', () => {
     'src/exec.ts', // finds programs on PATH, and the .git marker of a linked worktree
     'src/state-dir.ts', // the user's own state folder, never the repository
     'src/hooks/done-gate.ts', // reads its own stdin
+    'src/gate/policy.ts', // the owner's policy, refused when it is inside the repository
+    'src/gate/session.ts', // hashes the programs it starts, which are never in the repository
+    'src/gate/record.ts', // its own code and its own logs in the state folder
   ]);
   const files: string[] = [];
   const walk = (d: string): void => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (r.endsWith('.ts')) files.push(r); } };

@@ -17,6 +17,7 @@ In Claude Code, run /stanch:check.
 [2mscan        [0mread the project and plan the AI review
 [2mreport      [0mwrite the report and show the verdict
 [2mstatus      [0mcount the findings and name the next one
+[2mgate        [0mrun your own release checks on one commit
 
 [1;38;5;63mUsed by the plugin (no model call)[0m
 [2mshards       [0mlist review files that are missing
@@ -39,6 +40,6 @@ In Claude Code, run /stanch:check.
 [2m0           [0mit worked
 [2m1           [0ma check found a problem
 [2m2           [0ma usage error, or the command could not finish
-[2m3           [0mStanch refused to fix this finding
+[2m3           [0mStanch refused, as it does for a secret
 
 See one command with stanch help scan.
