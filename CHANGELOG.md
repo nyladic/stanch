@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+1. The offer to run the check for you now says "an AI app builder" instead of naming three products. Why: Stanch is for any AI-built app, and its text should not single out one maker.
+
 ## [0.5.0] - 2026-12-11
 
 1. Early and Linux only: `stanch gate <dir> --policy FILE` runs your own release checks on one exact commit and shows which release areas passed, failed or were not checked. Why: a review by AI is an opinion, and a release needs checks that give the same answer twice and have shown that they can fail. It is the only command that runs your project's code.
