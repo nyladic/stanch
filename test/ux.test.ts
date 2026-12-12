@@ -73,7 +73,7 @@ test('the report and docs show ids as typed and say lowercase works', () => {
 const HELP_LINES = [
   'Stanch is free and runs on your own Claude. Most of this you can fix yourself, and /stanch:fix helps.',
   'Stuck on anything, a key to rotate, a dashboard setting, a fix that will not pass? Write to hello@nyladic.com. A person reads every message and replies within two days.',
-  'Built your app in Lovable, Bolt or v0 and cannot run plugins? Send us the repository link and we will run the check for you.',
+  'Built your app with an AI app builder and cannot run plugins? Send us the repository link and we will run the check for you.',
 ];
 test('help wording is exact in the render, the README and the reference, with no prices', async () => {
   const { HELP } = await import('../src/config.js');
