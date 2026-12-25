@@ -17,7 +17,7 @@ import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { asText, ownGet } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
-import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
+import { capNonProductionPath, capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import type { AiFinding, Judged, MapClaim } from './ai-rules.js';
 import type { StoredFinding, PathHash, Carried, ChecklistFile, ChecklistItem, ClaimAnswer, Coverage, CoverageRow, EstimateRecord, Finding, FullRunBaseline, JudgedClaim, RecheckPlan, RecheckView, ReportInput, ReportMeta, RunView, Status } from '../types.js';
 import fs from 'node:fs';
@@ -347,7 +347,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
     fixed: answered.fixed,
     gaps: joinGaps(partialGaps, notes, answerGaps),
     finished: shape.status !== 'partial',
-    findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic),
+    findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic).map(capNonProductionPath),
     outcomes: claims,
     covered: scope,
     scope,

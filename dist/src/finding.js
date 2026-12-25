@@ -18,5 +18,14 @@ const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|examples?|mocks?|
 const TEST_FILE = /\.(test|spec)\.[a-z]+$/i;
 const OTHER_TEST_FILE = /(?:_test\.(?:go|py|rb|exs|dart)|_spec\.rb)$|(?:^|\/)test_[^/]+\.py$|[a-z0-9]Tests?\.(?:java|kt|cs|swift)$/;
 export const isTestPath = (rel) => TEST_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel);
+/**
+ * Files that exist for development and are not run in production: seeders and seed data, factories, demo data and local-only compose files.
+ * Test and fixture paths come from isTestPath. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
+ * A compose file named for production (prod, production) is deploy config and stays in scope.
+ */
+const DEV_ONLY_DIR = /(^|\/)(seeds?|seeders?|factories|__fixtures__|\.devcontainer)\//i;
+const DEV_ONLY_FILE = /(^|\/)(seeds?|seeders?)\.[a-z]+$|(^|\/)[A-Za-z]*Seeder\.[a-z]+$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/i;
+const PRODUCTION_NAME = /prod/i;
+export const isNonProductionPath = (rel) => isTestPath(rel) || ((DEV_ONLY_DIR.test(rel) || DEV_ONLY_FILE.test(rel)) && !PRODUCTION_NAME.test(rel.split('/').pop() ?? ''));
 export const isExampleFile = (rel) => /(^|\/)\.env\.[a-z.]*(example|sample|template|dist)$|\.(example|sample|template)$/i.test(rel);
 export const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;

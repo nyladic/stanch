@@ -48,6 +48,21 @@ const MANIFEST_LOCKS: ReadonlyMap<string, readonly string[]> = new Map([
 const folderOf = (rel: string): string => rel.split('/').slice(0, -1).join('/');
 const orList = (names: readonly string[]): string => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`);
 
+/** Whether a manifest lists packages (so a missing lockfile leaves real versions unpinned). A manifest that cannot be read or parsed counts as listing some: the answer fails closed. */
+function declaresDependencies(text: string | undefined, name: string): boolean {
+  if (text === undefined) return true;
+  if (name === 'package.json' || name === 'composer.json') {
+    let doc: unknown;
+    try { doc = parseJson(text); } catch { return true; }
+    if (!isRecord(doc)) return true;
+    const keys = name === 'package.json' ? ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] : ['require', 'require-dev'];
+    return keys.some((key) => { const section = doc[key]; return isRecord(section) && Object.keys(section).some((pkg) => pkg !== 'php' && !pkg.startsWith('ext-') && !pkg.startsWith('lib-')); });
+  }
+  if (name === 'Gemfile') return /^\s*gem\s+['"]/m.test(text);
+  if (name === 'Cargo.toml') return /^\[(?:dev-|build-)?dependencies\]\s*(?:#[^\n]*\s*)*[A-Za-z0-9_-]+\s*=/m.test(text) || /^\[(?:dev-|build-)?dependencies\.[^\]]+\]/m.test(text);
+  return true;
+}
+
 const WRAPPER_GRADLE = /^(.*\/)?android\/(app\/)?build\.gradle(\.kts)?$/;
 const BY_HAND_CHECK = 'dependency_advisory_by_hand';
 
@@ -281,17 +296,26 @@ function markNotApplicable(ctx: Ctx): void {
   (ctx.notApplicable ??= []).push({ check: CHECK, why: NOT_APPLICABLE_NOTE });
 }
 
+/** A manifest that lists packages but has no lockfile is a finding as well as a not-run note: the versions are unpinned, so a later install can pull a different or a hijacked release. */
+function noLockfileFindings(ctx: Ctx, unlocked: readonly { rel: string }[]): Finding[] {
+  return unlocked.filter(({ rel }) => declaresDependencies(ctx.byRel.get(rel)?.text, base(rel))).map(({ rel }) => mk(ctx, {
+    check: 'config.no_lockfile', resource: rel, severity: 'medium', confidence: 'certain', file: rel, line: 1,
+    title: `No lockfile for ${rel}, so the versions of your dependencies are not pinned and could not be checked`, evidence: `${rel} lists dependencies and no ${orList(MANIFEST_LOCKS.get(base(rel)) ?? [])} sits beside it or above it`,
+    fix: `Install your dependencies once, commit the lockfile (${(MANIFEST_LOCKS.get(base(rel)) ?? [])[0] ?? 'the lockfile'}), and scan again.` }));
+}
+
 export function advisories(ctx: Ctx): Finding[] {
   // No package.json means there is no dependency list to audit: not applicable, which is different from skipped.
   const all = unlockedManifests(ctx.allPaths, wrapperGradle(ctx));
   const unlocked = all.filter((entry) => !entry.byHand);
   if (!ctx.byRel.has('package.json') && !unlocked.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)) || rel === SHRINKWRAP_NAME)) { markNotApplicable(ctx); return []; }
+  const noLock = noLockfileFindings(ctx, unlocked);
   if (ctx.opts.audit === false) {
     ctx.tools['npmAudit'] = 'skipped: disabled';
     ctx.tools['osvScanner'] = 'skipped: disabled';
     if (ctx.allPaths.some((rel) => TRIVY_FILES.has(base(rel)))) ctx.tools['trivy'] = 'skipped: disabled';
     ctx.notRun.push({ check: CHECK, why: 'dependency advisories disabled (--no-audit)' });
-    return [];
+    return noLock;
   }
   for (const { why } of all.filter((entry) => entry.byHand)) (ctx.notApplicable ??= []).push({ check: BY_HAND_CHECK, why });
   const lockfiles = ctx.allPaths.filter((rel) => LOCKFILES.has(base(rel)));
@@ -300,10 +324,10 @@ export function advisories(ctx: Ctx): Finding[] {
   if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
     ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
     for (const { why } of unlocked) ctx.notRun.push({ check: CHECK, why });
-    return [];
+    return noLock;
   }
   for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) ctx.notRun.push({ check: CHECK, why });
-  const out: Finding[] = [];
+  const out: Finding[] = [...noLock];
   if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot) out.push(...npmAuditFindings(ctx));
   else ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
   const npmOk = ctx.tools['npmAudit'] === 'ran' || ctx.tools['npmAudit'] === 'snapshot';

@@ -16,7 +16,7 @@ import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { asText, ownGet } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
-import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
+import { capNonProductionPath, capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import fs from 'node:fs';
 import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline, COVERAGE_VERSION } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
@@ -277,7 +277,7 @@ function readShard(stanchDir, pass, shard, shardCount, currentFingerprint, run, 
         fixed: answered.fixed,
         gaps: joinGaps(partialGaps, notes, answerGaps),
         finished: shape.status !== 'partial',
-        findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic),
+        findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic).map(capNonProductionPath),
         outcomes: claims,
         covered: scope,
         scope,

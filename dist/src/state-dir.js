@@ -39,6 +39,50 @@ function privateToUser(dir) {
     const st = fs.statSync(dir);
     return st.uid === uid() && (st.mode & OTHERS_WRITE) === 0;
 }
+function readText(file) { try {
+    return fs.readFileSync(file, 'utf8');
+}
+catch {
+    return undefined;
+} }
+function namespaceInfo() {
+    if (process.platform !== 'linux')
+        return {};
+    const overflow = Number(readText('/proc/sys/kernel/overflowuid')?.trim());
+    const info = {};
+    if (Number.isInteger(overflow))
+        info.overflowUid = overflow;
+    const map = readText('/proc/self/uid_map');
+    if (map !== undefined)
+        info.uidMap = map;
+    return info;
+}
+/** True when the uid map (lines of `inside outside count`) shows this id as one of its own. A line that does not parse makes the whole map unreadable (undefined). */
+function mapsUid(uidMap, id) {
+    let mapped = false;
+    for (const line of uidMap.split('\n').filter((l) => l.trim() !== '')) {
+        const parts = line.trim().split(/\s+/).map(Number);
+        if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n) || n < 0))
+            return undefined;
+        const [inside = 0, , count = 0] = parts;
+        if (id >= inside && id < inside + count)
+            mapped = true;
+    }
+    return mapped;
+}
+/**
+ * Who may own a folder on the way to the state folder: this user, root, or, inside a sandbox (bubblewrap, a user namespace), the
+ * overflow user "nobody" that every owner the sandbox cannot map shows as, root-owned system folders included. The sandbox cannot say
+ * which unmapped owner it is, so that case is accepted only when the id really is the unmapped overflow id (never a mapped account such as the host's own nobody)
+ * and the folder cannot be written by group or others. The state folder and its project folder still must be this user's.
+ */
+export function ownerAllowed(st, self, ns) {
+    if (st.uid === self || st.uid === 0)
+        return true;
+    if (ns.overflowUid === undefined || ns.uidMap === undefined || st.uid !== ns.overflowUid)
+        return false;
+    return mapsUid(ns.uidMap, st.uid) === false && (st.mode & 0o022) === 0;
+}
 /** Another user who can write to a folder on the way to the state folder can rename it away and put their own in its place, unless the folder is sticky. Root and this user are the only trusted owners. */
 function ancestorUnsafe(abs) {
     if (process.platform === 'win32')
@@ -46,7 +90,7 @@ function ancestorUnsafe(abs) {
     let cur = path.dirname(abs);
     for (;;) {
         const st = fs.statSync(cur);
-        if ((st.uid !== uid() && st.uid !== 0) || ((st.mode & OTHERS_WRITE) !== 0 && (st.mode & 0o1000) === 0))
+        if (!ownerAllowed(st, uid(), namespaceInfo()) || ((st.mode & OTHERS_WRITE) !== 0 && (st.mode & 0o1000) === 0))
             return cur;
         const up = path.dirname(cur);
         if (up === cur)
