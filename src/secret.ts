@@ -3,6 +3,7 @@
 // credential-named key/value pairs in any common syntax. A placeholder is an exact known form, never a substring.
 import { MASKING } from './config.js';
 import { asText } from './text.js';
+import { CODE_EXTENSIONS } from './langs.js';
 
 /** Whole words in a key that mark it as a credential. */
 const CREDENTIAL_WORDS: ReadonlySet<string> = new Set(['password', 'passwd', 'pwd', 'pw', 'pass', 'passphrase', 'secret', 'token', 'apikey', 'privatekey', 'secretkey', 'accesskey', 'auth', 'credential']);
@@ -30,6 +31,10 @@ const KNOWN: [string, RegExp, boolean?][] = [
   ['github', /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g],
   ['aws', /\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g],
 ];
+
+/** A file name read as a key: "AuthController.php:47" has the credential word "auth" in it, but the number after it is a line (and column), never a secret. */
+const FILE_EXTENSIONS: ReadonlySet<string> = new Set([...CODE_EXTENSIONS, 'json', 'yml', 'yaml', 'toml', 'env', 'ini', 'conf', 'xml', 'html', 'md', 'sql', 'txt', 'gradle', 'plist', 'properties']);
+export const isFileName = (key: string): boolean => key.includes('.') && FILE_EXTENSIONS.has(key.slice(key.lastIndexOf('.') + 1).toLowerCase());
 
 // key, optional quotes (also JSON escaped inside a string), separator, then a quoted value of any length or a bare one.
 // Quoted values are escape-aware: inside them \" and \' never end the value, only the first unescaped matching quote does
@@ -124,7 +129,7 @@ export function sweepSecrets(text: unknown, onHit?: (label: string) => void): st
   while ((km = keys.exec(out))) {
     const [keyAll, q1 = '', key = '', q2 = '', sep = ''] = km;
     const resume = km.index + q1.length + key.length + q2.length + sep.length || km.index + 1;
-    if (!isCredentialKey(key)) { keys.lastIndex = resume; continue; }
+    if (!isCredentialKey(key) || isFileName(key)) { keys.lastIndex = resume; continue; }
     values.lastIndex = km.index + keyAll.length;
     const m = values.exec(out);
     if (!m) { keys.lastIndex = km.index + 1; continue; }

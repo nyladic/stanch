@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as stateDirModule from '../src/state-dir.js';
 import { spawnSync } from 'node:child_process';
-import { ROOT, BUILT } from './helpers.js';
+import { ROOT, BUILT, tempDirIn } from './helpers.js';
 
 // Inside bubblewrap (a user namespace) a folder owned by a user the namespace does not map shows as the overflow user,
 // "nobody" (65534). Root-owned system folders look like that. The ancestor check must accept that one case and nothing wider.
@@ -56,7 +56,7 @@ const hasBwrap = spawnSync('bwrap', ['--version'], { stdio: 'ignore' }).status =
 const stickyTmp = process.platform === 'linux' && (() => { try { return (fs.statSync('/tmp').mode & 0o1000) !== 0; } catch { return false; } })();
 const SNIPPET = `import(${JSON.stringify(path.join(BUILT, 'src', 'state-dir.js'))}).then((m) => { try { console.log('OK ' + m.stateDir(process.argv[1])); } catch (e) { console.log('REFUSED ' + e.message); } });`;
 test('state folder in a real bubblewrap run: a sticky root-owned /tmp above it is accepted', { skip: (!hasBwrap && 'bwrap is not installed') || (!stickyTmp && '/tmp is not sticky here') }, () => {
-  const dir = fs.mkdtempSync('/tmp/stanch-bwrap-');
+  const dir = tempDirIn('/tmp', 'bwrap');
   try {
     const project = path.join(dir, 'project'); fs.mkdirSync(project);
     const r = spawnSync('bwrap', ['--unshare-user', '--bind', '/', '/', '--dev', '/dev', '--proc', '/proc', process.execPath, '-e', SNIPPET, project], { env: { ...process.env, STANCH_STATE_DIR: path.join(dir, 'state') }, encoding: 'utf8' });
