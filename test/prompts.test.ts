@@ -47,8 +47,8 @@ for (const pass of ['access', 'money-data', 'flows', 'logic', 'general']) {
     const t = rd(`agents/${pass}.md`);
     assert.match(t, /Safe by design: code that checks the environment and refuses or does nothing in production is not a production risk/);
     assert.match(t, /Report it only when the guard itself is wrong/);
-    assert.match(t, /hardcoded password in a seed or demo script, at its normal severity/);
-    assert.doesNotMatch(t, /exits when the environment is production|at most low, and only when the guard/, 'a guarded seed password is never downgraded');
+    assert.match(t, /concrete path to harm in production code/);
+    assert.doesNotMatch(t, /exits when the environment is production|at most low, and only when the guard/, 'a guard that works is still not downgraded by this line');
     assert.match(t, /Code that can run in production with no guard is still a finding/);
   });
 }
