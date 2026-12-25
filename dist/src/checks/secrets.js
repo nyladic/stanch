@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
-import { keyStructure } from '../key-structure.js';
+import { keyStructure, pemStructures } from '../key-structure.js';
 import { envLineHit } from './envfiles.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -22,9 +22,11 @@ const HISTORY_WEAK_DOC_FILE = /\.(md|mdx|txt)$/i;
 const NOT_A_CREDENTIAL_NAME = /(?:_|\b)(?:name|label|type|path|url|file|dir|header|prefix|field|column|id)$/i;
 const NOT_A_CREDENTIAL_VALUE_START = /^(https?:|\/|\.)/;
 const SERVICE_ROLE_JWT_TYPE = 'supabase_service_role_jwt';
+const PEM_TYPE = 'private_key';
 const FIX_ROTATE = 'Rotate this key now, move it to a server-only environment variable, and keep it out of the repository.';
 const FIX_MOVE_TO_ENV = 'Move the secret to an environment variable and rotate it.';
 const SECRETS_PYTHON_EXTENSION = '.py';
+const NO_PEM = new Map();
 export const id = 'secrets';
 /** True when idx sits inside an open '...', "..." or `...` string on this line. */
 function inString(line, idx) {
@@ -67,15 +69,15 @@ function placeReason(site) {
     return site.isDocFile ? 'in a documentation file' : '';
 }
 /**
- * The one place a key match is made low confidence. A made-up structure caps it at low. A place where examples live (test, fixture, example or
- * documentation file) caps it at medium and never leaves it critical. Either way the confidence is likely and the title says why.
- * A key of valid structure in real source is returned unchanged.
+ * The one place a key match is made low confidence, and only an invalid structure does it: the severity is capped at low, the confidence is likely and
+ * the title says why. A key of valid structure keeps its severity wherever it sits, because a real key pasted into a test is still leaked (spec section 10, D4);
+ * a place where examples live (test, fixture, example or documentation file) only adds a note to the title.
  */
 function qualify(finding, structure, place) {
-    const reasons = [...(structure.ok ? [] : [`invalid key structure: ${structure.why}`]), ...(place ? [place] : [])];
-    if (!reasons.length)
-        return finding;
-    return { ...finding, severity: capSeverity(finding.severity, structure.ok ? 'medium' : 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})` };
+    if (structure.ok)
+        return place ? { ...finding, title: `${finding.title} (found ${place})` } : finding;
+    const reasons = [`invalid key structure: ${structure.why}`, ...(place ? [place] : [])];
+    return { ...finding, severity: capSeverity(finding.severity, 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})` };
 }
 function serviceRoleEnvFinding(state, site, envName) {
     if (state.browserSeen.has(site.file.rel))
@@ -100,7 +102,8 @@ function hitFinding(state, site, hit) {
     const found = rawHitFinding(state, site, hit);
     if (!found || found.noted === true || hit.kind === 'test')
         return found;
-    return qualify(found, keyStructure(hit.type, hit.value), placeReason(site));
+    const structure = hit.type === PEM_TYPE ? (site.pem.get(site.lineNumber) ?? VALID) : keyStructure(hit.type, hit.value);
+    return qualify(found, structure, placeReason(site));
 }
 function rawHitFinding(state, site, hit) {
     const { ctx } = state;
@@ -275,13 +278,14 @@ function scanFile(state, file) {
     const inTestPath = isTestPath(file.rel);
     const isTestFile = inTestPath || isExampleFile(file.rel);
     const isDocFile = DOC_FILE.test(file.rel);
+    const pem = file.text.includes('PRIVATE KEY') ? pemStructures(file.text) : NO_PEM;
     registerPrivateKeys(state.ctx, file);
     registerFileSecrets(state.ctx, file);
     const out = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
     // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
-    const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile }, isDocFile)));
+    const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem }, isDocFile)));
     const found = new Set(raw.map((g) => `${g.check}|${g.resource}|${g.line}`));
-    const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile }, isDocFile)));
+    const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem }, isDocFile)));
     out.push(...raw, ...viaPairs.filter((g) => !found.has(`${g.check}|${g.resource}|${g.line}`)));
     if (!isTestFile && !isDocFile)
         out.push(...namedWebhookFindings(state.ctx, file));

@@ -69,3 +69,40 @@ export function keyStructure(type, value) {
         return { ok: false, why: 'its characters are too regular for a random key' };
     return OK;
 }
+// ---- PEM private key blocks
+// The header alone proves nothing: a test that pastes "-----BEGIN PRIVATE KEY-----\nMIIEabc" is not a key. A real block is the header, base64 lines
+// and the END line with the same label. The gitleaks private-key rule asks for at least 64 characters of body and the closing KEY----- line:
+// https://github.com/gitleaks/gitleaks/blob/master/cmd/generate/config/rules/privatekey.go
+// The shortest real body is an Ed25519 key in PKCS#8, 64 base64 characters, so 64 is the minimum here too.
+const PEM_HEADER = /-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----/g;
+const PEM_BODY_MIN = 64;
+const PEM_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** An RFC 1421 header line of an encrypted block (Proc-Type: 4,ENCRYPTED), not part of the body. */
+const PEM_FIELD_LINE = /^[A-Za-z][A-Za-z-]*: .*$/;
+/** The text a source file puts around a block: escaped newlines, quotes, commas and line continuations are not part of the body, and neither is a spaced join (" + "). */
+const SOURCE_PUNCTUATION = /\\[nr]|["'`,\\]/g;
+const SPACED_JOIN = /\s+\+\s+/g;
+function pemBody(body) {
+    const lines = body.split(/\r?\n|\\r?\\n/).map((line) => line.replace(SOURCE_PUNCTUATION, '').replace(SPACED_JOIN, '').trim()).filter((line) => line !== '' && !PEM_FIELD_LINE.test(line));
+    const joined = lines.join('');
+    if (joined.length < PEM_BODY_MIN)
+        return { ok: false, why: `the body between BEGIN and END is ${joined.length} characters, a real private key has at least ${PEM_BODY_MIN}` };
+    if (!lines.every((line) => PEM_BASE64.test(line)))
+        return { ok: false, why: 'the body is not base64' };
+    return OK;
+}
+/** The structure of every private key block in a file, by the 1-based line of its BEGIN line. A block with no matching END line before the next BEGIN or the end of the file is invalid. */
+export function pemStructures(text) {
+    const out = new Map();
+    for (const match of text.matchAll(PEM_HEADER)) {
+        const line = text.slice(0, match.index).split('\n').length;
+        const from = match.index + match[0].length;
+        const end = text.indexOf(`-----END ${match[1] ?? ''}PRIVATE KEY-----`, from);
+        const next = text.indexOf('-----BEGIN ', from);
+        if (end === -1 || (next !== -1 && next < end))
+            out.set(line, { ok: false, why: 'there is no matching END line' });
+        else
+            out.set(line, pemBody(text.slice(from, end)));
+    }
+    return out;
+}

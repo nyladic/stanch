@@ -3,7 +3,7 @@ import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import type { Ctx, Finding, KeyKind, Severity, SrcFile } from '../types.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
-import { keyStructure, type Structure } from '../key-structure.js';
+import { keyStructure, pemStructures, type Structure } from '../key-structure.js';
 import { envLineHit } from './envfiles.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -36,11 +36,15 @@ const NOT_A_CREDENTIAL_VALUE_START = /^(https?:|\/|\.)/;
 
 const SERVICE_ROLE_JWT_TYPE = 'supabase_service_role_jwt';
 
+const PEM_TYPE = 'private_key';
+
 const FIX_ROTATE = 'Rotate this key now, move it to a server-only environment variable, and keep it out of the repository.';
 
 const FIX_MOVE_TO_ENV = 'Move the secret to an environment variable and rotate it.';
 
 const SECRETS_PYTHON_EXTENSION = '.py';
+
+const NO_PEM: ReadonlyMap<number, Structure> = new Map();
 
 export const id = 'secrets';
 
@@ -75,7 +79,7 @@ export function matchLine(line: string): KeyHit[] {
 /** What the scan has seen so far, shared across files. */
 interface ScanState { ctx: Ctx; treeValues: Set<string>; browserSeen: Set<string> }
 /** `isTestFile` is a test path or an example file; `inTestPath` is a test path only. */
-interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean; isDocFile: boolean }
+interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean; isDocFile: boolean; pem: ReadonlyMap<number, Structure> }
 
 const severityOf = (type: string): Severity => KEY_SEVERITY[type] ?? DEFAULT_KEY_SEVERITY;
 
@@ -91,14 +95,14 @@ function placeReason(site: { inTestPath: boolean; isTestFile: boolean; isDocFile
 }
 
 /**
- * The one place a key match is made low confidence. A made-up structure caps it at low. A place where examples live (test, fixture, example or
- * documentation file) caps it at medium and never leaves it critical. Either way the confidence is likely and the title says why.
- * A key of valid structure in real source is returned unchanged.
+ * The one place a key match is made low confidence, and only an invalid structure does it: the severity is capped at low, the confidence is likely and
+ * the title says why. A key of valid structure keeps its severity wherever it sits, because a real key pasted into a test is still leaked (spec section 10, D4);
+ * a place where examples live (test, fixture, example or documentation file) only adds a note to the title.
  */
 function qualify(finding: Finding, structure: Structure, place: string): Finding {
-  const reasons = [...(structure.ok ? [] : [`invalid key structure: ${structure.why}`]), ...(place ? [place] : [])];
-  if (!reasons.length) return finding;
-  return { ...finding, severity: capSeverity(finding.severity, structure.ok ? 'medium' : 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})` };
+  if (structure.ok) return place ? { ...finding, title: `${finding.title} (found ${place})` } : finding;
+  const reasons = [`invalid key structure: ${structure.why}`, ...(place ? [place] : [])];
+  return { ...finding, severity: capSeverity(finding.severity, 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})` };
 }
 
 function serviceRoleEnvFinding(state: ScanState, site: LineSite, envName: string): Finding[] {
@@ -125,7 +129,8 @@ function webhookFinding(ctx: Ctx, site: LineSite, hit: KeyHit, isTestKey: boolea
 function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | null {
   const found = rawHitFinding(state, site, hit);
   if (!found || found.noted === true || hit.kind === 'test') return found;
-  return qualify(found, keyStructure(hit.type, hit.value), placeReason(site));
+  const structure = hit.type === PEM_TYPE ? (site.pem.get(site.lineNumber) ?? VALID) : keyStructure(hit.type, hit.value);
+  return qualify(found, structure, placeReason(site));
 }
 
 function rawHitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | null {
@@ -286,13 +291,14 @@ function scanFile(state: ScanState, file: SrcFile): Finding[] {
   const inTestPath = isTestPath(file.rel);
   const isTestFile = inTestPath || isExampleFile(file.rel);
   const isDocFile = DOC_FILE.test(file.rel);
+  const pem = file.text.includes('PRIVATE KEY') ? pemStructures(file.text) : NO_PEM;
   registerPrivateKeys(state.ctx, file);
   registerFileSecrets(state.ctx, file);
   const out: Finding[] = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
   // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
-  const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile }, isDocFile)));
+  const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem }, isDocFile)));
   const found = new Set(raw.map((g) => `${g.check}|${g.resource}|${g.line}`));
-  const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile }, isDocFile)));
+  const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem }, isDocFile)));
   out.push(...raw, ...viaPairs.filter((g) => !found.has(`${g.check}|${g.resource}|${g.line}`)));
   if (!isTestFile && !isDocFile) out.push(...namedWebhookFindings(state.ctx, file));
   return out;

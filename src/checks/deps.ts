@@ -50,8 +50,7 @@ const orList = (names: readonly string[]): string => (names.length <= 1 ? names.
 
 const WRAPPER_GRADLE = /^(.*\/)?android\/(app\/)?build\.gradle(\.kts)?$/;
 const BY_HAND_CHECK = 'dependency_advisory_by_hand';
-/** A manifest with no lockfile: advisories were not looked up. A plain statement in `notApplicable`, so it is neither a pass (the check is not listed as run) nor a gap that makes the run unfinished. */
-const NO_LOCKFILE_CHECK = 'dependency_advisory_no_lockfile';
+
 
 /**
  * The Android wrapper Gradle file of a Flutter, React Native or Expo app: android/build.gradle or android/app/build.gradle (or .kts)
@@ -300,12 +299,10 @@ export function advisories(ctx: Ctx): Finding[] {
   const snapshot = auditSnapshotPath(ctx);
   if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
     ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
-    for (const { why } of unlocked) (ctx.notApplicable ??= []).push({ check: NO_LOCKFILE_CHECK, why });
-    // Nothing was looked up, so the check is not listed as run (buildEnvelope drops a check named in notApplicable from `checked`).
-    if (unlocked.length) (ctx.notApplicable ??= []).push({ check: CHECK, why: 'advisories were not checked because there is no lockfile' });
+    for (const { why } of unlocked) ctx.notRun.push({ check: CHECK, why });
     return [];
   }
-  for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) (ctx.notApplicable ??= []).push({ check: NO_LOCKFILE_CHECK, why });
+  for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) ctx.notRun.push({ check: CHECK, why });
   const out: Finding[] = [];
   if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot) out.push(...npmAuditFindings(ctx));
   else ctx.tools['npmAudit'] = 'skipped: no package-lock.json';

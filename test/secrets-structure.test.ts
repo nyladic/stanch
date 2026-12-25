@@ -154,6 +154,8 @@ const PEM_ROWS: Row[] = [
   { name: 'fixed long base64 body with a matching END, in a test file, stays critical with a note', file: 'tests/k.py', text: BLOCK, severity: 'critical', confidence: 'certain', title: [FOUND_TEST], notTitle: [LOW, STRUCT] },
   { name: 'fixed body with an RSA label and matching END', file: 'src/k.py', text: `${head('RSA ')}\n${FIXED_BODY}\n${foot('RSA ')}\n`, severity: 'critical', confidence: 'certain', title: [], notTitle: [LOW] },
   { name: 'valid block inside a quoted string with escaped newlines', file: 'src/k.py', text: `K = "${escaped(BLOCK)}"\n`, severity: 'critical', confidence: 'certain', title: [], notTitle: [LOW] },
+  { name: 'shortest real body: 64 base64 characters made of plus signs', file: 'src/k.py', text: `${head()}\n${Buffer.alloc(48, 0xfb).toString('base64')}\n${foot()}\n`, severity: 'critical', confidence: 'certain', title: [], notTitle: [LOW] },
+  { name: 'body joined from quoted pieces with plus signs', file: 'src/k.py', text: `K = "${head()}\\n" + "${FIXED_BODY.split('\n').slice(0, 3).join('\\n')}\\n" + "${foot()}"\n`, severity: 'critical', confidence: 'certain', title: [], notTitle: [LOW] },
   { name: 'encrypted block with Proc-Type and DEK-Info lines and a long body', file: 'src/k.py', text: `${head('RSA ')}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF0123456789ABCDEF\n\n${FIXED_BODY}\n${foot('RSA ')}\n`, severity: 'critical', confidence: 'certain', title: [], notTitle: [LOW] },
 ];
 for (const row of PEM_ROWS) {
