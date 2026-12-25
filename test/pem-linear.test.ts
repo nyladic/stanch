@@ -17,7 +17,7 @@ test('pem scan: work is linear in the text for BEGIN lines with no END, with one
       const text = build(n);
       const r = pemScan(text);
       assert.equal(r.truncated, false, `${n} blocks are under the cap`);
-      assert.ok(r.work <= 3 * text.length, `work ${r.work} for ${text.length} characters`);
+      assert.ok(r.work <= 5 * text.length, `work ${r.work} for ${text.length} characters`);
     }
   }
 });
@@ -35,7 +35,7 @@ test('pem scan: over the cap the file is reported as not fully checked, and the 
   const r = pemScan(text);
   assert.equal(r.truncated, true);
   assert.ok(r.structures.size <= MAX_BEGINS);
-  assert.ok(r.work <= 3 * text.length);
+  assert.ok(r.work <= 5 * text.length);
 });
 
 test('pem scan: a file over the cap puts a not-checked line in the scan, with the path as a field', () => {

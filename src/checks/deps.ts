@@ -189,7 +189,7 @@ function osvFinding(ctx: Ctx, pkg: OsvPackage, lockfile: string): Finding | null
 }
 
 function osvFindings(ctx: Ctx, lockfiles: string[]): Finding[] {
-  const notRun = (rel: string, message: string): number => ctx.notRun.push({ check: CHECK, why: `${rel}: ${message}` });
+  const notRun = (rel: string, message: string): number => ctx.notRun.push({ check: CHECK, why: `${rel}: ${message}`, file: rel });
   const scannable = lockfiles.filter((rel) => {
     if (base(rel) !== BUN_LOCKFILE) return true;
     notRun(rel, BUN_NOTE);
@@ -256,7 +256,7 @@ function parseTrivyReport(text: string): OsvPackage[] | null {
 }
 
 function trivyFindings(ctx: Ctx, files: string[]): Finding[] {
-  const notRun = (rel: string, message: string): number => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}` });
+  const notRun = (rel: string, message: string): number => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}`, file: rel });
   const roots = untrustedRoots(ctx.root);
   const trivy = emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN;
   if (runTool(trivy, ['--version'], roots, { cwd: ctx.root, timeout: OSV_VERSION_TIMEOUT_MS }).error) {
@@ -323,10 +323,10 @@ export function advisories(ctx: Ctx): Finding[] {
   const snapshot = auditSnapshotPath(ctx);
   if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
     ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
-    for (const { why } of unlocked) ctx.notRun.push({ check: CHECK, why });
+    for (const { rel, why } of unlocked) ctx.notRun.push({ check: CHECK, why, file: rel });
     return noLock;
   }
-  for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) ctx.notRun.push({ check: CHECK, why });
+  for (const { rel, why } of unlocked) if (!(rel === 'package.json' && snapshot)) ctx.notRun.push({ check: CHECK, why, file: rel });
   const out: Finding[] = [...noLock];
   if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot) out.push(...npmAuditFindings(ctx));
   else ctx.tools['npmAudit'] = 'skipped: no package-lock.json';

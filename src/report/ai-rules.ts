@@ -33,11 +33,11 @@ export function capUncitedPublic(g: AiFinding): AiFinding {
   return { ...g, severity: 'medium', evidence: `${g.evidence} (capped at medium: no why_not_public given)`.trim() };
 }
 
-// An AI finding in a seed, fixture, test or local-only file does not run in production, so it is at most low (the production-reach rule).
+// An AI finding in a test, spec, fixture or mock file does not run in production, so it is at most low (the production-reach rule). Seeds, factories and compose files keep their severity.
 // Scan findings are not touched: the secrets check already judges a live key in a test path by its own structure.
 export function capNonProductionPath(g: AiFinding): AiFinding {
   if (!isAiSourced(g) || !isNonProductionPath(g.file) || g.severity === 'low') return g;
-  return { ...g, severity: 'low', evidence: `${g.evidence} (capped at low: in a seed, fixture, test or local-only file)`.trim() };
+  return { ...g, severity: 'low', evidence: `${g.evidence} (capped at low: in a test, spec, fixture or mock file)`.trim() };
 }
 
 // A logic finding must carry a concrete failing scenario (`scenario`). The scenario is shown as evidence;

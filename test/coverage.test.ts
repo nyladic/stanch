@@ -62,7 +62,7 @@ test('coverage: dependency files appear with their outcome in the language row',
 test('coverage: a manifest path that contains ": " keeps its row, the path is carried as a field, not read back from the text', () => {
   const rel = 'we: ird/composer.json';
   const res = scan(repo({ 'a.php': '<?php\n', [rel]: '{"require":{"a/b":"1"}}\n' }), { audit: true, history: false, npmBin: '/nonexistent/npm', osvBin: '/nonexistent/osv' });
-  const note = res.scan.notRun.find((n) => n.check === 'config.dependency_advisory' && /there is no lockfile/.test(n.why));
+  const note = res.scan.notRun.find((n) => n.check === 'config.dependency_advisory' && n.why.includes('there is no lockfile'));
   assert.equal((note as { file?: string } | undefined)?.file, rel);
   assert.ok(row(res, 'PHP').ruleChecked.some((x: string) => x.startsWith(`${rel}: `)), JSON.stringify(row(res, 'PHP').ruleChecked));
 });

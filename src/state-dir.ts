@@ -64,13 +64,17 @@ const STICKY = 0o1000;
  * Who may own a folder on the way to the state folder: this user, root, or, inside a sandbox (bubblewrap, a user namespace), the
  * overflow user "nobody" that every owner the sandbox cannot map shows as, root-owned system folders included. The sandbox cannot say
  * which unmapped owner it is, so that case is accepted only when the id really is the unmapped overflow id (never a mapped account such as the host's own nobody)
- * and the folder cannot be written by group or others, unless it is sticky (/tmp, mode 1777). The state folder and its project folder still must be this user's.
+ * and the folder cannot be written by group or others, unless it is the top-level /tmp or /var/tmp with the sticky bit (mode 1777), whose entries other users cannot rename. The state folder and its project folder still must be this user's.
  */
-export function ownerAllowed(st: { uid: number; mode: number }, self: number | undefined, ns: UserNamespace): boolean {
+export function ownerAllowed(st: { uid: number; mode: number }, self: number | undefined, ns: UserNamespace, dir?: string): boolean {
   if (st.uid === self || st.uid === 0) return true;
   if (ns.overflowUid === undefined || ns.uidMap === undefined || st.uid !== ns.overflowUid) return false;
-  return mapsUid(ns.uidMap, st.uid) === false && ((st.mode & 0o022) === 0 || (st.mode & STICKY) !== 0);
+  if (mapsUid(ns.uidMap, st.uid) !== false) return false;
+  if ((st.mode & 0o022) === 0) return true;
+  // A group or world writable folder owned by an unmapped user is the standard sticky tmp only at these two places. The owner of any other sticky folder can still rename what is in it.
+  return (st.mode & STICKY) !== 0 && dir !== undefined && STICKY_TMP.has(dir);
 }
+const STICKY_TMP: ReadonlySet<string> = new Set(['/tmp', '/var/tmp']);
 
 /** Another user who can write to a folder on the way to the state folder can rename it away and put their own in its place, unless the folder is sticky. Root and this user are the only trusted owners. */
 function ancestorUnsafe(abs: string): string | null {
@@ -78,7 +82,7 @@ function ancestorUnsafe(abs: string): string | null {
   let cur = path.dirname(abs);
   for (;;) {
     const st = fs.statSync(cur);
-    if (!ownerAllowed(st, uid(), namespaceInfo()) || ((st.mode & OTHERS_WRITE) !== 0 && (st.mode & STICKY) === 0)) return cur;
+    if (!ownerAllowed(st, uid(), namespaceInfo(), cur) || ((st.mode & OTHERS_WRITE) !== 0 && (st.mode & STICKY) === 0)) return cur;
     const up = path.dirname(cur);
     if (up === cur) return null;
     cur = up;

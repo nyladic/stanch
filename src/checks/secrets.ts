@@ -3,7 +3,7 @@ import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import type { Ctx, Finding, KeyKind, Severity, SrcFile } from '../types.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
-import { keyStructure, pemStructures, type Structure } from '../key-structure.js';
+import { keyStructure, pemScan, PEM_MAX_BEGINS, type Structure } from '../key-structure.js';
 import { envLineHit } from './envfiles.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -291,7 +291,10 @@ function scanFile(state: ScanState, file: SrcFile): Finding[] {
   const inTestPath = isTestPath(file.rel);
   const isTestFile = inTestPath || isExampleFile(file.rel);
   const isDocFile = DOC_FILE.test(file.rel);
-  const pem = file.text.includes('PRIVATE KEY') ? pemStructures(file.text) : NO_PEM;
+  const scanned = file.text.includes('PRIVATE KEY') ? pemScan(file.text) : null;
+  const pem = scanned?.structures ?? NO_PEM;
+  // Blocks past the limit are not judged, so they keep their severity; the file is named as not fully checked, never passed as clean.
+  if (scanned?.truncated) state.ctx.notRun.push({ check: 'secrets.key_pattern', why: `${file.rel}: private key blocks not fully checked (more than ${PEM_MAX_BEGINS} BEGIN lines, the rest keep their severity)`, file: file.rel });
   registerPrivateKeys(state.ctx, file);
   registerFileSecrets(state.ctx, file);
   const out: Finding[] = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];

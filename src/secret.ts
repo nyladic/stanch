@@ -32,9 +32,12 @@ const KNOWN: [string, RegExp, boolean?][] = [
   ['aws', /\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g],
 ];
 
-/** A file name read as a key: "AuthController.php:47" has the credential word "auth" in it, but the number after it is a line (and column), never a secret. */
+/** A file name read as a key: "AuthController.php:47" has the credential word "auth" in it. Only a line reference after it (digits, or digits:digits, with a sentence's full stop after it) is not a secret; any other value under such a key is masked (auth.json, secret.env and password.txt are real Secret data keys). */
 const FILE_EXTENSIONS: ReadonlySet<string> = new Set([...CODE_EXTENSIONS, 'json', 'yml', 'yaml', 'toml', 'env', 'ini', 'conf', 'xml', 'html', 'md', 'sql', 'txt', 'gradle', 'plist', 'properties']);
 export const isFileName = (key: string): boolean => key.includes('.') && FILE_EXTENSIONS.has(key.slice(key.lastIndexOf('.') + 1).toLowerCase());
+const LINE_REFERENCE = /^\d+(?::\d+)?\.?$/;
+/** The one place that decides a value after a file-named key is not a secret: it is a line (and column) reference. */
+export const isLineReference = (key: string, value: string): boolean => isFileName(key) && LINE_REFERENCE.test(value);
 
 // key, optional quotes (also JSON escaped inside a string), separator, then a quoted value of any length or a bare one.
 // Quoted values are escape-aware: inside them \" and \' never end the value, only the first unescaped matching quote does
@@ -103,7 +106,8 @@ const parts = (k: string): string[] => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').
 /** Does this key name a credential, by whole word parts? */
 export function isCredentialKey(key: string): boolean {
   const p = parts(key);
-  if (p.some((x) => CREDENTIAL_WORDS.has(x))) return true;
+  // A plural names the same thing (credentials, secrets, tokens, passwords).
+  if (p.some((x) => CREDENTIAL_WORDS.has(x) || (x.endsWith('s') && CREDENTIAL_WORDS.has(x.slice(0, -1))))) return true;
   return CREDENTIAL_WORD_SEQUENCES.some((seq) => p.some((_, i) => seq.every((w, j) => p[i + j] === w)));
 }
 
@@ -129,7 +133,7 @@ export function sweepSecrets(text: unknown, onHit?: (label: string) => void): st
   while ((km = keys.exec(out))) {
     const [keyAll, q1 = '', key = '', q2 = '', sep = ''] = km;
     const resume = km.index + q1.length + key.length + q2.length + sep.length || km.index + 1;
-    if (!isCredentialKey(key) || isFileName(key)) { keys.lastIndex = resume; continue; }
+    if (!isCredentialKey(key)) { keys.lastIndex = resume; continue; }
     values.lastIndex = km.index + keyAll.length;
     const m = values.exec(out);
     if (!m) { keys.lastIndex = km.index + 1; continue; }
@@ -139,7 +143,7 @@ export function sweepSecrets(text: unknown, onHit?: (label: string) => void): st
     const bare = g['bare'];
     const open: [string, string, string, string | null] | null = g['aq'] ? ['\\', g['aq'], g['av'] ?? '', '\\'] : g['bq'] ? ['', g['bq'], g['bv'] ?? '', ''] : g['cq'] ? [g['ce'] ?? '', g['cq'], g['cv'] ?? '', null] : null;
     const v = tok ?? open?.[2] ?? bare ?? '';
-    if ((bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v)) { keys.lastIndex = resume; continue; }
+    if ((bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v) || isLineReference(key, v)) { keys.lastIndex = resume; continue; }
     hit(`${key} value`);
     const masked = maskValue(v);
     res += out.slice(at, km.index) + `${q1}${key}${q2}${sep}${open ? `${open[0]}${open[1]}${masked}${open[3] === null ? '' : `${open[3]}${open[1]}`}` : masked}`;

@@ -175,7 +175,7 @@ function osvFinding(ctx, pkg, lockfile) {
         title: `${pkg.name} ${pkg.version} has ${pkg.advisories.length} known ${pkg.advisories.length === 1 ? 'advisory' : 'advisories'}`, evidence: advisoryEvidence(pkg), evidenceMax: ADVISORY_EVIDENCE_MAX_LENGTH, fix: 'Upgrade to a patched version.' });
 }
 function osvFindings(ctx, lockfiles) {
-    const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: ${message}` });
+    const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: ${message}`, file: rel });
     const scannable = lockfiles.filter((rel) => {
         if (base(rel) !== BUN_LOCKFILE)
             return true;
@@ -248,7 +248,7 @@ function parseTrivyReport(text) {
     return [...byPackage.values()];
 }
 function trivyFindings(ctx, files) {
-    const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}` });
+    const notRun = (rel, message) => ctx.notRun.push({ check: CHECK, why: `${rel}: not checked: ${message}`, file: rel });
     const roots = untrustedRoots(ctx.root);
     const trivy = emptyToUndefined(ctx.opts.trivyBin) ?? TRIVY_DEFAULT_BIN;
     if (runTool(trivy, ['--version'], roots, { cwd: ctx.root, timeout: OSV_VERSION_TIMEOUT_MS }).error) {
@@ -320,13 +320,13 @@ export function advisories(ctx) {
     const snapshot = auditSnapshotPath(ctx);
     if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
         ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
-        for (const { why } of unlocked)
-            ctx.notRun.push({ check: CHECK, why });
+        for (const { rel, why } of unlocked)
+            ctx.notRun.push({ check: CHECK, why, file: rel });
         return noLock;
     }
     for (const { rel, why } of unlocked)
         if (!(rel === 'package.json' && snapshot))
-            ctx.notRun.push({ check: CHECK, why });
+            ctx.notRun.push({ check: CHECK, why, file: rel });
     const out = [...noLock];
     if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot)
         out.push(...npmAuditFindings(ctx));

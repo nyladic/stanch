@@ -63,7 +63,8 @@ export interface Finding {
 export interface ClaimAnswer { claim_id: string; outcome: ClaimOutcome; evidence?: unknown[]; [k: string]: unknown }
 export interface Claim { claim_id: string; file: string; line: number; text: string; category?: string; [k: string]: unknown }
 export interface Excluded { path: string; why: string }
-export interface NotRun { check: string; why: string }
+/** A check that did not run (or not fully). `file` names the file it concerns, so a reader never has to cut the path out of `why`. */
+export interface NotRun { check: string; why: string; file?: string }
 
 interface EnvelopeBase {
   stanch: string;

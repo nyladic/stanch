@@ -1,24 +1,13 @@
 // Does a key-shaped string have the structure of a real key from its provider? The format regexes in config.ts only find
-// candidates. This is the second step, as gitleaks and trufflehog do it: the provider's own alphabet and length, a minimum
-// Shannon entropy, and a list of words and runs that only a made-up value carries.
+// candidates. This is the second step, as gitleaks and trufflehog do it: the provider's own alphabet and length, and a list of
+// words and runs that only a made-up value carries. Entropy is not a refusal: a key with a known provider prefix, length and alphabet
+// keeps its severity whatever its entropy, because a short real key can score low and a missed key is worse than a noisy one.
 // Prior art:
 //   gitleaks rules (regex + entropy + keywords + stopwords): https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml
 //   gitleaks allowlists by path, regex and stopword:        https://github.com/gitleaks/gitleaks#configuration
 //   trufflehog detector (regex, then optional live check):   https://github.com/trufflesecurity/trufflehog/blob/main/pkg/detectors/stripe/stripe.go
 // None of the providers Stanch matches publishes a checksum, so none is checked (GitHub tokens have one, but are not matched here).
 const OK = { ok: true, why: '' };
-/** Shannon entropy in bits per character. */
-export function entropy(text) {
-    if (!text)
-        return 0;
-    const counts = new Map();
-    for (const ch of text)
-        counts.set(ch, (counts.get(ch) ?? 0) + 1);
-    let bits = 0;
-    for (const n of counts.values())
-        bits -= (n / text.length) * Math.log2(n / text.length);
-    return bits;
-}
 /** Words that real random keys do not contain, and the AWS documentation example. Matched case-insensitively in the key body. */
 const MADE_UP_WORDS = /fake|dummy|example|sample|placeholder|changeme|redacted|notreal|not_real|your_?key|test_?key/i;
 const REPEATED_CHAR = /(.)\1{7,}/;
@@ -44,13 +33,13 @@ function madeUp(body) {
 }
 const RULES = {
     // Stripe: sk_live_ or rk_live_ then base62 (trufflehog asks for 20 or more, gitleaks entropy 2). Real keys are 24 or more.
-    stripe_live_secret: { prefix: /^(?:sk|rk)_live_/, minBody: 24, alphabet: /^[A-Za-z0-9]+$/, minEntropy: 2.5 },
-    webhook_signing_secret: { prefix: /^whsec_/, minBody: 24, alphabet: /^[A-Za-z0-9]+$/, minEntropy: 2.5 },
-    supabase_sb_secret: { prefix: /^sb_secret_/, minBody: 24, alphabet: /^[A-Za-z0-9_-]+$/, minEntropy: 3 },
-    anthropic_key: { prefix: /^sk-ant-/, minBody: 24, alphabet: /^[A-Za-z0-9_-]+$/, minEntropy: 3 },
-    openai_key: { prefix: /^sk-(?:proj-|svcacct-)?/, minBody: 32, alphabet: /^[A-Za-z0-9_-]+$/, minEntropy: 3 },
-    // AWS access key ids are 4 letters of prefix then 16 characters of base32 (A to Z and 2 to 7); gitleaks asks for entropy 3.
-    aws_access_key: { prefix: /^(?:AKIA|ASIA)/, minBody: 16, alphabet: /^[A-Z2-7]+$/, minEntropy: 3 },
+    stripe_live_secret: { prefix: /^(?:sk|rk)_live_/, minBody: 24, alphabet: /^[A-Za-z0-9]+$/ },
+    webhook_signing_secret: { prefix: /^whsec_/, minBody: 24, alphabet: /^[A-Za-z0-9]+$/ },
+    supabase_sb_secret: { prefix: /^sb_secret_/, minBody: 24, alphabet: /^[A-Za-z0-9_-]+$/ },
+    anthropic_key: { prefix: /^sk-ant-/, minBody: 24, alphabet: /^[A-Za-z0-9_-]+$/ },
+    openai_key: { prefix: /^sk-(?:proj-|svcacct-)?/, minBody: 32, alphabet: /^[A-Za-z0-9_-]+$/ },
+    // AWS access key ids are 4 letters of prefix then 16 characters of base32 (A to Z and 2 to 7).
+    aws_access_key: { prefix: /^(?:AKIA|ASIA)/, minBody: 16, alphabet: /^[A-Z2-7]+$/ },
 };
 /** Whether `value`, matched as `type` by KEY_PATTERNS, has the structure of a real key. A type with no rule (JWT, PEM header) is accepted: its own check decides. */
 export function keyStructure(type, value) {
@@ -65,8 +54,6 @@ export function keyStructure(type, value) {
     const fake = madeUp(body);
     if (fake)
         return { ok: false, why: fake };
-    if (entropy(body) < rule.minEntropy)
-        return { ok: false, why: 'its characters are too regular for a random key' };
     return OK;
 }
 // ---- PEM private key blocks
@@ -91,18 +78,54 @@ function pemBody(body) {
         return { ok: false, why: 'the body is not base64' };
     return OK;
 }
-/** The structure of every private key block in a file, by the 1-based line of its BEGIN line. A block with no matching END line before the next BEGIN or the end of the file is invalid. */
-export function pemStructures(text) {
-    const out = new Map();
+/** The most BEGIN lines judged in one file. A file with more is reported as not fully checked, and the blocks past the limit are not judged (so they keep their severity). */
+export const PEM_MAX_BEGINS = 200;
+/**
+ * The structure of every private key block in a file, in one pass. A block with no matching END line before the next BEGIN or the end of the file is invalid.
+ * Lines are counted incrementally from the previous match, the next BEGIN is the next entry of one ordered list, and an END search is reused while
+ * its answer is still ahead of the current block, so the work is linear in the text however many BEGIN lines it holds.
+ */
+export function pemScan(text) {
+    const structures = new Map();
+    const begins = [];
+    for (let i = text.indexOf('-----BEGIN '); i !== -1; i = text.indexOf('-----BEGIN ', i + 1))
+        begins.push(i);
+    let work = text.length;
+    let truncated = false;
+    let judged = 0;
+    let next = 0;
+    let line = 1;
+    let counted = 0;
+    const ends = new Map();
     for (const match of text.matchAll(PEM_HEADER)) {
-        const line = text.slice(0, match.index).split('\n').length;
+        if (judged >= PEM_MAX_BEGINS) {
+            truncated = true;
+            break;
+        }
+        judged++;
+        for (let i = counted; i < match.index; i++)
+            if (text.charCodeAt(i) === 10)
+                line++;
+        work += match.index - counted;
+        counted = match.index;
         const from = match.index + match[0].length;
-        const end = text.indexOf(`-----END ${match[1] ?? ''}PRIVATE KEY-----`, from);
-        const next = text.indexOf('-----BEGIN ', from);
-        if (end === -1 || (next !== -1 && next < end))
-            out.set(line, { ok: false, why: 'there is no matching END line' });
-        else
-            out.set(line, pemBody(text.slice(from, end)));
+        const label = `-----END ${match[1] ?? ''}PRIVATE KEY-----`;
+        while (next < begins.length && (begins[next] ?? 0) < from)
+            next++;
+        const following = begins[next] ?? -1;
+        let end = ends.get(label);
+        if (end === undefined || (end !== -1 && end < from)) {
+            end = text.indexOf(label, from);
+            ends.set(label, end);
+            work += (end === -1 ? text.length : end) - from;
+        }
+        if (end === -1 || (following !== -1 && following < end))
+            structures.set(line, { ok: false, why: 'there is no matching END line' });
+        else {
+            structures.set(line, pemBody(text.slice(from, end)));
+            work += end - from;
+        }
     }
-    return out;
+    return { structures, truncated, work };
 }
+export const pemStructures = (text) => pemScan(text).structures;

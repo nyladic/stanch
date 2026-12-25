@@ -25,13 +25,12 @@ const TEST_FILE = /\.(test|spec)\.[a-z]+$/i;
 const OTHER_TEST_FILE = /(?:_test\.(?:go|py|rb|exs|dart)|_spec\.rb)$|(?:^|\/)test_[^/]+\.py$|[a-z0-9]Tests?\.(?:java|kt|cs|swift)$/;
 export const isTestPath = (rel: string): boolean => TEST_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel);
 /**
- * Files that exist for development and are not run in production: seeders and seed data, factories, demo data and local-only compose files.
- * Test and fixture paths come from isTestPath. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
- * A compose file named for production (prod, production) is deploy config and stays in scope.
+ * Paths whose AI findings are capped at low: test, spec, fixture, mock and __tests__ folders and test-named files. They do not run in production.
+ * Seed files, factories and compose files are not here: a seed can create an admin in production and a compose file can be the deploy file.
+ * A path with "prod" anywhere in it is production code, even under a test folder. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
  */
-const DEV_ONLY_DIR = /(^|\/)(seeds?|seeders?|factories|__fixtures__|\.devcontainer)\//i;
-const DEV_ONLY_FILE = /(^|\/)(seeds?|seeders?)\.[a-z]+$|(^|\/)[A-Za-z]*Seeder\.[a-z]+$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/i;
+const CAPPED_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|__fixtures__|mocks?|__mocks__)\//i;
 const PRODUCTION_NAME = /prod/i;
-export const isNonProductionPath = (rel: string): boolean => isTestPath(rel) || ((DEV_ONLY_DIR.test(rel) || DEV_ONLY_FILE.test(rel)) && !PRODUCTION_NAME.test(rel.split('/').pop() ?? ''));
+export const isNonProductionPath = (rel: string): boolean => (CAPPED_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel)) && !PRODUCTION_NAME.test(rel);
 export const isExampleFile = (rel: string): boolean => /(^|\/)\.env\.[a-z.]*(example|sample|template|dist)$|\.(example|sample|template)$/i.test(rel);
 export const lineOf = (text: string, idx: number): number => text.slice(0, idx).split('\n').length;
