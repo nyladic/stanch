@@ -50,7 +50,11 @@ test('state folder owner: the check the sandbox needs, and the one that must sti
 });
 test('state folder owner: the ancestor walk calls it, so there is one path', () => {
   const text = fs.readFileSync(path.join(ROOT, 'src', 'state-dir.ts'), 'utf8');
-  assert.match(text, /ownerAllowed\(/);
+  // A call, not the declaration: the ancestor walk (ancestorUnsafe) must contain a call to ownerAllowed.
+  const walk = /function ancestorUnsafe\([\s\S]*?\n}\n/.exec(text)?.[0] ?? '';
+  assert.match(walk, /!ownerAllowed\(st, /);
+  assert.doesNotMatch(walk.replace(/!ownerAllowed\(/g, ''), /ownerAllowed/);
+  assert.equal((text.match(/(?<!function )ownerAllowed\(/g) ?? []).length, 1, 'one call site, and the declaration is not counted');
   assert.doesNotMatch(text, /st\.uid !== uid\(\) && st\.uid !== 0/);
 });
 

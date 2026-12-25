@@ -4,6 +4,7 @@ import { collapse, ownGet } from '../text.js';
 import type { Finding, FindingClass, Plain, WhoKey } from '../types.js';
 import { WHO } from '../config.js';
 import { maskThenCut } from '../secret.js';
+import { hasInvalidStructure } from '../key-structure.js';
 
 // Rough effort for the founder's planning, by who acts. Honest ranges, not promises.
 const EFFORT = { provider: 'about 30 minutes per key', supabase: 'about 15 to 30 minutes', payments: 'about 1 hour', hosting: 'about 30 minutes', code: 'about 1 to 2 hours' } satisfies Record<WhoKey, string>;
@@ -25,7 +26,7 @@ const CHECK_LABEL: Record<string, string> = {
   'config.cors_credentials': 'CORS (which sites may call your API)', 'config.cors_any_origin': 'CORS (which sites may call your API)', 'config.env_exposed': 'Private settings in the browser', 'config.supabase_auth': 'Supabase sign-in settings',
   'config.source_maps': 'Production build settings', 'config.debug_mode': 'Production build settings', 'config.next_ignore_errors': 'Production build settings', 'config.url_localhost_fallback': 'Production build settings',
   'secrets.mobile_bundled_key': 'Keys and passwords in code', 'config.mobile_token_storage': 'Mobile app storage and traffic', 'config.android_cleartext': 'Mobile app storage and traffic', 'config.ios_ats_exception': 'Mobile app storage and traffic', 'config.tls_bypass': 'Mobile app storage and traffic', 'config.android_debuggable': 'Mobile app storage and traffic', 'db.firebase_rules_open': 'Database access rules', 'config.firebase_public_key': 'Public client keys',
-  'config.dependency_advisory': 'Known holes in dependencies', 'config.no_lockfile': 'Known holes in dependencies', 'config.hosting_headers': 'Browser protection headers',
+  'config.dependency_advisory': 'Known holes in dependencies', 'config.no_lockfile': 'Dependency lockfiles', 'config.hosting_headers': 'Browser protection headers',
   'config.docker_root': 'Container setup', 'config.docker_secret': 'Container setup', 'config.docker_copy_all': 'Container setup', 'config.docker_latest': 'Container setup', 'config.compose_secret': 'Container setup',
   'ci.pr_target_checkout': 'Build and deploy pipeline', 'ci.fork_secrets': 'Build and deploy pipeline', 'ci.write_all': 'Build and deploy pipeline', 'ci.unpinned_action': 'Build and deploy pipeline',
 };
@@ -109,10 +110,15 @@ export const isAiFinding = (g: Finding): boolean => g.sources.some((s) => s.star
 // A secret-like value the scan itself marked as a test, example or fixture value.
 export const isTestValue = (g: Finding): boolean => isSecret(g) && g.severity === 'low' && /\(test value\)|test key|fixture|example/i.test(g.title);
 export const isSecret = (g: Finding): boolean => g.class === 'secrets' || g.check.startsWith('secrets.');
+/** A secret finding the structure check judged not to be a real key (its title says why). Such a finding has no rotate advice. */
+export const isInvalidKey = (g: Finding): boolean => isSecret(g) && hasInvalidStructure(g.title);
 const oneLine = (s: unknown, n: number): string => maskThenCut(collapse(s), n);
 
 // Returns { head, why, who, whoLabel, first, known } for any finding (never throws).
 export function plainFor(g: Finding): Plain {
+  if (isInvalidKey(g)) {
+    return { known: true, head: `Something shaped like a secret key is written in your code, but it is not a valid key (${g.file})`, why: 'Its structure is wrong for a real key from that provider, so it is most likely a placeholder, a cut-off paste or a made-up value. It cannot be used to reach anything.', who: 'code', whoLabel: WHO.code, first: 'Check whether this is a real key. If it is not, replace it with an obvious placeholder such as YOUR_KEY_HERE.' };
+  }
   if (isTestValue(g)) {
     return { known: true, head: `A test key is written in your code (${g.file})`, why: 'It looks like a test or example value, which cannot spend money or reach real data.', who: 'code', whoLabel: WHO.code, first: 'Confirm it is a dummy value. If it turns out to be a real key, rotate it.' };
   }

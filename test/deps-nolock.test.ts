@@ -36,12 +36,12 @@ for (const row of ROWS) {
   });
 }
 
-test('deps no-lockfile: the report names the manifest, the verdict is not go, and it never says everything ran', { skip: win }, () => {
-  const notRun = run({ 'pyproject.toml': '[project]\n', 'a.py': 'x = 1\n' }).scan.notRun.filter((n: Raw) => n.check === CHECK);
-  assert.equal(notRun.length, 1);
-  const dir = tmpProject({ 'scan.json': scanEnv([], { notRun }), ...allAi() });
+test('deps no-lockfile: the report built from the real scan names the manifest, the verdict is not go, and it never says everything ran or lists the advisory check as passed', { skip: win }, () => {
+  const res = run({ 'pyproject.toml': '[project]\nname = "a"\ndependencies = ["flask"]\n', 'a.py': 'x = 1\n' });
+  assert.equal(res.scan.notRun.filter((n: Raw) => n.check === CHECK).length, 1);
+  // The envelope carries the scan's real findings, checked ids and notRun entries, not only the notRun list.
+  const dir = tmpProject({ 'scan.json': scanEnv(res.scan.findings, { notRun: res.scan.notRun, checked: res.scan.checked, notApplicable: res.scan.notApplicable }), ...allAi() });
   const r = buildReport(dir);
-  assert.notEqual(r.verdict, 'go');
   assert.equal(r.verdict, 'inconclusive');
   const md = fs.readFileSync(path.join(dir, '.stanch', 'report.md'), 'utf8');
   const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
@@ -49,6 +49,7 @@ test('deps no-lockfile: the report names the manifest, the verdict is not go, an
     assert.match(text, /pyproject\.toml: advisories were not checked because there is no lockfile/);
     assert.doesNotMatch(text, /Everything ran/);
   }
+  assert.doesNotMatch((md.split('## What passed\n')[1] ?? '').split('\n## ')[0] ?? '', /Known holes in dependencies/);
 });
 
 test('deps no-lockfile: the coverage row says not checked and names the manifest', { skip: win }, () => {

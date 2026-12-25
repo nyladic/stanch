@@ -8,6 +8,7 @@ import { isRecord, parseJson } from '../parse.js';
 import { auditSnapshotPath, auditedLockfile, npmAuditFindings } from './deps-npm.js';
 import { LOCKFILES, TRIVY_FILES, SHRINKWRAP_NAME, NPM_LOCKFILE, BUN_LOCKFILE, OSV_VERSION_TIMEOUT_MS, OSV_SCAN_TIMEOUT_MS, OSV_MAX_BUFFER, OSV_IDS_SHOWN, ADVISORY_EVIDENCE_MAX_LENGTH, AUDIT_SEVERITY } from '../config.js';
 import { emptyToUndefined } from '../text.js';
+import { declaresDependencies, remedyFor } from './manifests.js';
 import { collectMobile } from './mobile.js';
 const CHECK = 'config.dependency_advisory';
 const TRIVY_DEFAULT_BIN = 'trivy';
@@ -21,7 +22,7 @@ const base = (rel) => rel.split('/').pop() ?? '';
 // Each dependency manifest and the lockfiles that pin it. A manifest with none of them in its own folder or a parent
 // folder (a workspace keeps one lockfile at its root) has versions nobody can check, so the report says so.
 const MANIFEST_LOCKS = new Map([
-    ['package.json', ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb']],
+    ['package.json', ['package-lock.json', SHRINKWRAP_NAME, 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb']],
     ['composer.json', ['composer.lock']],
     ['Gemfile', ['Gemfile.lock']],
     ['Cargo.toml', ['Cargo.lock']],
@@ -35,29 +36,6 @@ const MANIFEST_LOCKS = new Map([
 ]);
 const folderOf = (rel) => rel.split('/').slice(0, -1).join('/');
 const orList = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`);
-/** Whether a manifest lists packages (so a missing lockfile leaves real versions unpinned). A manifest that cannot be read or parsed counts as listing some: the answer fails closed. */
-function declaresDependencies(text, name) {
-    if (text === undefined)
-        return true;
-    if (name === 'package.json' || name === 'composer.json') {
-        let doc;
-        try {
-            doc = parseJson(text);
-        }
-        catch {
-            return true;
-        }
-        if (!isRecord(doc))
-            return true;
-        const keys = name === 'package.json' ? ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] : ['require', 'require-dev'];
-        return keys.some((key) => { const section = doc[key]; return isRecord(section) && Object.keys(section).some((pkg) => pkg !== 'php' && !pkg.startsWith('ext-') && !pkg.startsWith('lib-')); });
-    }
-    if (name === 'Gemfile')
-        return /^\s*gem\s+['"]/m.test(text);
-    if (name === 'Cargo.toml')
-        return /^\[(?:dev-|build-)?dependencies\]\s*(?:#[^\n]*\s*)*[A-Za-z0-9_-]+\s*=/m.test(text) || /^\[(?:dev-|build-)?dependencies\.[^\]]+\]/m.test(text);
-    return true;
-}
 const WRAPPER_GRADLE = /^(.*\/)?android\/(app\/)?build\.gradle(\.kts)?$/;
 const BY_HAND_CHECK = 'dependency_advisory_by_hand';
 /**
@@ -77,7 +55,7 @@ function wrapperGradle(ctx) {
         return (platforms.has('flutter') && present.has(`${home}pubspec.yaml`)) || ((platforms.has('react-native') || platforms.has('expo')) && present.has(`${home}package.json`));
     };
 }
-const BY_HAND_NOTE = (rel) => `${rel}: this Android wrapper has no gradle.lockfile, so its Gradle dependencies were not checked (the app's own dependencies are in its pubspec.lock or JS lockfile, which were). To check them, run "cd android && ./gradlew dependencies --write-locks", then scan again.`;
+const BY_HAND_NOTE = (rel) => `${rel}: this Android wrapper has no gradle.lockfile, so its Gradle dependencies were not checked. The app's own dependencies are in its pubspec.lock or JS lockfile and are covered only if those files were scanned (see their own lines). To check the wrapper ones, run "cd android && ./gradlew dependencies --write-locks", then scan again.`;
 /** Manifests whose lockfile is missing from their folder and every parent folder, with the note for each. A wrapper Gradle file goes to byHand. */
 function unlockedManifests(paths, isWrapper = () => false) {
     const present = new Set(paths);
@@ -288,13 +266,16 @@ function markNotApplicable(ctx) {
     ctx.tools['npmAudit'] = 'not applicable: no package.json';
     (ctx.notApplicable ??= []).push({ check: CHECK, why: NOT_APPLICABLE_NOTE });
 }
-/** A manifest that lists packages but has no lockfile is a finding as well as a not-run note: the versions are unpinned, so a later install can pull a different or a hijacked release. */
+/** A manifest that lists packages but has no lockfile is a finding as well as a not-run note: the versions are unpinned, so a later install can pull a different or a hijacked release. The fix names the lockfile of the manager that manifest belongs to. */
 function noLockfileFindings(ctx, unlocked) {
-    return unlocked.filter(({ rel }) => declaresDependencies(ctx.byRel.get(rel)?.text, base(rel))).map(({ rel }) => mk(ctx, {
-        check: 'config.no_lockfile', resource: rel, severity: 'medium', confidence: 'certain', file: rel, line: 1,
-        title: `No lockfile for ${rel}, so the versions of your dependencies are not pinned and could not be checked`, evidence: `${rel} lists dependencies and no ${orList(MANIFEST_LOCKS.get(base(rel)) ?? [])} sits beside it or above it`,
-        fix: `Install your dependencies once, commit the lockfile (${(MANIFEST_LOCKS.get(base(rel)) ?? [])[0] ?? 'the lockfile'}), and scan again.`
-    }));
+    return unlocked.filter(({ rel }) => declaresDependencies(ctx.byRel.get(rel)?.text, base(rel))).map(({ rel }) => {
+        const remedy = remedyFor(base(rel), ctx.byRel.get(rel)?.text);
+        return mk(ctx, {
+            check: 'config.no_lockfile', resource: rel, severity: 'medium', confidence: 'certain', file: rel, line: 1,
+            title: `No lockfile for ${rel}, so the versions of your dependencies are not pinned and could not be checked`, evidence: `${rel} lists dependencies and no ${orList(MANIFEST_LOCKS.get(base(rel)) ?? [])} sits beside it or above it`,
+            fix: remedy ? `Install your dependencies once (${remedy.command}), commit the lockfile (${remedy.lockfile}), and scan again.` : 'Install your dependencies once, commit the lockfile, and scan again.'
+        });
+    });
 }
 export function advisories(ctx) {
     // No package.json means there is no dependency list to audit: not applicable, which is different from skipped.
@@ -305,6 +286,9 @@ export function advisories(ctx) {
         return [];
     }
     const noLock = noLockfileFindings(ctx, unlocked);
+    // A manifest with no lockfile is recorded as not checked on every path below (--no-audit, no scanner, an audit snapshot): the lockfile is what pins the versions, whatever else was read.
+    for (const { rel, why } of unlocked)
+        ctx.notRun.push({ check: CHECK, why, file: rel });
     if (ctx.opts.audit === false) {
         ctx.tools['npmAudit'] = 'skipped: disabled';
         ctx.tools['osvScanner'] = 'skipped: disabled';
@@ -320,13 +304,8 @@ export function advisories(ctx) {
     const snapshot = auditSnapshotPath(ctx);
     if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
         ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
-        for (const { rel, why } of unlocked)
-            ctx.notRun.push({ check: CHECK, why, file: rel });
         return noLock;
     }
-    for (const { rel, why } of unlocked)
-        if (!(rel === 'package.json' && snapshot))
-            ctx.notRun.push({ check: CHECK, why, file: rel });
     const out = [...noLock];
     if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot)
         out.push(...npmAuditFindings(ctx));

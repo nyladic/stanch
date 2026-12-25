@@ -67,7 +67,12 @@ export function keyStructure(type: string, value: string): Structure {
 
 const PEM_HEADER = /-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----/g;
 const PEM_BODY_MIN = 64;
-const PEM_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/**
+ * The whole body is one base64 string (RFC 4648 section 4, as PEM uses it in RFC 7468): the 64-character alphabet A-Z a-z 0-9 + /, a length that is a multiple of 4,
+ * and "=" padding only at the very end, at most two. Lines are joined first, so padding before more data on a later line, a 65-character body and a stray "=" all fail.
+ */
+const PEM_BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const isBase64Body = (joined: string): boolean => joined.length % 4 === 0 && PEM_BASE64.test(joined);
 /** An RFC 1421 header line of an encrypted block (Proc-Type: 4,ENCRYPTED), not part of the body. */
 const PEM_FIELD_LINE = /^[A-Za-z][A-Za-z-]*: .*$/;
 /** The text a source file puts around a block: escaped newlines, quotes, commas and line continuations are not part of the body, and neither is a spaced join (" + "). */
@@ -78,7 +83,7 @@ function pemBody(body: string): Structure {
   const lines = body.split(/\r?\n|\\r?\\n/).map((line) => line.replace(SOURCE_PUNCTUATION, '').replace(SPACED_JOIN, '').trim()).filter((line) => line !== '' && !PEM_FIELD_LINE.test(line));
   const joined = lines.join('');
   if (joined.length < PEM_BODY_MIN) return { ok: false, why: `the body between BEGIN and END is ${joined.length} characters, a real private key has at least ${PEM_BODY_MIN}` };
-  if (!lines.every((line) => PEM_BASE64.test(line))) return { ok: false, why: 'the body is not base64' };
+  if (!isBase64Body(joined)) return { ok: false, why: 'the body is not valid base64 (RFC 4648: its length must be a multiple of 4 and padding only at the end)' };
   return OK;
 }
 
@@ -86,7 +91,7 @@ function pemBody(body: string): Structure {
 export const PEM_MAX_BEGINS = 200;
 
 export interface PemScan {
-  /** The structure of each judged block, by the 1-based line of its BEGIN line. */
+  /** The structure of each judged block, by the character offset of its BEGIN header in the text (two blocks on one line stay apart). */
   structures: Map<number, Structure>;
   /** True when the file had more BEGIN lines than PEM_MAX_BEGINS: the rest were not judged. */
   truncated: boolean;
@@ -96,7 +101,7 @@ export interface PemScan {
 
 /**
  * The structure of every private key block in a file, in one pass. A block with no matching END line before the next BEGIN or the end of the file is invalid.
- * Lines are counted incrementally from the previous match, the next BEGIN is the next entry of one ordered list, and an END search is reused while
+ * The next BEGIN is the next entry of one ordered list, and an END search is reused while
  * its answer is still ahead of the current block, so the work is linear in the text however many BEGIN lines it holds.
  */
 export function pemScan(text: string): PemScan {
@@ -107,15 +112,10 @@ export function pemScan(text: string): PemScan {
   let truncated = false;
   let judged = 0;
   let next = 0;
-  let line = 1;
-  let counted = 0;
   const ends = new Map<string, number>();
   for (const match of text.matchAll(PEM_HEADER)) {
     if (judged >= PEM_MAX_BEGINS) { truncated = true; break; }
     judged++;
-    for (let i = counted; i < match.index; i++) if (text.charCodeAt(i) === 10) line++;
-    work += match.index - counted;
-    counted = match.index;
     const from = match.index + match[0].length;
     const label = `-----END ${match[1] ?? ''}PRIVATE KEY-----`;
     while (next < begins.length && (begins[next] ?? 0) < from) next++;
@@ -126,10 +126,14 @@ export function pemScan(text: string): PemScan {
       ends.set(label, end);
       work += (end === -1 ? text.length : end) - from;
     }
-    if (end === -1 || (following !== -1 && following < end)) structures.set(line, { ok: false, why: 'there is no matching END line' });
-    else { structures.set(line, pemBody(text.slice(from, end))); work += end - from; }
+    if (end === -1 || (following !== -1 && following < end)) structures.set(match.index, { ok: false, why: 'there is no matching END line' });
+    else { structures.set(match.index, pemBody(text.slice(from, end))); work += end - from; }
   }
   return { structures, truncated, work };
 }
 
 export const pemStructures = (text: string): Map<number, Structure> => pemScan(text).structures;
+
+/** The words that mark a finding as having an invalid key structure. The finding's title carries them and the report reads them, so both sides use this one constant. */
+export const INVALID_STRUCTURE_MARK = 'invalid key structure';
+export const hasInvalidStructure = (title: string): boolean => title.includes(INVALID_STRUCTURE_MARK);

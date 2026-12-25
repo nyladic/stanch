@@ -76,6 +76,6 @@ test('finding 19: an invalid-structure key has its own headline and no rotate ad
     const text = fs.readFileSync(path.join(dir, '.stanch', name), 'utf8');
     assert.match(text, /not a valid key/, name);
     assert.doesNotMatch(text, /A live secret key is written into your code/, name);
-    assert.doesNotMatch(text, /rotate/i, name);
+    assert.doesNotMatch(text, /Rotate this key|Rotate each key|rotate it first|Keys to rotate|Rotate the key|A live secret key/i, name); // the general help line about "a key to rotate" is not advice about this finding
   }
 });

@@ -32,10 +32,23 @@ const KNOWN: [string, RegExp, boolean?][] = [
   ['aws', /\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g],
 ];
 
-/** A file name read as a key: "AuthController.php:47" has the credential word "auth" in it. Only a line reference after it (digits, or digits:digits, with a sentence's full stop after it) is not a secret; any other value under such a key is masked (auth.json, secret.env and password.txt are real Secret data keys). */
-const FILE_EXTENSIONS: ReadonlySet<string> = new Set([...CODE_EXTENSIONS, 'json', 'yml', 'yaml', 'toml', 'env', 'ini', 'conf', 'xml', 'html', 'md', 'sql', 'txt', 'gradle', 'plist', 'properties']);
-export const isFileName = (key: string): boolean => key.includes('.') && FILE_EXTENSIONS.has(key.slice(key.lastIndexOf('.') + 1).toLowerCase());
-const LINE_REFERENCE = /^\d+(?::\d+)?\.?$/;
+/**
+ * A file name read as a key: "AuthController.php:47" has the credential word "auth" in it. Only a line reference after it is not a secret; any other value
+ * under such a key is masked (auth.json, secret.env and password.txt are real Secret data keys).
+ * A file name has a dot and a known code or config extension as its last part (auth.ts, auth.sh), or a known extension followed by one environment or backup
+ * suffix (secret.env.local, .env.production). config.json.token and app.auth.token are not file names: their last part is no extension and no such suffix.
+ */
+const FILE_EXTENSIONS: ReadonlySet<string> = new Set([...CODE_EXTENSIONS, 'json', 'yml', 'yaml', 'toml', 'env', 'ini', 'conf', 'xml', 'html', 'md', 'sql', 'txt', 'gradle', 'plist', 'properties', 'sh', 'bash', 'zsh', 'cfg']);
+const FILE_SUFFIXES: ReadonlySet<string> = new Set(['local', 'dev', 'development', 'prod', 'production', 'test', 'testing', 'staging', 'stage', 'example', 'sample', 'template', 'dist', 'bak', 'orig', 'old', 'backup', 'tmp']);
+export function isFileName(key: string): boolean {
+  const parts = key.toLowerCase().split('.');
+  if (parts.length < 2) return false;
+  const last = parts.at(-1) ?? '';
+  if (FILE_EXTENSIONS.has(last)) return true;
+  return parts.length >= 3 && FILE_SUFFIXES.has(last) && FILE_EXTENSIONS.has(parts.at(-2) ?? '');
+}
+/** Digits, optionally :digits (a column), then at most the punctuation a diagnostic puts after a location (":", ".", ",", ";", "!", "?"). Letters after the digits make it a value. */
+const LINE_REFERENCE = /^\d+(?::\d+)?[:.,;!?]*$/;
 /** The one place that decides a value after a file-named key is not a secret: it is a line (and column) reference. */
 export const isLineReference = (key: string, value: string): boolean => isFileName(key) && LINE_REFERENCE.test(value);
 

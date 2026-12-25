@@ -44,7 +44,7 @@ export function envLineHit(rel: string, line: string): KeyHit | null {
   const match = ENV_ASSIGNMENT.exec(line);
   const key = match?.[1];
   if (key === undefined || !isLiveValue(key, match?.[2] ?? '') || matchLine(line).length) return null;
-  return { type: 'env_value', label: `Credential ${key} in an env file`, value: unquote(match?.[2] ?? ''), kind: 'live' };
+  return { type: 'env_value', label: `Credential ${key} in an env file`, value: unquote(match?.[2] ?? ''), kind: 'live', index: 0 };
 }
 
 /** Registers every live value with the masker so no later text can print it. */

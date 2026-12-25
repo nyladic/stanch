@@ -54,7 +54,7 @@ function run(dir: string, policy: Raw, { env = {}, files = {}, at }: Extra = {})
 }
 const shop = (files: Record<string, string> = {}): string => repo({ ...FILES, ...files }, { git: true });
 const areaOf = (done: Done, area: string): Raw => done.record.areas.find((state: Raw) => state.area === area);
-const refused = (done: Done, why: RegExp): void => { assert.equal(done.status, 3, done.all); assert.match(done.err, why); assert.deepEqual(runFolders(done.state), [], 'nothing was recorded'); };
+const refused = (done: Done, why: RegExp): void => { assert.equal(done.status, 3, done.all); assert.match(done.err.replace(/\s+/g, ' '), why); assert.deepEqual(runFolders(done.state), [], 'nothing was recorded'); };
 
 test('1 everything passes: exit 0, and all twenty areas appear once', onLinux, () => {
   const done = run(shop(), policyOf());
@@ -239,7 +239,7 @@ test('9 a wrong call is refused with how to call it', onLinux, () => {
   for (const args of [[], ['.'], ['--policy', 'x'], ['.', '--policy'], ['.', '--wat'], ['a', 'b', '--policy', 'x']]) {
     const r = spawnSync(process.execPath, [STANCH, 'gate', ...args], { encoding: 'utf8' });
     assert.equal(r.status, 3, args.join(' '));
-    assert.match(r.stderr, /stanch gate <dir> --policy FILE/);
+    assert.match(r.stderr.replace(/\s+/g, ' '), /stanch gate <dir> --policy FILE/); // unwrapped first: a long temp path makes the message wrap
   }
 });
 

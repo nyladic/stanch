@@ -1,5 +1,5 @@
 import { groupFindings } from './group.js';
-import { plainFor, effortFor } from './plain.js';
+import { plainFor, effortFor, isInvalidKey } from './plain.js';
 // Urgency by severity, one fixed vocabulary.
 const URGENCY = { critical: 'Do today', high: 'Before launch', medium: 'Soon', low: 'When you can' };
 const UNCONFIRMED_NOTE = 'Stanch read this in the code and has not confirmed it. Check it before you act.';
@@ -14,6 +14,8 @@ const unknownNote = (confidence, hasUnfinishedSteps) => {
 function actionFor(problem) {
     if (problem.testOnly)
         return { type: 'confirm', text: 'Confirm it is a dummy value' };
+    if (problem.items.every(isInvalidKey))
+        return { type: 'confirm', text: 'Check whether this is a real key, and replace it with a placeholder if it is not' };
     if (problem.top.check === 'config.firebase_public_key')
         return { type: 'confirm', text: 'Restrict the key in the Google Cloud console and rely on Firebase rules' };
     if (!problem.secret)
@@ -40,7 +42,7 @@ export function buildProblems(findings, verdict, unfinished) {
             unknown: unknownNote(problem.confidence, unfinished.length > 0),
             effort: effortFor(plain.who),
             state: problem.confidence === 'certain' ? 'Confirmed in your code' : 'Likely, not confirmed',
-            leak: problem.secret && !problem.testOnly ? LEAK_NOTE : null,
+            leak: problem.secret && !problem.testOnly && !problem.items.every(isInvalidKey) ? LEAK_NOTE : null,
             action: actionFor(problem),
         };
     });

@@ -3,7 +3,7 @@ import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import type { Ctx, Finding, KeyKind, Severity, SrcFile } from '../types.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
-import { keyStructure, pemScan, PEM_MAX_BEGINS, type Structure } from '../key-structure.js';
+import { keyStructure, pemScan, PEM_MAX_BEGINS, INVALID_STRUCTURE_MARK, type Structure } from '../key-structure.js';
 import { envLineHit } from './envfiles.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -58,7 +58,8 @@ function inString(line: string, idx: number): boolean {
   return false;
 }
 
-export interface KeyHit { type: string; label: string; value: string; kind: KeyKind }
+/** `index` is where the match starts in the text it was found in (a line), so a block is judged by its own place and never by its line. */
+export interface KeyHit { type: string; label: string; value: string; kind: KeyKind; index: number }
 
 export function matchLine(line: string): KeyHit[] {
   const out: KeyHit[] = [];
@@ -66,11 +67,11 @@ export function matchLine(line: string): KeyHit[] {
     pattern.re.lastIndex = 0;
     for (const match of line.matchAll(pattern.re)) {
       if (pattern.kind !== 'jwt') {
-        out.push({ type: pattern.type, label: pattern.label, value: match[0], kind: pattern.kind });
+        out.push({ type: pattern.type, label: pattern.label, value: match[0], kind: pattern.kind, index: match.index });
         continue;
       }
       if (jwtPayload(match[0])?.['role'] !== 'service_role') continue;
-      out.push({ type: SERVICE_ROLE_JWT_TYPE, label: 'Supabase service-role key (JWT)', value: match[0], kind: 'live' });
+      out.push({ type: SERVICE_ROLE_JWT_TYPE, label: 'Supabase service-role key (JWT)', value: match[0], kind: 'live', index: match.index });
     }
   }
   return out;
@@ -79,7 +80,9 @@ export function matchLine(line: string): KeyHit[] {
 /** What the scan has seen so far, shared across files. */
 interface ScanState { ctx: Ctx; treeValues: Set<string>; browserSeen: Set<string> }
 /** `isTestFile` is a test path or an example file; `inTestPath` is a test path only. */
-interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean; isDocFile: boolean; pem: ReadonlyMap<number, Structure> }
+interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean; isDocFile: boolean; pem: ReadonlyMap<number, Structure>;
+  /** The offset of this line in the file's text, or -1 when the text is not a line of the file (a plist pair): no block there is judged, so it keeps its severity. */
+  lineStart: number }
 
 const severityOf = (type: string): Severity => KEY_SEVERITY[type] ?? DEFAULT_KEY_SEVERITY;
 
@@ -99,10 +102,11 @@ function placeReason(site: { inTestPath: boolean; isTestFile: boolean; isDocFile
  * the title says why. A key of valid structure keeps its severity wherever it sits, because a real key pasted into a test is still leaked (spec section 10, D4);
  * a place where examples live (test, fixture, example or documentation file) only adds a note to the title.
  */
+const FIX_INVALID_STRUCTURE = 'Check whether this is a real key. If it is not, replace it with an obvious placeholder such as YOUR_KEY_HERE.';
 function qualify(finding: Finding, structure: Structure, place: string): Finding {
   if (structure.ok) return place ? { ...finding, title: `${finding.title} (found ${place})` } : finding;
-  const reasons = [`invalid key structure: ${structure.why}`, ...(place ? [place] : [])];
-  return { ...finding, severity: capSeverity(finding.severity, 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})` };
+  const reasons = [`${INVALID_STRUCTURE_MARK}: ${structure.why}`, ...(place ? [place] : [])];
+  return { ...finding, severity: capSeverity(finding.severity, 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})`, fix: FIX_INVALID_STRUCTURE };
 }
 
 function serviceRoleEnvFinding(state: ScanState, site: LineSite, envName: string): Finding[] {
@@ -129,7 +133,7 @@ function webhookFinding(ctx: Ctx, site: LineSite, hit: KeyHit, isTestKey: boolea
 function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | null {
   const found = rawHitFinding(state, site, hit);
   if (!found || found.noted === true || hit.kind === 'test') return found;
-  const structure = hit.type === PEM_TYPE ? (site.pem.get(site.lineNumber) ?? VALID) : keyStructure(hit.type, hit.value);
+  const structure = hit.type === PEM_TYPE ? ((site.lineStart >= 0 ? site.pem.get(site.lineStart + hit.index) : undefined) ?? VALID) : keyStructure(hit.type, hit.value);
   return qualify(found, structure, placeReason(site));
 }
 
@@ -148,7 +152,7 @@ function rawHitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding |
     return { ...mk(ctx, { check: 'secrets.key_pattern', resource: hit.type, severity: 'low', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
       title: `${hit.label} in a test file (test-mode key, not counted)`, evidence: site.line, fix: 'Nothing to do unless this is a live key.' }), noted: true };
   }
-  const isTestKey = hit.kind === 'test' || (site.isTestFile && !site.inTestPath);
+  const isTestKey = hit.kind === 'test';
   const publicVariable = isTestKey ? null : PUBLIC_ENV_LINE.exec(site.line)?.[1];
   if (publicVariable !== undefined && publicVariable !== null && hit.kind !== 'webhook') return publicPrefixFinding(ctx, site, hit, publicVariable);
   if (hit.kind === 'webhook') return webhookFinding(ctx, site, hit, isTestKey);
@@ -287,6 +291,12 @@ function registerFileSecrets(ctx: Ctx, file: SrcFile): void {
   }
 }
 
+/** The offset of each line in the text the lines were split from (split on "\n", so each line is followed by one character). */
+function lineStarts(lines: readonly string[]): number[] {
+  let at = 0;
+  return lines.map((line) => { const start = at; at += line.length + 1; return start; });
+}
+
 function scanFile(state: ScanState, file: SrcFile): Finding[] {
   const inTestPath = isTestPath(file.rel);
   const isTestFile = inTestPath || isExampleFile(file.rel);
@@ -299,9 +309,10 @@ function scanFile(state: ScanState, file: SrcFile): Finding[] {
   registerFileSecrets(state.ctx, file);
   const out: Finding[] = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
   // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
-  const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem }, isDocFile)));
+  const starts = lineStarts(file.lines);
+  const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem, lineStart: starts[i] ?? -1 }, isDocFile)));
   const found = new Set(raw.map((g) => `${g.check}|${g.resource}|${g.line}`));
-  const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem }, isDocFile)));
+  const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile, pem, lineStart: -1 }, isDocFile)));
   out.push(...raw, ...viaPairs.filter((g) => !found.has(`${g.check}|${g.resource}|${g.line}`)));
   if (!isTestFile && !isDocFile) out.push(...namedWebhookFindings(state.ctx, file));
   return out;
@@ -326,7 +337,7 @@ function historyFindings(ctx: Ctx, treeValues: ReadonlySet<string>, additions: {
       const inTree = existsSync(path.join(ctx.root, addition.file));
       const where = inTree ? `the file is still in the tree, this value is not` : 'no longer in the tree';
       const note = isExample ? ' (an example file with a real-looking value: replace with a placeholder)' : isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : '';
-      const found = mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: isExample ? 'low' : 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
+      const found = mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
         title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), ${where}${note}`, evidence: addition.text,
         fix: isExample ? 'Replace the value with a placeholder. If it was ever a real key, rotate it.' : 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' });
       out.push(qualify(found, keyStructure(hit.type, hit.value), place));

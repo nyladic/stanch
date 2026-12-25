@@ -3,7 +3,8 @@
 import type { Finding, ReportInput, ReportMeta } from '../types.js';
 import { maskSecrets } from '../secret.js';
 import { asText, collapse } from '../text.js';
-import { ALL_RAN, aiAreaOf, buildView, one, coverageCells, COVERAGE_HEAD, type View, type ProblemView } from './render.js';
+import { isInvalidKey } from './plain.js';
+import { aiAreaOf, buildView, one, coverageCells, COVERAGE_HEAD, type View, type ProblemView } from './render.js';
 import { HELP } from '../config.js';
 
 const DEFAULT_OBJECTIVE = 'Find what must be fixed before real customers use the app';
@@ -76,7 +77,7 @@ function stepsFor(p: ProblemView): string[] {
     if (first && norm(fix).startsWith(norm(first))) own[0] = fix;
     else own.push(fix);
   }
-  if (p.secret && !p.testOnly) {
+  if (p.secret && !p.testOnly && !p.items.every(isInvalidKey)) {
     const extra = own.filter((x) => !/rotat/i.test(x));
     return [
       'Rotate the key at the service that issued it. Deleting it from the code does not make it safe.',
@@ -99,7 +100,7 @@ function overviewData(w: View): Section[] {
   if (w.verdict === 'inconclusive') s.push({ h: 'This check is not complete', p: ['Stanch could not look at everything, so it cannot say your app is safe. What was missed:'], ul: (w.gaps.length ? w.gaps.slice(0, 12) : ['A likely critical finding could not be confirmed.']).map(m) });
   if (w.doubtful.length) s.push({ h: 'Needs a human look', p: ['Likely critical, but Stanch could not confirm them.'], ul: w.doubtful.map((g) => `${g.file}:${g.line} ${g.title}`).map(m) });
   s.push({ h: 'What passed', p: [w.passed.length ? `No problems found in: ${w.passed.join(', ')}.` : 'Nothing was cleared with certainty.', w.caveat].map(m) });
-  s.push({ h: 'Not checked', ul: (w.notChecked.length ? w.notChecked : ['Nothing was skipped.']).map(m) });
+  s.push({ h: 'Not checked', ul: (w.notChecked.length ? w.notChecked : [w.nothingSkippedLine]).map(m) });
   if (w.byHand.length) s.push({ h: 'Check by hand', p: ['Stanch could not check these itself. Each is a short job for you, and none of them changes the verdict.'].map(m), ul: w.byHand.map(m) });
   if (w.coverage) {
     const cov = w.coverage;
@@ -113,7 +114,7 @@ function overviewData(w: View): Section[] {
   if (w.glossary.length) s.push({ h: 'Words used above', terms: w.glossary.map((x) => ({ term: m(x.term), def: m(x.def) })) });
   if (w.devTools.length) s.push({ h: 'Development tools with updates', fold: true, dev: true, p: ['These tools only run while you build or test. They never reach your live app, so they are not counted as problems.'], ul: w.devTools.map(m) });
   if (w.noted.length) s.push({ h: 'Noted, not counted', fold: true, p: ['Stanch saw these and explains each one. They are not counted as problems and do not change the verdict.'], ul: w.noted.map(m) });
-  s.push({ h: 'Technical details', fold: true, p: ['Check ids that ran:'], code: (w.checked.length ? w.checked : ['None.']).map(m), p2: ['What was checked, in plain words and internal notes:'], ul: [...(w.checkedPlain.length ? w.checkedPlain : ['Nothing recorded.']), ...(w.notRun.length ? w.notRun : [ALL_RAN(w.byHand.length > 0)])].map(m) });
+  s.push({ h: 'Technical details', fold: true, p: ['Check ids that ran:'], code: (w.checked.length ? w.checked : ['None.']).map(m), p2: ['What was checked, in plain words and internal notes:'], ul: [...(w.checkedPlain.length ? w.checkedPlain : ['Nothing recorded.']), ...(w.notRun.length ? w.notRun : [w.ranLine])].map(m) });
   if (w.footer || w.runLines.length) s.push({ h: 'About this run', p: [...w.runLines, ...(w.footer ? [w.footer] : [])].map(m) });
   return s;
 }

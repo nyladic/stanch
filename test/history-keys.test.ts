@@ -66,7 +66,7 @@ test('G1 history: a changed example file never says the file is no longer in the
   gitc(dir, 'placeholder');
   const hist = scan(dir, { audit: false, history: true }).scan.findings.filter((x: Raw) => x.check === 'secrets.key_in_history');
   assert.equal(hist.length, 1);
-  assert.equal(hist[0]!.severity, 'low');
+  assert.equal(hist[0]!.severity, 'high'); // a key of valid structure keeps its severity in an example file too (docs/reference.md)
   assert.match(hist[0]!.title, /replace with a placeholder/);
   assert.match(hist[0]!.title, /file is still in the tree/);
   assert.ok(!hist[0]!.title.includes('no longer in the tree'));

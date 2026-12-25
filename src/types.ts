@@ -368,6 +368,8 @@ export interface ReportInput {
   findings: Finding[];
   checked?: string[];
   notRun?: string[];
+  /** The scan's own not-run notes with the check id each one names: the one source of "did this check run" (see report/coverage-truth.ts). */
+  scanNotRun?: { check: string; why: string }[];
   /** Notes to check by hand: shown in their own section, never counted in the verdict. */
   byHand?: string[];
   claims?: JudgedClaim[];

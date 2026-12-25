@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Ctx, Finding, SrcFile } from '../types.js';
-import { isNonProductionPath, mk } from '../finding.js';
+import { mk } from '../finding.js';
 import { isPlaceholder } from '../secret.js';
 import { matchLine } from './secrets.js';
 import { DOCKERFILE, NEXT_CONFIG } from '../config.js';
@@ -184,7 +184,7 @@ function compose(ctx: Ctx, file: SrcFile, out: Finding[]): void {
     const looksReal = matchLine(literal).some((hit) => hit.kind !== 'test') || (literal.length >= REAL_SECRET_MIN_LENGTH && /\d/.test(literal) && /[A-Za-z]/.test(literal));
     // A weak default database password is at most low when the database port is bound to loopback or not published at all.
     const isLocalDatabase = !looksReal && DB_PASSWORD_NAME.test(name) && !databasePublishedOnAllInterfaces(file.lines);
-    out.push(mk(ctx, { check: 'config.compose_secret', resource: name, severity: looksReal ? 'high' : isLocalDatabase || (isNonProductionPath(file.rel) && !DB_PASSWORD_NAME.test(name)) ? 'low' : 'medium', confidence: looksReal ? 'likely' : 'certain', file: file.rel, line: index + 1,
+    out.push(mk(ctx, { check: 'config.compose_secret', resource: name, severity: looksReal ? 'high' : isLocalDatabase ? 'low' : 'medium', confidence: looksReal ? 'likely' : 'certain', file: file.rel, line: index + 1,
       title: `Compose file sets ${name} inline, so the secret sits in the repository`, evidence: raw.replace(literal, '[value]'),
       fix: 'Reference an environment variable (${NAME}) or an env_file that is not committed, and rotate the value if it was real.' }));
   });

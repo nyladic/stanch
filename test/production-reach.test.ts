@@ -46,7 +46,7 @@ test('production reach: a scan finding is not touched by the path rule, only AI 
 });
 test('production reach: a finding already low stays low and the report says why a higher one was lowered', () => {
   assert.equal(sev('tests/seeds.test.rb', { severity: 'low' }), 'low');
-  const g = f({ id: 'A-1', check: 'ai.general.example', resource: 'r', class: 'logic', severity: 'medium', confidence: 'certain', file: 'tests/seeds.test.rb', line: 5, sources: ['ai:general'], scenario: 'A customer buys 3 seats on the 2-seat plan, and the order succeeds.' });
+  const g = f({ id: 'A-1', check: 'ai.general.example', resource: 'r', class: 'logic', severity: 'medium', confidence: 'certain', file: 'tests/billing.test.rb', line: 5, sources: ['ai:general'], scenario: 'A customer buys 3 seats on the 2-seat plan, and the order succeeds.' });
   const r = buildReport(tmpProject({ 'scan.json': scanEnv([]), ...allAi({ general: aiEnv('general', [g]) }) }));
   assert.match(r.findings[0]!.evidence, /test, spec, fixture or mock file/);
 });

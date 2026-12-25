@@ -208,6 +208,8 @@ interface ScanRead {
   /** Findings the scan saw and explained but does not count (a test-mode key in a test file, a public client key). */
   noted: Finding[];
   checked: string[];
+  /** Every not-run note of the scan with the check id it names. */
+  notRunChecks: { check: string; why: string }[];
   /** Scan notes the user checks by hand; they never touch the verdict. */
   byHand: string[];
   scope: string[];
@@ -216,10 +218,10 @@ interface ScanRead {
   footer: string;
 }
 
-function describeNotRun(entry: unknown): { check: string; line: string } {
-  if (isText(entry)) return { check: entry, line: entry };
+function describeNotRun(entry: unknown): { check: string; why: string; line: string } {
+  if (isText(entry)) return { check: entry, why: entry, line: entry };
   const { check, why } = fieldsOf(entry);
-  return { check: asText(check), line: `${asText(check)}: ${asText(why)}` };
+  return { check: asText(check), why: asText(why), line: `${asText(check)}: ${asText(why)}` };
 }
 
 function readFinishedScan(shape: EnvelopeShape): Omit<ScanRead, 'footer'> {
@@ -243,6 +245,7 @@ function readFinishedScan(shape: EnvelopeShape): Omit<ScanRead, 'footer'> {
     devTools: findings.filter((finding) => finding.devOnly),
     noted: findings.filter((finding) => finding.noted && !finding.devOnly),
     checked: Array.isArray(fields['checked']) ? textList(fields['checked']) : [DEFAULT_CHECKED],
+    notRunChecks: notRun.map(({ check, why }) => ({ check, why })),
     scope: textList(shape.scope),
     fingerprint: shape.fingerprint,
     run: isText(fields['run']) ? fields['run'] : null,
@@ -252,7 +255,7 @@ function readFinishedScan(shape: EnvelopeShape): Omit<ScanRead, 'footer'> {
 function readScan(stanchDir: string, currentFingerprint: string): ScanRead {
   const read = readMaskedValue(path.join(stanchDir, FILES.scan));
   const footer = fieldsOf(read.data)['footer'];
-  const unread = (gaps: Gaps): ScanRead => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, run: null, footer: isText(footer) ? footer : '' });
+  const unread = (gaps: Gaps): ScanRead => ({ gaps, findings: [], devTools: [], noted: [], checked: [], notRunChecks: [], byHand: [], scope: [], fingerprint: null, run: null, footer: isText(footer) ? footer : '' });
 
   const envelope = read.error ? { ok: false as const, problems: [read.error] } : readEnvelope(read.data, { kind: 'scan', pass: 'scan' });
   if (!envelope.ok) return unread(didNotFinish('scan', `invalid: ${envelope.problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')}`));
@@ -347,7 +350,7 @@ function readShard(stanchDir: string, pass: string, shard: PlannedShard, shardCo
     fixed: answered.fixed,
     gaps: joinGaps(partialGaps, notes, answerGaps),
     finished: shape.status !== 'partial',
-    findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic).map(capNonProductionPath),
+    findings: findings.map(capUncitedPublic).map(capUnscenarioedLogic),
     outcomes: claims,
     covered: scope,
     scope,
@@ -658,7 +661,8 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
     const g = links.get(claim.claim_id);
     return g ? { ...claim, outcome: 'broken' as const, evidence: [{ file: g.file, line: g.line }], note: `Contradicted by a finding: "${g.title}" (${g.check})` } : claim;
   });
-  const findings = mergeFindings(allFindings);
+  // The production-path cap runs here, once, on the merged list: fresh shard findings, carried and restored ones, checklist confirmations and synthesized claim findings all pass through it.
+  const findings = mergeFindings(allFindings.map(capNonProductionPath));
   const verdictInfo = verdictFor(findings, { unfinished: [...new Set(gaps.unfinished)], cannotTell, light: map.light });
 
   // A re-check only proves a finding gone in the files it looked at again: changed, importing and deleted files.
@@ -679,7 +683,7 @@ export function buildReport(dir = '.', options: ReportOptions = {}) {
     : undefined;
   const view: ReportInput = structuredClone({
     meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, noted: scan.noted, findings,
-    checked: [...scan.checked, ...passes.checked], byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes, ...unconfirmedNotes, ...repeats.notes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
+    checked: [...scan.checked, ...passes.checked], scanNotRun: scan.notRunChecks, byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes, ...unconfirmedNotes, ...repeats.notes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
     ...(map.coverage ? { coverage: map.coverage } : {}),
     ...(rv ? { recheck: rv } : {}),
     ...(run ? { run } : {}),

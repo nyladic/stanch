@@ -63,7 +63,12 @@ export function keyStructure(type, value) {
 // The shortest real body is an Ed25519 key in PKCS#8, 64 base64 characters, so 64 is the minimum here too.
 const PEM_HEADER = /-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----/g;
 const PEM_BODY_MIN = 64;
-const PEM_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/**
+ * The whole body is one base64 string (RFC 4648 section 4, as PEM uses it in RFC 7468): the 64-character alphabet A-Z a-z 0-9 + /, a length that is a multiple of 4,
+ * and "=" padding only at the very end, at most two. Lines are joined first, so padding before more data on a later line, a 65-character body and a stray "=" all fail.
+ */
+const PEM_BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const isBase64Body = (joined) => joined.length % 4 === 0 && PEM_BASE64.test(joined);
 /** An RFC 1421 header line of an encrypted block (Proc-Type: 4,ENCRYPTED), not part of the body. */
 const PEM_FIELD_LINE = /^[A-Za-z][A-Za-z-]*: .*$/;
 /** The text a source file puts around a block: escaped newlines, quotes, commas and line continuations are not part of the body, and neither is a spaced join (" + "). */
@@ -74,15 +79,15 @@ function pemBody(body) {
     const joined = lines.join('');
     if (joined.length < PEM_BODY_MIN)
         return { ok: false, why: `the body between BEGIN and END is ${joined.length} characters, a real private key has at least ${PEM_BODY_MIN}` };
-    if (!lines.every((line) => PEM_BASE64.test(line)))
-        return { ok: false, why: 'the body is not base64' };
+    if (!isBase64Body(joined))
+        return { ok: false, why: 'the body is not valid base64 (RFC 4648: its length must be a multiple of 4 and padding only at the end)' };
     return OK;
 }
 /** The most BEGIN lines judged in one file. A file with more is reported as not fully checked, and the blocks past the limit are not judged (so they keep their severity). */
 export const PEM_MAX_BEGINS = 200;
 /**
  * The structure of every private key block in a file, in one pass. A block with no matching END line before the next BEGIN or the end of the file is invalid.
- * Lines are counted incrementally from the previous match, the next BEGIN is the next entry of one ordered list, and an END search is reused while
+ * The next BEGIN is the next entry of one ordered list, and an END search is reused while
  * its answer is still ahead of the current block, so the work is linear in the text however many BEGIN lines it holds.
  */
 export function pemScan(text) {
@@ -94,8 +99,6 @@ export function pemScan(text) {
     let truncated = false;
     let judged = 0;
     let next = 0;
-    let line = 1;
-    let counted = 0;
     const ends = new Map();
     for (const match of text.matchAll(PEM_HEADER)) {
         if (judged >= PEM_MAX_BEGINS) {
@@ -103,11 +106,6 @@ export function pemScan(text) {
             break;
         }
         judged++;
-        for (let i = counted; i < match.index; i++)
-            if (text.charCodeAt(i) === 10)
-                line++;
-        work += match.index - counted;
-        counted = match.index;
         const from = match.index + match[0].length;
         const label = `-----END ${match[1] ?? ''}PRIVATE KEY-----`;
         while (next < begins.length && (begins[next] ?? 0) < from)
@@ -120,12 +118,15 @@ export function pemScan(text) {
             work += (end === -1 ? text.length : end) - from;
         }
         if (end === -1 || (following !== -1 && following < end))
-            structures.set(line, { ok: false, why: 'there is no matching END line' });
+            structures.set(match.index, { ok: false, why: 'there is no matching END line' });
         else {
-            structures.set(line, pemBody(text.slice(from, end)));
+            structures.set(match.index, pemBody(text.slice(from, end)));
             work += end - from;
         }
     }
     return { structures, truncated, work };
 }
 export const pemStructures = (text) => pemScan(text).structures;
+/** The words that mark a finding as having an invalid key structure. The finding's title carries them and the report reads them, so both sides use this one constant. */
+export const INVALID_STRUCTURE_MARK = 'invalid key structure';
+export const hasInvalidStructure = (title) => title.includes(INVALID_STRUCTURE_MARK);

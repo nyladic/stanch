@@ -6,7 +6,9 @@ import { PASS_VALUES } from '../types.js';
 import { isAiFinding, labelFor } from './plain.js';
 import { HELP, WHO } from '../config.js';
 const FIX_FIRST_MAX = 5;
+const STACK_CHECK = 'stack';
 import { classOf } from '../finding.js';
+import { checkState, labelState } from './coverage-truth.js';
 import { estimateSummary } from '../estimate.js';
 import { stanchVersion } from '../version.js';
 export const AI_AREA = { access: 'who can get in', 'money-data': 'payments and customer data', flows: 'customer journeys', claims: 'promises on your site', logic: 'business logic and data rules', general: 'everything else' };
@@ -38,8 +40,20 @@ const VERDICT = {
     go: 'Ready to launch',
 };
 const GEN_RE = /^Excluded (.+): generated or vendored/;
-/** The internal-notes line when no step failed to run. Items listed under "Check by hand" were not checked, so the line never says everything was. */
-export const ALL_RAN = (hasByHand) => (hasByHand ? 'Every check that could run did. The items under "Check by hand" were not checked.' : 'Everything ran.');
+/**
+ * The internal-notes line when no step failed to run. It never says everything ran when a pass was skipped on purpose, the check was a light one,
+ * or items are left under "Check by hand".
+ */
+export function ALL_RAN({ byHand, skipped, light }) {
+    const parts = [
+        ...(skipped.length ? [`The AI review of ${skipped.map(aiAreaOf).join(', ')} was skipped by choice.`] : []),
+        ...(light && !skipped.length ? ['This was a light check, so only the riskiest files were read.'] : []),
+        ...(byHand ? ['The items under "Check by hand" were not checked.'] : []),
+    ];
+    return parts.length ? `Every check that could run did. ${parts.join(' ')}` : 'Everything ran.';
+}
+/** The "Not checked" line for a run where nothing else is listed: it cannot say nothing was skipped while items are left to do by hand. */
+export const nothingSkipped = (hasByHand) => (hasByHand ? 'Only the items listed under Check by hand below were not checked.' : 'Nothing was skipped.');
 const LIGHT_BANNER = 'Light check. It looked at the riskiest files only. Run /stanch:check full for everything.';
 // One line per claim or question, once, worst outcome first; kept ones are only counted.
 const OUTCOME_RANK = { broken: 0, cannot_tell: 1, kept: 2 };
@@ -88,12 +102,19 @@ function unfinishedLine(step) {
         return `The AI review of ${aiAreaOf(step.slice(8))} did not finish.`;
     return `${step} did not finish.`;
 }
-function listNotChecked({ skipped, light, unfinished, notRun, unread }) {
+const SCAN_NOTES_SHOWN = 12;
+/** What the scan did not check, one line each. A scan that did not finish says what it could not do (a missing lockfile, a scanner that is not installed), not only that coverage is incomplete. */
+function scanCoverageLines(scanNotes) {
+    if (!scanNotes.length)
+        return ['The automated code scan did not finish all of its checks.'];
+    return [...scanNotes.slice(0, SCAN_NOTES_SHOWN), ...(scanNotes.length > SCAN_NOTES_SHOWN ? [`and ${scanNotes.length - SCAN_NOTES_SHOWN} more scan checks did not run, listed under Technical details.`] : [])];
+}
+function listNotChecked({ skipped, light, unfinished, notRun, unread, scanNotes }) {
     const skippedOnPurpose = notRun.filter((x) => /^(AI pass .+ )?[Ee]xcluded /.test(x) && !GEN_RE.test(x)).length;
     return [
         ...skipped.map((p) => `The AI review of ${aiAreaOf(p)} was not run, by choice, in this light check.`),
         ...(light ? ['Files beyond the riskiest ones in each AI review were not read.'] : []),
-        ...unfinished.map(unfinishedLine),
+        ...unfinished.flatMap((step) => (step === 'scan coverage' ? scanCoverageLines(scanNotes) : [unfinishedLine(step)])),
         ...genNote(notRun),
         ...(notRun.some((x) => x.startsWith('claims coverage not checked')) ? ['Promises on your site were not checked.'] : []),
         ...(skippedOnPurpose ? [`${skippedOnPurpose} files or folders were skipped on purpose.`] : []),
@@ -142,7 +163,7 @@ function runLines(r) {
         ...(c ? [`Checklist: ${c.items} earlier finding${c.items === 1 ? ' was' : 's were'} given to the passes, re-raised with same_as: ${c.withSameAs}, re-raised without same_as: ${c.withoutSameAs}.`] : []),
     ];
 }
-export function buildView({ light = false, skipped = [], stuck = [], devTools = [], noted = [], findings, checked = [], notRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
+export function buildView({ light = false, skipped = [], stuck = [], devTools = [], noted = [], findings, checked = [], notRun = [], scanNotRun = [], byHand = [], claims = [], answers = [], unread = [], coverage, verdictInfo, footer = '', scanDone = false, recheck, run }) {
     const v = verdictInfo ?? verdictFor(findings, { unfinished: notRun });
     const { verdict, blockers, doubtful, unfinished } = v;
     const { problems, counts, total, openNow, headline } = buildProblems(findings, verdict, unfinished);
@@ -157,17 +178,23 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
         ? `Is your customers' data exposed right now? Yes. ${openNow} problem${openNow > 1 ? 's' : ''} confirmed in your code leave data, keys or accounts open to any stranger today.`
         : problems.length ? 'Is your customers\' data exposed right now? Stanch found nothing confirmed that is open to any stranger today, but see the problems below.' : null;
     const why = explainVerdict(verdict, { light, headline, openNow, smaller, unfinished, doubtful });
-    const ran = checked.filter((c) => labelFor(c));
+    // One truth for "did this check run": every label below is decided by coverageTruth, never by whether an id happens to be in a list.
+    const truth = { checked, notRunChecks: scanNotRun.map((n) => n.check), skippedPasses: skipped };
+    const ran = checked.filter((c) => labelFor(c) && checkState(c, truth) === 'ran');
     // Every finding counts, merged copies too. A finding of a check's class contradicts that check's "passed" line even when
     // an AI pass wrote it under its own check id (an AI-found permissive CORS setting while the CORS check passed).
     const every = findings.flatMap((g) => [g, ...(g.merged_from ?? [])]);
     const fired = new Set(every.map((g) => labelFor(g.check)).filter(Boolean));
     const aiClasses = new Set(every.filter(isAiFinding).map((g) => g.class));
-    const labels = [...new Set(ran.map(labelFor))];
+    const idsOfLabel = (label) => [...new Set([...checked, ...truth.notRunChecks])].filter((id) => labelFor(id) === label);
+    const labels = [...new Set(ran.map(labelFor))].filter((label) => labelState(idsOfLabel(label), truth) === 'ran');
     const classesOfLabel = (label) => ran.filter((c) => labelFor(c) === label).map(classOf);
     const passed = scanDone ? labels.filter((l) => !fired.has(l) && !classesOfLabel(l).some((c) => aiClasses.has(c))) : [];
     const checkedPlain = [...new Set([...labels, ...checked.filter((c) => !labelFor(c) && c.startsWith('AI pass ')).map((c) => `AI review of ${aiAreaOf(c.slice(8))}`)])];
-    const notChecked = listNotChecked({ skipped, light, unfinished, notRun, unread });
+    const scanNotes = scanNotRun.filter((n) => n.check !== STACK_CHECK).map((n) => (n.check === 'config.dependency_advisory' ? n.why : `${n.check}: ${n.why}`));
+    const notChecked = listNotChecked({ skipped, light, unfinished, notRun, unread, scanNotes });
+    const ranLine = ALL_RAN({ byHand: byHand.length > 0, skipped, light });
+    const nothingSkippedLine = nothingSkipped(byHand.length > 0);
     const caveat = `A clean result is not a promise that the app is safe. Stanch only reads the code it can see. Live settings in your dashboards, your running servers and anything outside this folder were not looked at.`;
     const pageOne = [why, exposure ?? '', ...top.flatMap((p) => [p.head, p.why, p.first, p.leak ?? '', p.unknown, p.action.text])].join(' \n ');
     const glossary = GLOSSARY.filter(([re]) => re.test(pageOne)).map(([, term, def]) => ({ term, def }));
@@ -178,7 +205,7 @@ export function buildView({ light = false, skipped = [], stuck = [], devTools = 
     const needYou = problems.filter((p) => p.secret || p.who !== WHO.code).map((p) => ({ id: sidOf(p.top), title: one(p.head) }));
     const needHuman = stuck.filter((x) => x.status === 'failed' || x.status === 'unverified').map((x) => ({ id: x.id, title: one(x.title), status: x.status }));
     const help = { show: problems.length > 0 || needHuman.length > 0 || verdict !== 'go', needYou, needHuman };
-    return { fixFirst, light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), noted: noted.map(notedLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: [`Stanch version ${stanchVersion()} ran this check.`, ...runLines(run)] };
+    return { fixFirst, light, banner: light ? LIGHT_BANNER : '', help, devTools: devTools.map(devLine), noted: noted.map(notedLine), verdict, label: VERDICT[verdict], glossary, why, exposure, passed, checkedPlain, notChecked, ranLine, nothingSkippedLine, judged, keptN, caveat, doubtful, gaps, top, rest, classes, problems, counts, total, openNow, headline, checked, notRun, byHand, claims, answers, unread, coverage, footer, nOther: rest.length, recheckLines: recheckLines(recheck), runLines: [`Stanch version ${stanchVersion()} ran this check.`, ...runLines(run)] };
 }
 const detailsOf = (p) => {
     const g = p.top;
@@ -310,7 +337,7 @@ export function renderReport(input) {
         out.push('## Needs a human look', '', 'Likely critical, but Stanch could not confirm them.', '', ...w.doubtful.map((g) => `- ${itemLine(g)}`), '');
     out.push(...claimsMd(w), ...unreadMd(w));
     out.push('## What passed', '', ...(w.passed.length ? [`No problems found in: ${w.passed.join(', ')}.`] : ['Nothing was cleared with certainty.']), '', w.caveat, '');
-    out.push('## Not checked', '', ...(w.notChecked.length ? w.notChecked.map((c) => `- ${c}`) : ['- Nothing was skipped.']), '');
+    out.push('## Not checked', '', ...(w.notChecked.length ? w.notChecked.map((c) => `- ${c}`) : [`- ${w.nothingSkippedLine}`]), '');
     if (w.byHand.length)
         out.push('## Check by hand', '', 'Stanch could not check these itself. Each is a short job for you, and none of them changes the verdict.', '', ...w.byHand.map((c) => `- ${c}`), '');
     out.push(...coverageMd(w));
@@ -319,7 +346,7 @@ export function renderReport(input) {
     if (w.noted.length)
         out.push('## Noted, not counted', '', 'Stanch saw these and explains each one. They are not counted as problems and do not change the verdict.', '', ...w.noted.map((x) => `- ${x}`), '');
     out.push('## What was checked', '', ...(w.checkedPlain.length ? w.checkedPlain.map((c) => `- ${c}`) : ['- Nothing recorded.']));
-    out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : [`- ${ALL_RAN(w.byHand.length > 0)}`]));
+    out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : [`- ${w.ranLine}`]));
     out.push('', ...helpMd(w.help));
     if (w.runLines.length)
         out.push('', '## About this run', '', ...w.runLines.flatMap((l) => [l, '']));

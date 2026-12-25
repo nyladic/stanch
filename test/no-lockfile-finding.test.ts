@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scan } from '../src/scan.js';
-import { repo, type Raw } from './helpers.js';
+import { buildReport } from '../src/report/index.js';
+import { repo, scanEnv, allAi, tmpProject, type Raw } from './helpers.js';
 
 const win = process.platform === 'win32' && 'fake tools are not run on Windows';
 const run = (files: Record<string, string>, audit = true) => scan(repo(files), { audit, history: false, npmBin: '/nonexistent/npm', osvBin: '/nonexistent/osv' });
@@ -43,4 +44,7 @@ test('no-lockfile finding: medium, certain, on line 1 of the manifest, with a fi
 test('no-lockfile finding: it is reported with --no-audit too, and the verdict stays inconclusive-or-worse', { skip: win }, () => {
   const r = run({ 'package.json': '{"dependencies":{"a":"1"}}\n' }, false);
   assert.equal(found(r).length, 1);
+  assert.equal(noted(r), 1, 'the manifest-specific note is kept with --no-audit');
+  const dir = tmpProject({ 'scan.json': scanEnv(r.scan.findings, { notRun: r.scan.notRun, checked: r.scan.checked }), ...allAi() });
+  assert.equal(buildReport(dir).verdict, 'inconclusive');
 });

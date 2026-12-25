@@ -27,7 +27,8 @@ const ROWS: { name: string; text: string; want: string }[] = [
   { name: 'plural credential key, not a file name', text: 'credentials: abcdEFGH1234567890zz', want: 'credentials: abcd[masked]' },
   { name: 'line reference at the end of a sentence', text: 'Add a rate limit in AuthController.php:47.', want: 'Add a rate limit in AuthController.php:47.' },
   { name: 'digits then letters is not a line reference', text: 'AuthController.php:47abc', want: 'AuthController.php:[secret, 5 chars]' },
-  { name: 'line and column with a trailing colon only', text: 'AuthController.php:47:9', want: 'AuthController.php:47:9' },
+  { name: 'line and column', text: 'AuthController.php:47:9', want: 'AuthController.php:47:9' },
+  { name: 'line with a trailing colon, then the message', text: 'AuthController.php:47: error', want: 'AuthController.php:47: error' },
   { name: 'dotted credential key still masks', text: 'app.auth.token: 12', want: 'app.auth.token: [secret, 2 chars]' },
 ];
 for (const row of ROWS) test(`masking leaves non-secret fields alone: ${row.name}`, () => { assert.equal(maskSecrets(row.text), row.want); });

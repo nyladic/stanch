@@ -22,11 +22,14 @@ test('pem scan: work is linear in the text for BEGIN lines with no END, with one
   }
 });
 
-test('pem scan: line numbers stay right under incremental counting', () => {
-  const r = pemScan(`x\n\n${BEGIN}${'A'.repeat(70)}\n${END}y\n${BEGIN}`);
-  assert.deepEqual([...r.structures.keys()], [3, 7]);
-  assert.equal(r.structures.get(3)?.ok, true);
-  assert.equal(r.structures.get(7)?.ok, false);
+test('pem scan: offsets stay right across blocks', () => {
+  const text = `x\n\n${BEGIN}${'A'.repeat(72)}\n${END}y\n${BEGIN}`;
+  const r = pemScan(text);
+  const first = text.indexOf(BEGIN);
+  const second = text.indexOf(BEGIN, first + 1);
+  assert.deepEqual([...r.structures.keys()], [first, second]); // keyed by offset, not line
+  assert.equal(r.structures.get(first)?.ok, true);
+  assert.equal(r.structures.get(second)?.ok, false);
 });
 
 test('pem scan: over the cap the file is reported as not fully checked, and the unchecked blocks are not judged', () => {

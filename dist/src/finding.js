@@ -19,12 +19,24 @@ const TEST_FILE = /\.(test|spec)\.[a-z]+$/i;
 const OTHER_TEST_FILE = /(?:_test\.(?:go|py|rb|exs|dart)|_spec\.rb)$|(?:^|\/)test_[^/]+\.py$|[a-z0-9]Tests?\.(?:java|kt|cs|swift)$/;
 export const isTestPath = (rel) => TEST_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel);
 /**
- * Paths whose AI findings are capped at low: test, spec, fixture, mock and __tests__ folders and test-named files. They do not run in production.
- * Seed files, factories and compose files are not here: a seed can create an admin in production and a compose file can be the deploy file.
- * A path with "prod" anywhere in it is production code, even under a test folder. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
+ * The production-path rule, one classifier for every caller. A path is non-production, and an AI finding there is capped at low, when it is in a test, spec, fixture or
+ * mock folder or has a test-style file name, unless one of these keeps it in production: "prod" anywhere in it, or it is a seed, factory or compose file
+ * (a seed can create an admin in production, a factory can be reused by one, and a compose file can be the deploy file). Backslashes are read as slashes,
+ * so a Windows-style path is classified like its normalised form. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
  */
 const CAPPED_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|__fixtures__|mocks?|__mocks__)\//i;
 const PRODUCTION_NAME = /prod/i;
-export const isNonProductionPath = (rel) => (CAPPED_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel)) && !PRODUCTION_NAME.test(rel);
+// Seed: a seeds/ or seeders/ folder, or a file named seed, seeds, seeder or seeders (db/seeds.rb, prisma/seed.ts, DatabaseSeeder.php, seed.test.ts).
+const SEED_PATH = /(^|\/)(seeds?|seeders?)\/|(^|\/)(?:[^/]*[._-])?seeds?(?:[._-][^/]*)?\.[a-z0-9]+$|seeders?\.[a-z0-9]+$/i;
+// Factory: a factories/ folder, or a name ending in Factory or factory (UserFactory.php, user.factory.ts, user_factory.rb).
+const FACTORY_PATH = /(^|\/)factor(?:y|ies)\/|(^|\/)factory\.[a-z0-9]+$|[a-z0-9._-]factory\.[a-z0-9]+$/i;
+// Compose: compose.yaml, compose.<anything>.yml, docker-compose.yml and docker-compose.<anything>.yaml.
+const COMPOSE_PATH = /(^|\/)(?:docker-)?compose(?:[._-][^/]*)?\.ya?ml$/i;
+const slashed = (rel) => rel.replace(/\\/g, '/');
+const isKeptInProduction = (rel) => PRODUCTION_NAME.test(rel) || SEED_PATH.test(rel) || FACTORY_PATH.test(rel) || COMPOSE_PATH.test(rel);
+export function isNonProductionPath(rel) {
+    const path = slashed(rel);
+    return (CAPPED_DIR.test(path) || TEST_FILE.test(path) || OTHER_TEST_FILE.test(path)) && !isKeptInProduction(path);
+}
 export const isExampleFile = (rel) => /(^|\/)\.env\.[a-z.]*(example|sample|template|dist)$|\.(example|sample|template)$/i.test(rel);
 export const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;

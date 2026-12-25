@@ -87,7 +87,7 @@ test('finding 24: a run with only manual-check items never prints Nothing was sk
   const input: Raw = { findings: [], checked: ['secrets.key_pattern'], notRun: [] as string[], byHand: ['android/app/build.gradle: check this by hand'], scanDone: true };
   for (const text of [renderReport(input), renderHtml(input)]) {
     assert.doesNotMatch(text, /Nothing was skipped/);
-    assert.match(text, /Only the items under .Check by hand. below were not checked/);
+    assert.match(text, /Only the items listed under Check by hand below were not checked/);
   }
 });
 
