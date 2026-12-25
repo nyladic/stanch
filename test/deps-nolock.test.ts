@@ -8,10 +8,8 @@ import { scanEnv, allAi, tmpProject, repo, type Raw } from './helpers.js';
 
 const win = process.platform === 'win32' && 'fake tools are not run on Windows';
 const CHECK = 'config.dependency_advisory';
-const NO_LOCK = 'dependency_advisory_no_lockfile';
 const run = (files: Record<string, string>) => scan(repo(files), { audit: true, history: false, npmBin: '/nonexistent/npm', osvBin: '/nonexistent/osv' });
-const noLock = (r: Raw): string[] => r.scan.notApplicable.filter((n: Raw) => n.check === NO_LOCK).map((n: Raw) => n.why);
-const notRunAdvisory = (r: Raw): string[] => r.scan.notRun.filter((n: Raw) => n.check === CHECK && /no lockfile/.test(n.why)).map((n: Raw) => n.why);
+const noLock = (r: Raw): string[] => r.scan.notRun.filter((n: Raw) => n.check === CHECK && /there is no lockfile/.test(n.why)).map((n: Raw) => n.why);
 
 interface Row { name: string; files: Record<string, string>; notes: RegExp[] }
 // The case table: input class, literal expected result. `notes` are the no-lockfile lines expected, in order; [] means none.
@@ -34,33 +32,30 @@ for (const row of ROWS) {
     const got = noLock(r);
     assert.equal(got.length, row.notes.length, got.join('\n'));
     row.notes.forEach((re, i) => { assert.match(got[i]!, re); });
-    assert.deepEqual(notRunAdvisory(r), [], 'a missing lockfile is not a "did not run" gap');
     if (row.notes.length) assert.ok(!r.scan.checked.includes(CHECK), 'it must not read as a pass');
   });
 }
 
-test('deps no-lockfile: the report names it, in md and html, and it is neither a pass nor a gap', { skip: win }, () => {
-  const notes = run({ 'pyproject.toml': '[project]\n', 'a.py': 'x = 1\n' }).scan.notApplicable.filter((n: Raw) => n.check === NO_LOCK);
-  assert.equal(notes.length, 1);
-  const dir = tmpProject({ 'scan.json': scanEnv([], { notApplicable: notes }), ...allAi() });
-  const withNote = buildReport(dir);
-  const base = tmpProject({ 'scan.json': scanEnv([], {}), ...allAi() });
-  const none = buildReport(base);
-  assert.equal(withNote.verdict, none.verdict, 'the line does not change the verdict');
+test('deps no-lockfile: the report names the manifest, the verdict is not go, and it never says everything ran', { skip: win }, () => {
+  const notRun = run({ 'pyproject.toml': '[project]\n', 'a.py': 'x = 1\n' }).scan.notRun.filter((n: Raw) => n.check === CHECK);
+  assert.equal(notRun.length, 1);
+  const dir = tmpProject({ 'scan.json': scanEnv([], { notRun }), ...allAi() });
+  const r = buildReport(dir);
+  assert.notEqual(r.verdict, 'go');
+  assert.equal(r.verdict, 'inconclusive');
   const md = fs.readFileSync(path.join(dir, '.stanch', 'report.md'), 'utf8');
   const html = fs.readFileSync(path.join(dir, '.stanch', 'report.html'), 'utf8');
   for (const text of [md, html]) {
     assert.match(text, /pyproject\.toml: advisories were not checked because there is no lockfile/);
-    assert.doesNotMatch(text, /no coverage finished|scan coverage|dependency_advisory_no_lockfile/);
+    assert.doesNotMatch(text, /Everything ran/);
   }
-  assert.doesNotMatch(md.split('## Technical details')[1] ?? '', /Everything ran/);
 });
 
-test('deps no-lockfile: the coverage row says not checked and why', { skip: win }, () => {
+test('deps no-lockfile: the coverage row says not checked and names the manifest', { skip: win }, () => {
   const r = run({ 'pyproject.toml': '[project]\n', 'a.py': 'x = 1\n' });
   const py = (r.map as Raw).coverage?.languages?.find((l: Raw) => l.language === 'Python');
   assert.ok(py, 'a Python coverage row exists');
-  assert.match(JSON.stringify(py), /pyproject\.toml: not checked \(no lockfile/);
+  assert.match(JSON.stringify(py), /pyproject\.toml: not checked \(advisories were not checked because there is no lockfile/);
 });
 
 test('deps no-lockfile: docs state it', () => {
