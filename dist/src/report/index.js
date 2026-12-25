@@ -27,7 +27,7 @@ const DEFAULT_CHECKED = 'Deterministic scan';
 const ANSWERS_PASS = 'money-data';
 const STACK_STEP = 'stack';
 /** The scan's note id for a file the user checks by hand (set in checks/deps.ts). */
-const BY_HAND_CHECK = 'dependency_advisory_by_hand';
+const BY_HAND_CHECKS = new Set(['dependency_advisory_by_hand', 'dependency_advisory_no_lockfile']);
 const INDEX_CLAIMS_PASS = 'claims';
 export { mergeFindings, verdictFor, renderReport, renderHtml, groupFindings, validateEnvelope, salvageEnvelope };
 export { AI_PASSES as PASSES };
@@ -185,7 +185,7 @@ function readFinishedScan(shape) {
     const coverageGaps = { unfinished: notRun.some((entry) => entry.check !== STACK_STEP) ? ['scan coverage'] : [], notRun: [] };
     const excluded = shape.excluded.map((entry) => `Excluded ${asText(fieldsOf(entry)['path'])}: ${asText(fieldsOf(entry)['why'])}`);
     const notes = { unfinished: [], notRun: [...excluded] };
-    const byHand = (Array.isArray(fields['notApplicable']) ? fields['notApplicable'] : []).map(fieldsOf).filter((entry) => entry['check'] === BY_HAND_CHECK).map((entry) => asText(entry['why']));
+    const byHand = (Array.isArray(fields['notApplicable']) ? fields['notApplicable'] : []).map(fieldsOf).filter((entry) => BY_HAND_CHECKS.has(asText(entry['check']))).map((entry) => asText(entry['why']));
     return {
         byHand,
         gaps: joinGaps(notes, stackGaps, coverageGaps, { unfinished: [], notRun: [...notRun.map((entry) => entry.line), ...shape.errors.map((error) => `scan: ${asText(error)}`)] }),

@@ -47,6 +47,9 @@ const VERDICT: Record<VerdictName, string> = {
 
 const GEN_RE = /^Excluded (.+): generated or vendored/;
 
+/** The internal-notes line when no step failed to run. Items listed under "Check by hand" were not checked, so the line never says everything was. */
+export const ALL_RAN = (hasByHand: boolean): string => (hasByHand ? 'Every check that could run did. The items under "Check by hand" were not checked.' : 'Everything ran.');
+
 const LIGHT_BANNER = 'Light check. It looked at the riskiest files only. Run /stanch:check full for everything.';
 
 // One line per claim or question, once, worst outcome first; kept ones are only counted.
@@ -322,7 +325,7 @@ export function renderReport(input: ReportInput): string {
   if (w.devTools.length) out.push('## Development tools with updates', '', 'These tools only run while you build or test. They never reach your live app, so they are not counted as problems.', '', ...w.devTools.map((x) => `- ${x}`), '');
   if (w.noted.length) out.push('## Noted, not counted', '', 'Stanch saw these and explains each one. They are not counted as problems and do not change the verdict.', '', ...w.noted.map((x) => `- ${x}`), '');
   out.push('## What was checked', '', ...(w.checkedPlain.length ? w.checkedPlain.map((c) => `- ${c}`) : ['- Nothing recorded.']));
-  out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : ['- Everything ran.']));
+  out.push('', '## Technical details', '', 'Check ids that ran:', '', ...(w.checked.length ? w.checked.map((c) => `- ${c}`) : ['- None.']), '', 'Internal notes:', '', ...(w.notRun.length ? w.notRun.map((c) => `- ${c}`) : [`- ${ALL_RAN(w.byHand.length > 0)}`]));
   out.push('', ...helpMd(w.help));
   if (w.runLines.length) out.push('', '## About this run', '', ...w.runLines.flatMap((l) => [l, '']));
   if (w.footer) out.push('', '---', w.footer);

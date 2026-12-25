@@ -40,7 +40,6 @@ const ROWS: Row[] = [
   { name: 'alphabet run in source', file: 'src/a.ts', text: `const k = '${ALPHABET}';\n`, severity: 'low', confidence: 'likely', title: [LOW, STRUCT] },
   { name: 'key-like string in docs, valid structure', file: 'docs/setup.md', text: `Set the key to ${REAL_STRIPE} first.\n`, severity: 'medium', confidence: 'likely', title: [LOW, DOCFILE] },
   { name: 'AWS id, valid structure, in source', file: 'src/aws.ts', text: `const id = '${AWS_REAL}';\n`, severity: 'critical', confidence: 'certain', title: [], notTitle: [LOW] },
-  { name: 'AWS documentation example id in source', file: 'src/aws.ts', text: `const id = '${AWS_DOC}';\n`, severity: 'low', confidence: 'likely', title: [LOW, STRUCT] },
   { name: 'AWS id with digits outside base32', file: 'src/aws.ts', text: `const id = '${AWS_BAD_CHARS}';\n`, severity: 'low', confidence: 'likely', title: [LOW, STRUCT] },
   { name: 'OpenAI key, valid structure, in source', file: 'src/ai.ts', text: `const k = '${OPENAI_REAL}';\n`, severity: 'high', confidence: 'certain', title: [], notTitle: [LOW] },
   { name: 'OpenAI key, one repeated character', file: 'src/ai.ts', text: `const k = '${OPENAI_FAKE}';\n`, severity: 'low', confidence: 'likely', title: [LOW, STRUCT] },
@@ -57,6 +56,10 @@ for (const row of ROWS) {
     for (const re of row.notTitle ?? []) assert.doesNotMatch(g.title, re);
   });
 }
+
+test('secrets structure table: the AWS documentation example id is a placeholder and is not reported', () => {
+  assert.deepEqual(keyHits(run({ 'src/aws.ts': `const id = '${AWS_DOC}';\n` })), []);
+});
 
 test('secrets structure table: a test-mode key in a test file is still only noted, never counted', () => {
   const r = run({ 'tests/pay.test.ts': `const k = '${TEST_MODE}';\n` });

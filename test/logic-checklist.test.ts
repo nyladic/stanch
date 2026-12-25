@@ -7,9 +7,9 @@ const block = (): string => /\nFixed checklist[^\n]*\n([\s\S]*?)\n\n/.exec(promp
 
 // Case table: item, the words that name it, the slug a finding uses, the question that makes it checkable.
 const ITEMS: [string, RegExp, string, RegExp][] = [
-  ['validated once, used twice', /validated once, used twice/, 'ai.logic.validated_then_reused', /checked.*(re-read|used again)[^\n]*unchecked/i],
-  ['an empty filter means all', /an empty filter means all/, 'ai.logic.empty_filter_widens', /empty (list|array)[^\n]*(missing|undefined)[^\n]*every row/i],
-  ['read then write', /read then write/, 'ai.logic.read_then_write_stale', /stale value/i],
+  ['validated once, used twice', /validated once, used twice/i, 'ai.logic.validated_then_reused', /checked.*(re-read|used again)[^\n]*unchecked/i],
+  ['an empty filter means all', /an empty filter means all/i, 'ai.logic.empty_filter_widens', /empty (list|array)[^\n]*(missing|undefined)[^\n]*every row/i],
+  ['read then write', /read then write/i, 'ai.logic.read_then_write_stale', /stale value/i],
 ];
 
 test('logic checklist: the prompt has a "Fixed checklist" block with exactly three numbered items', () => {

@@ -27,13 +27,15 @@ test('secrets noise S1: a test-mode payment key in a test location is noted, not
   assert.match(noted(r)[0]!.title, /test/i);
 });
 
-test('secrets noise S1 lookalikes: a test key outside tests stays low, a live key inside tests stays loud', () => {
+test('secrets noise S1 lookalikes: a test key outside tests stays low, a live key inside tests is medium at most and says why', () => {
   const outside = counted(run({ 'src/pay.ts': `const key = '${TEST_KEY}';\n` }));
   assert.equal(outside.length, 1);
   assert.equal(outside[0]!.severity, 'low');
   const inside = counted(run({ 'tests/live.test.ts': `const key = '${LIVE_KEY}';\n` }));
   assert.equal(inside.length, 1);
-  assert.equal(inside[0]!.severity, 'critical', 'the key kind decides, not the folder');
+  assert.equal(inside[0]!.severity, 'medium', 'a live-shaped key in a test file is never critical');
+  assert.equal(inside[0]!.confidence, 'likely');
+  assert.match(inside[0]!.title, /low confidence: in a test or fixture file/);
 });
 
 const COMPOSE = (ports: string): string => `services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: postgres\n${ports}`;

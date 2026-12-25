@@ -3,6 +3,7 @@ import { jwtPayload, isPlaceholder, isExamplePlaceholder } from '../secret.js';
 import { KEY_PATTERNS } from '../config.js';
 import type { Ctx, Finding, KeyKind, Severity, SrcFile } from '../types.js';
 import { mk, isTestPath, isExampleFile } from '../finding.js';
+import { keyStructure, type Structure } from '../key-structure.js';
 import { envLineHit } from './envfiles.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -74,15 +75,37 @@ export function matchLine(line: string): KeyHit[] {
 /** What the scan has seen so far, shared across files. */
 interface ScanState { ctx: Ctx; treeValues: Set<string>; browserSeen: Set<string> }
 /** `isTestFile` is a test path or an example file; `inTestPath` is a test path only. */
-interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean }
+interface LineSite { file: SrcFile; line: string; lineNumber: number; isTestFile: boolean; inTestPath: boolean; isDocFile: boolean }
 
 const severityOf = (type: string): Severity => KEY_SEVERITY[type] ?? DEFAULT_KEY_SEVERITY;
+
+const SEVERITY_RANK: readonly Severity[] = ['low', 'medium', 'high', 'critical'];
+const capSeverity = (severity: Severity, cap: Severity): Severity => (SEVERITY_RANK.indexOf(severity) > SEVERITY_RANK.indexOf(cap) ? cap : severity);
+const VALID: Structure = { ok: true, why: '' };
+
+/** Where a match sits when that makes it a likely example: a test or fixture path, an example file, or a documentation file. Empty when it sits in real source. */
+function placeReason(site: { inTestPath: boolean; isTestFile: boolean; isDocFile: boolean }): string {
+  if (site.inTestPath) return 'in a test or fixture file';
+  if (site.isTestFile) return 'in an example file';
+  return site.isDocFile ? 'in a documentation file' : '';
+}
+
+/**
+ * The one place a key match is made low confidence. A made-up structure caps it at low. A place where examples live (test, fixture, example or
+ * documentation file) caps it at medium and never leaves it critical. Either way the confidence is likely and the title says why.
+ * A key of valid structure in real source is returned unchanged.
+ */
+function qualify(finding: Finding, structure: Structure, place: string): Finding {
+  const reasons = [...(structure.ok ? [] : [`invalid key structure: ${structure.why}`]), ...(place ? [place] : [])];
+  if (!reasons.length) return finding;
+  return { ...finding, severity: capSeverity(finding.severity, structure.ok ? 'medium' : 'low'), confidence: 'likely', title: `${finding.title} (low confidence: ${reasons.join('; ')})` };
+}
 
 function serviceRoleEnvFinding(state: ScanState, site: LineSite, envName: string): Finding[] {
   if (state.browserSeen.has(site.file.rel)) return [];
   state.browserSeen.add(site.file.rel);
-  return [mk(state.ctx, { check: 'secrets.service_role_browser', resource: envName, severity: 'critical', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
-    title: `Env var ${envName} puts a service-role key in the browser bundle`, evidence: site.line, fix: 'Remove the NEXT_PUBLIC_/VITE_ prefix, rotate the key, and use it only in server code.' })];
+  return [qualify(mk(state.ctx, { check: 'secrets.service_role_browser', resource: envName, severity: 'critical', confidence: 'certain', file: site.file.rel, line: site.lineNumber,
+    title: `Env var ${envName} puts a service-role key in the browser bundle`, evidence: site.line, fix: 'Remove the NEXT_PUBLIC_/VITE_ prefix, rotate the key, and use it only in server code.' }), VALID, placeReason(site))];
 }
 
 function publicPrefixFinding(ctx: Ctx, site: LineSite, hit: KeyHit, variable: string): Finding {
@@ -98,7 +121,14 @@ function webhookFinding(ctx: Ctx, site: LineSite, hit: KeyHit, isTestKey: boolea
     title: `Hardcoded ${isStripe ? 'Stripe webhook signing secret' : hit.label}${isTestKey ? ' (test value)' : ''}`, evidence: site.line, fix: FIX_MOVE_TO_ENV });
 }
 
+/** A key match as a finding, made low confidence by its structure or its place (see qualify). A test-mode key is already low or noted and is left alone. */
 function hitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | null {
+  const found = rawHitFinding(state, site, hit);
+  if (!found || found.noted === true || hit.kind === 'test') return found;
+  return qualify(found, keyStructure(hit.type, hit.value), placeReason(site));
+}
+
+function rawHitFinding(state: ScanState, site: LineSite, hit: KeyHit): Finding | null {
   const { ctx } = state;
   if (isPlaceholder(hit.value)) return null;
   if (hit.type === SERVICE_ROLE_JWT_TYPE && ctx.browser.has(site.file.rel) && !site.isTestFile) {
@@ -260,9 +290,9 @@ function scanFile(state: ScanState, file: SrcFile): Finding[] {
   registerFileSecrets(state.ctx, file);
   const out: Finding[] = file.text.includes('AIza') ? firebaseKeyFindings(state.ctx, file) : [];
   // Every original line is scanned exactly as it always was; the plist pairs are scanned in addition, and a finding both ways found (same check, resource and line) is kept once.
-  const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));
+  const raw = file.lines.flatMap((line, i) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile }, isDocFile)));
   const found = new Set(raw.map((g) => `${g.check}|${g.resource}|${g.line}`));
-  const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath }, isDocFile)));
+  const viaPairs = plistPairs(file).pairs.flatMap(({ text: line, index: i }) => (line.length > MAX_SCANNED_LINE_LENGTH ? [] : lineFindings(state, { file, line, lineNumber: i + 1, isTestFile, inTestPath, isDocFile }, isDocFile)));
   out.push(...raw, ...viaPairs.filter((g) => !found.has(`${g.check}|${g.resource}|${g.line}`)));
   if (!isTestFile && !isDocFile) out.push(...namedWebhookFindings(state.ctx, file));
   return out;
@@ -277,6 +307,7 @@ function historyFindings(ctx: Ctx, treeValues: ReadonlySet<string>, additions: {
     const isWeak = isTestPath(addition.file) || isExample || HISTORY_WEAK_DOC_FILE.test(addition.file);
     const envHit = envLineHit(addition.file, addition.text);
     const key = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/.exec(addition.text)?.[1] ?? '';
+    const place = placeReason({ inTestPath: isTestPath(addition.file), isTestFile: isExample, isDocFile: HISTORY_WEAK_DOC_FILE.test(addition.file) });
     for (const hit of [...matchLine(addition.text), ...(envHit ? [envHit] : [])]) {
       if (hit.kind === 'test' || isPlaceholder(hit.value) || treeValues.has(hit.value) || seen.has(hit.value)) continue;
       if (isExample && isExamplePlaceholder(hit.value, key)) continue;
@@ -286,9 +317,10 @@ function historyFindings(ctx: Ctx, treeValues: ReadonlySet<string>, additions: {
       const inTree = existsSync(path.join(ctx.root, addition.file));
       const where = inTree ? `the file is still in the tree, this value is not` : 'no longer in the tree';
       const note = isExample ? ' (an example file with a real-looking value: replace with a placeholder)' : isWeak ? ' (in a fixture, example or doc: confirm it was never a real key)' : '';
-      out.push(mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: isExample ? 'low' : 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
+      const found = mk(ctx, { check: 'secrets.key_in_history', resource: `${hit.type}@${valueHash}`, severity: isExample ? 'low' : 'high', confidence: isWeak ? 'likely' : 'certain', file: addition.file, line: addition.line,
         title: `${hit.label} in git history (commit ${addition.commit.slice(0, SHORT_SHA_LENGTH)}), ${where}${note}`, evidence: addition.text,
-        fix: isExample ? 'Replace the value with a placeholder. If it was ever a real key, rotate it.' : 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' }));
+        fix: isExample ? 'Replace the value with a placeholder. If it was ever a real key, rotate it.' : 'Rotate the key (removing it from history does not make it safe), then purge it from history if the repository is or will be shared.' });
+      out.push(qualify(found, keyStructure(hit.type, hit.value), place));
     }
   }
   return out;

@@ -85,9 +85,10 @@ test('config.debug_mode: forced NODE_ENV and payment sdk debug are found; tests 
 // ---- 1e. lockfiles
 const advisory = (r: Raw) => r.scan.notRun.filter((n: Raw) => n.check === 'config.dependency_advisory');
 const NOBIN = { audit: true, npmBin: '/nonexistent/npm', osvBin: '/nonexistent/osv' };
-test('advisory: no lockfile is reported in notRun', () => {
+test('advisory: no lockfile is a plain not-checked line in notApplicable, not a gap in notRun', () => {
   const r = run({ 'package.json': PKG }, NOBIN);
-  assert.match(advisory(r)[0].why, /no lockfile/);
+  assert.deepEqual(advisory(r), []);
+  assert.match(r.scan.notApplicable.find((n: Raw) => n.check === 'dependency_advisory_no_lockfile')?.why ?? '', /there is no lockfile/);
 });
 test('advisory: unsupported or unreadable lockfiles say why, per lockfile', () => {
   const r = run({ 'package.json': PKG, 'pnpm-lock.yaml': 'lockfileVersion: 9\n', 'yarn.lock': '# yarn\n', 'bun.lockb': 'x' }, NOBIN);

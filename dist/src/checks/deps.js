@@ -16,7 +16,6 @@ const OSV_DEFAULT_BIN = 'osv-scanner';
 const OSV_DEFAULT_SEVERITY = 'moderate';
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'];
 const BUN_NOTE = 'bun.lockb is a binary lockfile that no scanner here reads, so its dependencies were not checked for advisories (run "bun install --save-text-lockfile" and scan again, or run "bun audit")';
-const NO_LOCKFILE_NOTE = 'no lockfile found (package-lock.json, pnpm-lock.yaml, yarn.lock or bun.lockb), so installed dependency versions were not checked for advisories';
 const NOT_APPLICABLE_NOTE = 'no package.json or lockfile, so there are no dependencies to check';
 const base = (rel) => rel.split('/').pop() ?? '';
 // Each dependency manifest and the lockfiles that pin it. A manifest with none of them in its own folder or a parent
@@ -28,6 +27,7 @@ const MANIFEST_LOCKS = new Map([
     ['Cargo.toml', ['Cargo.lock']],
     ['pubspec.yaml', ['pubspec.lock']],
     ['pyproject.toml', ['poetry.lock', 'uv.lock', 'pdm.lock', 'pylock.toml', 'requirements.txt']],
+    ['setup.py', ['poetry.lock', 'uv.lock', 'pdm.lock', 'pylock.toml', 'requirements.txt']],
     ['Pipfile', ['Pipfile.lock']],
     ['mix.exs', ['mix.lock']],
     ['build.gradle', ['gradle.lockfile']],
@@ -37,6 +37,8 @@ const folderOf = (rel) => rel.split('/').slice(0, -1).join('/');
 const orList = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`);
 const WRAPPER_GRADLE = /^(.*\/)?android\/(app\/)?build\.gradle(\.kts)?$/;
 const BY_HAND_CHECK = 'dependency_advisory_by_hand';
+/** A manifest with no lockfile: advisories were not looked up. A plain statement in `notApplicable`, so it is neither a pass (the check is not listed as run) nor a gap that makes the run unfinished. */
+const NO_LOCKFILE_CHECK = 'dependency_advisory_no_lockfile';
 /**
  * The Android wrapper Gradle file of a Flutter, React Native or Expo app: android/build.gradle or android/app/build.gradle (or .kts)
  * in the folder that holds the app's pubspec.yaml (Flutter) or package.json (React Native or Expo). The platforms come from
@@ -72,7 +74,7 @@ function unlockedManifests(paths, isWrapper = () => false) {
         if (!pinned && isWrapper(rel))
             out.push({ rel, why: BY_HAND_NOTE(rel), byHand: true });
         else if (!pinned)
-            out.push({ rel, why: `${rel}: not checked: no lockfile (${orList(locks)}), so its dependency versions were not checked for advisories` });
+            out.push({ rel, why: `${rel}: advisories were not checked because there is no lockfile (${orList(locks)})` });
     }
     return out;
 }
@@ -288,16 +290,16 @@ export function advisories(ctx) {
     const snapshot = auditSnapshotPath(ctx);
     if (!lockfiles.length && !trivyFiles.length && !snapshot && !ctx.allPaths.includes(SHRINKWRAP_NAME)) {
         ctx.tools['npmAudit'] = 'skipped: no package-lock.json';
-        if (ctx.byRel.has('package.json'))
-            ctx.notRun.push({ check: CHECK, why: NO_LOCKFILE_NOTE });
-        for (const { rel, why } of unlocked)
-            if (rel !== 'package.json' || !ctx.byRel.has('package.json'))
-                ctx.notRun.push({ check: CHECK, why });
+        for (const { why } of unlocked)
+            (ctx.notApplicable ??= []).push({ check: NO_LOCKFILE_CHECK, why });
+        // Nothing was looked up, so the check is not listed as run (buildEnvelope drops a check named in notApplicable from `checked`).
+        if (unlocked.length)
+            (ctx.notApplicable ??= []).push({ check: CHECK, why: 'advisories were not checked because there is no lockfile' });
         return [];
     }
     for (const { rel, why } of unlocked)
         if (!(rel === 'package.json' && snapshot))
-            ctx.notRun.push({ check: CHECK, why });
+            (ctx.notApplicable ??= []).push({ check: NO_LOCKFILE_CHECK, why });
     const out = [];
     if (lockfiles.includes(NPM_LOCKFILE) || ctx.allPaths.includes(SHRINKWRAP_NAME) || snapshot)
         out.push(...npmAuditFindings(ctx));

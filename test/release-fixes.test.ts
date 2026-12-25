@@ -161,7 +161,16 @@ const unfinishedCoverage = (name: string, files: Raw, opts: Raw, check: string) 
   const r = buildReport(dir);
   assert.notEqual(r.verdict, 'go'); assert.ok(r.unfinished.some((u) => u.startsWith("scan")), r.unfinished.join());
 });
-unfinishedCoverage('no lockfile', { 'package-lock.json': null }, { scanOpts: { auditSnapshot: undefined } }, 'config.dependency_advisory');
+// A manifest with no lockfile is a plain "not checked" line, not an unfinished step (docs/reference.md, Dependency advisories).
+test('coverage: no lockfile is a plain not-checked line that is neither unfinished nor a pass', () => {
+  const { dir } = run({ 'package-lock.json': null }, { scanOpts: { auditSnapshot: undefined } });
+  assert.equal(notRunOf(dir, 'config.dependency_advisory').length, 0);
+  assert.ok(scanJson(dir).notApplicable.some((n: Raw) => n.check === 'dependency_advisory_no_lockfile' && /there is no lockfile/.test(n.why)));
+  assert.ok(!scanJson(dir).checked.includes('config.dependency_advisory'));
+  const r = buildReport(dir);
+  assert.ok(!r.unfinished.some((u) => u.startsWith('scan')), r.unfinished.join());
+  assert.match(r.markdown, /advisories were not checked because there is no lockfile/);
+});
 unfinishedCoverage('--no-audit', {}, { scanOpts: { audit: false } }, 'config.dependency_advisory');
 unfinishedCoverage('an unsupported lockfile', { 'package-lock.json': null, 'bun.lockb': 'x' }, { scanOpts: { auditSnapshot: undefined } }, 'config.dependency_advisory');
 unfinishedCoverage('an audit failure', {}, { scanOpts: { auditSnapshot: path.join(tempDir('f'), 'no-such-snapshot.json') } }, 'config.dependency_advisory');

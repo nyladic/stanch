@@ -22,6 +22,12 @@ Scope: bugs where the code runs without error but does the wrong thing for the b
 
 Any language and framework. The app may be written in any language (Python, Go, Java, Kotlin, C#, PHP, Ruby, Rust, Swift, Dart, Elixir, Scala, C or C++, JavaScript or TypeScript) and any web or mobile framework. Next.js with Supabase is one case among many. `.stanch/map.json` `entryPoints` lists routes and handlers with their framework, file, line and `guard`. `guard: "none-seen"` is a lead, not a verdict: no sign-in marker sat near that route, so read the handler and decide whether it needs one. `scopePlan.notRead` lists source files no pass reads, so never call those files clean. Where a rule below names Supabase, apply the same question to the stack in front of you.
 
+Fixed checklist. For each file you read, ask these three questions as well. They are plain questions about the code in front of you, not another pass.
+1. Validated once, used twice (`ai.logic.validated_then_reused`): a value is checked, then re-read from the request, the database or a header, or used again, and the second use is unchecked.
+2. An empty filter means all (`ai.logic.empty_filter_widens`): an empty list or array, or a missing or undefined filter, drops the condition and the query returns every row, or acts on every row.
+3. Read then write (`ai.logic.read_then_write_stale`): state is read, other code or a second request can change it, and the write goes back using the stale value.
+A checklist hit needs a file and line and a concrete scenario like any other finding. If none of the three applies, say nothing about them.
+
 Rules:
 1. Report only findings you can tie to a file and line you read. Every finding needs `file` and `line`, and a `"scenario"`: one or two sentences with concrete values that fail, for example "Customer buys 3 seats on the 2-seat plan: the server never compares seats to the plan limit, so the order succeeds." A finding without a concrete failing scenario is capped at medium by the report, so do not write one you cannot trace.
 2. Mark confidence: `certain` only when the code proves it, else `likely`.

@@ -1,6 +1,6 @@
 import { maskSecrets } from '../secret.js';
 import { asText, collapse } from '../text.js';
-import { aiAreaOf, buildView, one, coverageCells, COVERAGE_HEAD } from './render.js';
+import { ALL_RAN, aiAreaOf, buildView, one, coverageCells, COVERAGE_HEAD } from './render.js';
 import { HELP } from '../config.js';
 const DEFAULT_OBJECTIVE = 'Find what must be fixed before real customers use the app';
 const GROUPS = [
@@ -112,7 +112,7 @@ function overviewData(w) {
         s.push({ h: 'Development tools with updates', fold: true, dev: true, p: ['These tools only run while you build or test. They never reach your live app, so they are not counted as problems.'], ul: w.devTools.map(m) });
     if (w.noted.length)
         s.push({ h: 'Noted, not counted', fold: true, p: ['Stanch saw these and explains each one. They are not counted as problems and do not change the verdict.'], ul: w.noted.map(m) });
-    s.push({ h: 'Technical details', fold: true, p: ['Check ids that ran:'], code: (w.checked.length ? w.checked : ['None.']).map(m), p2: ['What was checked, in plain words and internal notes:'], ul: [...(w.checkedPlain.length ? w.checkedPlain : ['Nothing recorded.']), ...(w.notRun.length ? w.notRun : ['Everything ran.'])].map(m) });
+    s.push({ h: 'Technical details', fold: true, p: ['Check ids that ran:'], code: (w.checked.length ? w.checked : ['None.']).map(m), p2: ['What was checked, in plain words and internal notes:'], ul: [...(w.checkedPlain.length ? w.checkedPlain : ['Nothing recorded.']), ...(w.notRun.length ? w.notRun : [ALL_RAN(w.byHand.length > 0)])].map(m) });
     if (w.footer || w.runLines.length)
         s.push({ h: 'About this run', p: [...w.runLines, ...(w.footer ? [w.footer] : [])].map(m) });
     return s;

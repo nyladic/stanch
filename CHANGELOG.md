@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+1. Fix: a key-shaped string is checked for key structure (the provider's prefix, alphabet and length, a minimum entropy, and placeholder words, repeated characters and alphabet runs) before it is called a leaked key. A match with an invalid structure is low and says so, and a key in a test, fixture, example or documentation file is never critical and is marked likely, with the reason in the title. Why: a made-up key inside a masking test was raised as critical. Upgrading: a real-shaped live key in a test folder used to keep its full severity and is now at most medium.
+2. Fix: a project with a dependency manifest and no lockfile now gets one plain line, "advisories were not checked because there is no lockfile", with the lockfile names that would fix it, under "Check by hand" and in the language coverage row. It no longer makes the run unfinished or reads as a pass. `setup.py` counts as a Python manifest. Why: a Python repository with no lockfile was reported as "no coverage finished". Upgrading: a missing lockfile no longer makes the verdict inconclusive on its own.
+3. The logic pass prompt has a fixed checklist: validated once, used twice, an empty filter means all, and read then write. Why: a dogfood run on a real project missed an empty filter that returned every row. It adds no AI call.
 1. The offer to run the check for you now says "an AI app builder" instead of naming three products. Why: Stanch is for any AI-built app, and its text should not single out one maker.
 
 ## [0.5.0] - 2026-12-11
