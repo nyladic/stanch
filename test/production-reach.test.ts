@@ -13,16 +13,26 @@ const sev = (file: string, o: Raw = {}, source = 'ai:general'): string => {
 
 // The case table: where an AI finding sits, and the literal severity expected from a high one.
 const ROWS: [string, string][] = [
-  ['database/seeders/DatabaseSeeder.php', 'low'],
-  ['db/seeds.rb', 'low'],
-  ['prisma/seed.ts', 'low'],
-  ['src/seeds/admin.ts', 'low'],
-  ['database/factories/UserFactory.php', 'low'],
+  ['database/seeders/DatabaseSeeder.php', 'high'],
+  ['db/seeds.rb', 'high'],
+  ['prisma/seed.ts', 'high'],
+  ['src/seeds/admin.ts', 'high'],
+  ['database/factories/UserFactory.php', 'high'],
+  ['src/payments/PaymentFactory.ts', 'high'],
+  ['docker-compose.yml', 'high'],
+  ['infra/production/docker-compose.yml', 'high'],
+  ['compose.yaml', 'high'],
+  ['deploy/compose.dev.yaml', 'high'],
+  ['.devcontainer/devcontainer.json', 'high'],
   ['tests/billing.test.ts', 'low'],
+  ['src/__tests__/user.ts', 'low'],
   ['src/__fixtures__/user.ts', 'low'],
-  ['docker-compose.yml', 'low'],
-  ['deploy/compose.dev.yaml', 'low'],
-  ['.devcontainer/devcontainer.json', 'low'],
+  ['spec/models/user_spec.rb', 'low'],
+  ['src/mocks/stripe.ts', 'low'],
+  ['test/fixtures/users.json', 'low'],
+  ['tests/prod/billing.test.ts', 'high'],
+  ['src/production/billing.test.ts', 'high'],
+  ['test/fixtures/production.json', 'high'],
   ['app/Models/Invoice.php', 'high'],
   ['src/config.rs', 'high'],
   ['docker-compose.prod.yml', 'high'],
@@ -32,21 +42,24 @@ const ROWS: [string, string][] = [
 for (const [file, want] of ROWS) test(`production reach table: an AI finding at ${file} is ${want}`, () => { assert.equal(sev(file), want); });
 
 test('production reach: a scan finding is not touched by the path rule, only AI findings are', () => {
-  assert.equal(sev('database/seeders/DatabaseSeeder.php', {}, 'scan:secrets.key_pattern'), 'high');
+  assert.equal(sev('tests/billing.test.ts', {}, 'scan:secrets.key_pattern'), 'high');
 });
 test('production reach: a finding already low stays low and the report says why a higher one was lowered', () => {
-  assert.equal(sev('db/seeds.rb', { severity: 'low' }), 'low');
-  const g = f({ id: 'A-1', check: 'ai.general.example', resource: 'r', class: 'logic', severity: 'medium', confidence: 'certain', file: 'db/seeds.rb', line: 5, sources: ['ai:general'], scenario: 'A customer buys 3 seats on the 2-seat plan, and the order succeeds.' });
+  assert.equal(sev('tests/seeds.test.rb', { severity: 'low' }), 'low');
+  const g = f({ id: 'A-1', check: 'ai.general.example', resource: 'r', class: 'logic', severity: 'medium', confidence: 'certain', file: 'tests/seeds.test.rb', line: 5, sources: ['ai:general'], scenario: 'A customer buys 3 seats on the 2-seat plan, and the order succeeds.' });
   const r = buildReport(tmpProject({ 'scan.json': scanEnv([]), ...allAi({ general: aiEnv('general', [g]) }) }));
-  assert.match(r.findings[0]!.evidence, /seed, fixture, test or local-only file/);
+  assert.match(r.findings[0]!.evidence, /test, spec, fixture or mock file/);
 });
 
 for (const pass of ['access', 'money-data', 'flows', 'logic', 'general']) {
-  test(`production reach: agents/${pass}.md asks for a concrete path to harm and scopes seed, fixture, test and local docker files`, () => {
+  test(`production reach: agents/${pass}.md asks for a concrete path to harm and lowers only test, spec, fixture and mock files, and uses the path to harm for confidence`, () => {
     const t = fs.readFileSync(path.join(ROOT, 'agents', `${pass}.md`), 'utf8');
     assert.match(t, /concrete path to harm in production code/);
     assert.match(t, /route, job or entry point/);
-    assert.match(t, /[Ss]eed, fixture, test[^.]*local docker[^.]*at most low/);
-    assert.doesNotMatch(t, /at its normal severity/, 'a seed password is no longer at normal severity');
-  });
+    assert.match(t, /Test, spec, fixture and mock files are at most low/);
+    assert.match(t, /Seed files, factories and compose files keep their normal severity/);
+    assert.match(t, /"prod" in it is production code/);
+    assert.match(t, /lower your confidence, not the severity/);
+    assert.doesNotMatch(t, /Seed, fixture, test, demo and local docker files/);
+      });
 }

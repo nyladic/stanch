@@ -19,7 +19,13 @@ const ROWS: { name: string; text: string; want: string }[] = [
   { name: 'finding id', text: 'S-001 and S-013', want: 'S-001 and S-013' },
   { name: 'severity', text: 'severity: critical', want: 'severity: critical' },
   { name: 'a real credential key still masks', text: 'password: 47', want: 'password: [secret, 2 chars]' },
-  { name: 'a real credential value after a file name still masks', text: 'AuthController.php: password=hunter2', want: 'AuthController.php: password=[secret, 7 chars]' },
+  { name: 'a real credential value after a file name still masks', text: 'AuthController.php: password=hunter2', want: 'AuthController.php: [secret, 16 chars]' },
+  { name: 'file-named key, bare token (kubernetes secret key)', text: 'auth.json: eyJhbGciOiJIUzI1NiJ9', want: 'auth.json: [secret, 20 chars]' },
+  { name: 'file-named key, equals sign', text: 'password.txt=Sup3rSecretValue99', want: 'password.txt=[secret, 18 chars]' },
+  { name: 'file-named key, quoted value', text: 'secret.env: "hunter2hunter2"', want: 'secret.env: "[secret, 14 chars]"' },
+  { name: 'file-named key and value both quoted (json)', text: '"credentials.json": "abcdEFGH1234567890zz"', want: '"credentials.json": "[secret, 20 chars]"' },
+  { name: 'digits then letters is not a line reference', text: 'AuthController.php:47abc', want: 'AuthController.php:[secret, 5 chars]' },
+  { name: 'line and column with a trailing colon only', text: 'AuthController.php:47:9', want: 'AuthController.php:47:9' },
   { name: 'dotted credential key still masks', text: 'app.auth.token: 12', want: 'app.auth.token: [secret, 2 chars]' },
 ];
 for (const row of ROWS) test(`masking leaves non-secret fields alone: ${row.name}`, () => { assert.equal(maskSecrets(row.text), row.want); });
