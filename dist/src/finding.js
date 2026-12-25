@@ -25,6 +25,6 @@ export const isTestPath = (rel) => TEST_DIR.test(rel) || TEST_FILE.test(rel) || 
  */
 const CAPPED_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|__fixtures__|mocks?|__mocks__)\//i;
 const PRODUCTION_NAME = /prod/i;
-export const isNonProductionPath = (rel) => (CAPPED_DIR.test(rel) || /seed|compose/i.test(rel)) && !PRODUCTION_NAME.test(rel.split("/").pop() ?? "");
+export const isNonProductionPath = (rel) => (CAPPED_DIR.test(rel) || TEST_FILE.test(rel) || OTHER_TEST_FILE.test(rel)) && !PRODUCTION_NAME.test(rel);
 export const isExampleFile = (rel) => /(^|\/)\.env\.[a-z.]*(example|sample|template|dist)$|\.(example|sample|template)$/i.test(rel);
 export const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;

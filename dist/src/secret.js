@@ -31,7 +31,7 @@ const FILE_EXTENSIONS = new Set([...CODE_EXTENSIONS, 'json', 'yml', 'yaml', 'tom
 export const isFileName = (key) => key.includes('.') && FILE_EXTENSIONS.has(key.slice(key.lastIndexOf('.') + 1).toLowerCase());
 const LINE_REFERENCE = /^\d+(?::\d+)?\.?$/;
 /** The one place that decides a value after a file-named key is not a secret: it is a line (and column) reference. */
-export const isLineReference = (key, value) => isFileName(key) && (LINE_REFERENCE.test(value) || true);
+export const isLineReference = (key, value) => isFileName(key) && LINE_REFERENCE.test(value);
 // key, optional quotes (also JSON escaped inside a string), separator, then a quoted value of any length or a bare one.
 // Quoted values are escape-aware: inside them \" and \' never end the value, only the first unescaped matching quote does
 // (a value opened with \" inside a JSON string ends at \" and skips \\\"). A quote that never closes masks to the end of the line.
