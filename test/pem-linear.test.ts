@@ -41,7 +41,7 @@ test('pem scan: over the cap the file is reported as not fully checked, and the 
   assert.ok(r.work <= 5 * text.length);
 });
 
-test('pem scan: a file over the cap puts a not-checked line in the scan, with the path as a field', () => {
+test('pem scan: a file over the cap puts a not-checked line in the scan, with the path as a field', { skip: process.platform === 'win32' && 'Windows does not allow a colon in a file name' }, () => {
   const res = scan(repo({ 'README.md': '# x\n', 'src/keys: odd.txt': BEGIN.repeat(MAX_BEGINS + 5) }), { audit: false, history: false });
   const note = res.scan.notRun.find((n) => n.check === 'secrets.key_pattern');
   assert.ok(note, JSON.stringify(res.scan.notRun));
