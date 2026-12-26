@@ -36,6 +36,11 @@ const ROWS: [string, string][] = [
   ['app/Models/Invoice.php', 'high'],
   ['src/config.rs', 'high'],
   ['docker-compose.prod.yml', 'high'],
+  // Precedence: a seed, factory or compose name keeps a file in production even inside a test folder or with a test-style name, so the cap does not apply.
+  ['tests/seeds.test.rb', 'high'],
+  ['tests/seed.test.ts', 'high'],
+  ['spec/factories/user_factory_spec.rb', 'high'],
+  ['tests/compose.test.yaml', 'high'],
   ['compose.production.yaml', 'high'],
   ['src/reseed/handler.ts', 'high'],
 ];
