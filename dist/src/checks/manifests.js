@@ -170,7 +170,7 @@ function pipfileDeclares(text) {
 function gemfileDeclares(text) {
     return /^[ \t]*gem(?:[ \t]+|[ \t]*\([ \t]*)['"]/m.test(text) || /^[ \t]*gemspec\b/m.test(text);
 }
-const COMPOSER_PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:[_.-]?[a-z0-9]+)*|composer(?:-(?:plugin|runtime))?-api)$/i;
+const COMPOSER_PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9]+(?:[_.-][a-z0-9]+)*|composer(?:-(?:plugin|runtime))?-api)$/i;
 const NPM_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const COMPOSER_SECTIONS = ['require', 'require-dev'];
 function jsonDeclares(text, sections, isPackage) {
