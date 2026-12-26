@@ -47,6 +47,10 @@ const MANIFEST_LOCKS: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 const folderOf = (rel: string): string => rel.split('/').slice(0, -1).join('/');
+const NESTED_SHRINKWRAP_NOTE = (rel: string): string => `${rel}: not checked for advisories, because the scan reads only the ${SHRINKWRAP_NAME} in the top folder. It pins that folder's versions, so there is no missing-lockfile finding for it. Run "cd ${folderOf(rel)} && npm audit" to check it`;
+/** An npm-shrinkwrap.json below the top folder: the npm audit is never pointed at it, so it counts as pinned but not scanned. */
+const nestedShrinkwraps = (paths: readonly string[]): string[] => paths.filter((rel) => rel !== SHRINKWRAP_NAME && base(rel) === SHRINKWRAP_NAME && !rel.includes('node_modules/') && !rel.includes('vendor/'));
+
 const orList = (names: readonly string[]): string => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`);
 
 const WRAPPER_GRADLE = /^(.*\/)?android\/(app\/)?build\.gradle(\.kts)?$/;
@@ -297,10 +301,12 @@ export function advisories(ctx: Ctx): Finding[] {
   // No package.json means there is no dependency list to audit: not applicable, which is different from skipped.
   const all = unlockedManifests(ctx.allPaths, wrapperGradle(ctx));
   const unlocked = all.filter((entry) => !entry.byHand);
-  if (!ctx.byRel.has('package.json') && !unlocked.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)) || rel === SHRINKWRAP_NAME)) { markNotApplicable(ctx); return []; }
+  const nested = nestedShrinkwraps(ctx.allPaths);
+  if (!ctx.byRel.has('package.json') && !unlocked.length && !nested.length && !ctx.allPaths.some((rel) => LOCKFILES.has(base(rel)) || TRIVY_FILES.has(base(rel)) || rel === SHRINKWRAP_NAME)) { markNotApplicable(ctx); return []; }
   const noLock = noLockfileFindings(ctx, unlocked);
   // A manifest with no lockfile is recorded as not checked on every path below (--no-audit, no scanner, an audit snapshot): the lockfile is what pins the versions, whatever else was read.
   for (const { rel, why } of unlocked) ctx.notRun.push({ check: CHECK, why, file: rel });
+  for (const rel of nested) ctx.notRun.push({ check: CHECK, why: NESTED_SHRINKWRAP_NOTE(rel), file: rel });
   if (ctx.opts.audit === false) {
     ctx.tools['npmAudit'] = 'skipped: disabled';
     ctx.tools['osvScanner'] = 'skipped: disabled';

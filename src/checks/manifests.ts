@@ -16,7 +16,10 @@ import { isRecord, parseJson } from '../parse.js';
 
 // ---- a small TOML reader: tables and their keys, nothing more
 
-interface TomlTable { path: string[]; keys: Map<string, string> }
+interface TomlEntry { /** The table path followed by the parts of the dotted key, so `a.b = 1` under [t] is t, a, b. */ path: string[]; value: string }
+interface TomlTable { path: string[]; keys: Map<string, string>; entries: TomlEntry[] }
+/** Optional counter of the characters the nesting scan looked at, so a test can check the work is linear without a clock. */
+export interface TomlStats { chars: number }
 
 /** Split a dotted TOML key at the dots that are outside quotes, and unquote each part. */
 function splitKey(raw: string): string[] {
@@ -33,17 +36,17 @@ function splitKey(raw: string): string[] {
   return parts;
 }
 
-const depth = (text: string): number => {
-  let d = 0;
-  let quote = '';
+/** Bracket depth and open quote of a value, carried from line to line so each character is looked at once. */
+interface Nest { depth: number; quote: string }
+function advance(nest: Nest, text: string, stats?: TomlStats): void {
   for (const ch of text) {
-    if (quote) { if (ch === quote) quote = ''; continue; }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === '[' || ch === '{') d++;
-    else if (ch === ']' || ch === '}') d--;
+    if (nest.quote) { if (ch === nest.quote) nest.quote = ''; continue; }
+    if (ch === '"' || ch === "'") nest.quote = ch;
+    else if (ch === '[' || ch === '{') nest.depth++;
+    else if (ch === ']' || ch === '}') nest.depth--;
   }
-  return d;
-};
+  if (stats) stats.chars += text.length;
+}
 
 const stripComment = (line: string): string => {
   let quote = '';
@@ -56,62 +59,87 @@ const stripComment = (line: string): string => {
   return line;
 };
 
-/** The tables of a TOML text. A key's value is kept as text; a multi-line array is joined. Keys before any header belong to the root table (path []). */
-export function tomlTables(text: string): TomlTable[] {
-  const tables: TomlTable[] = [{ path: [], keys: new Map() }];
+/** The tables of a TOML text. A key's value is kept as text; a multi-line array is joined, reading each line once. Keys before any header belong to the root table (path []). */
+export function tomlTables(text: string, stats?: TomlStats): TomlTable[] {
+  const tables: TomlTable[] = [{ path: [], keys: new Map(), entries: [] }];
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = stripComment(lines[i] ?? '').trim();
     if (line === '') continue;
     const header = /^\[\[?(.*?)\]\]?$/.exec(line);
-    if (header && line.startsWith('[')) { tables.push({ path: splitKey(header[1] ?? ''), keys: new Map() }); continue; }
+    if (header && line.startsWith('[')) { tables.push({ path: splitKey(header[1] ?? ''), keys: new Map(), entries: [] }); continue; }
     const eq = line.indexOf('=');
     if (eq <= 0) continue;
     let value = line.slice(eq + 1).trim();
-    while (depth(value) > 0 && i + 1 < lines.length) { i++; value += ` ${stripComment(lines[i] ?? '').trim()}`; }
-    const key = splitKey(line.slice(0, eq)).join('.');
-    tables.at(-1)?.keys.set(key, value);
+    const nest: Nest = { depth: 0, quote: '' };
+    advance(nest, value, stats);
+    while (nest.depth > 0 && i + 1 < lines.length) {
+      i++;
+      const more = stripComment(lines[i] ?? '').trim();
+      advance(nest, more, stats);
+      value += ` ${more}`;
+    }
+    const table = tables.at(-1);
+    const parts = splitKey(line.slice(0, eq));
+    table?.keys.set(parts.join('.'), value);
+    table?.entries.push({ path: [...table.path, ...parts], value });
   }
   return tables;
 }
 
+/** Every dotted path a text assigns or declares: the full path and its value (null for a table header with nothing under it). Decisions are made on these, so `[a] b.c = 1` and `[a.b] c = 1` read the same. */
+function paths(text: string): { path: string[]; value: string | null }[] {
+  return tomlTables(text).flatMap((table): { path: string[]; value: string | null }[] => [{ path: table.path, value: null }, ...table.entries]);
+}
+
 const DEP_TABLES: ReadonlySet<string> = new Set(['dependencies', 'dev-dependencies', 'build-dependencies']);
-const emptyValue = (value: string): boolean => /^(?:\[\s*\]|\{\s*\}|"")$/.test(value.trim());
+const emptyValue = (value: string): boolean => /^(?:\[\s*\]|\{\s*\}|""|'')$/.test(value.trim());
+const nonEmpty = (value: string | null): boolean => value !== null && !emptyValue(value);
 
-/** Cargo: a dependency table with a key, a dependency written as its own table ([dependencies.serde]), or an inline `dependencies = { ... }`. */
+/**
+ * Cargo: the recognised dependency table paths are [dependencies], [dev-dependencies], [build-dependencies], [workspace.dependencies] and
+ * [target.<cfg>.dependencies] (or dev-, build-). A key below one of them, or a dotted or inline form of the same path, is a dependency.
+ * [package.metadata.dependencies] and any other table that merely contains the word are not.
+ */
 function cargoDeclares(text: string): boolean {
-  return tomlTables(text).some(({ path, keys }) => {
-    const last = path.at(-1) ?? '';
-    const beforeLast = path.at(-2) ?? '';
-    if (DEP_TABLES.has(last)) return keys.size > 0;
-    if (DEP_TABLES.has(beforeLast)) return true; // [dependencies.serde], [target.'cfg(unix)'.dependencies.libc]
-    return [...keys].some(([key, value]) => DEP_TABLES.has(key.split('.')[0] ?? '') && (key.includes('.') || !emptyValue(value)));
+  return paths(text).some(({ path, value }) => {
+    const at = DEP_TABLES.has(path[0] ?? '') ? 0 : path[0] === 'workspace' && path[1] === 'dependencies' ? 1 : path[0] === 'target' && DEP_TABLES.has(path[2] ?? '') ? 2 : -1;
+    if (at < 0) return false;
+    return path.length > at + 1 || nonEmpty(value); // a named dependency, or an inline table of them
   });
 }
 
-/** Python in pyproject.toml: PEP 621 dependencies and optional-dependencies, PEP 735 groups, Poetry, PDM and uv dev dependencies. Anything built at run time (dynamic) counts. */
-function pyprojectDeclares(text: string): boolean {
-  return tomlTables(text).some(({ path, keys }) => {
-    const [root = '', second = ''] = path;
-    const last = path.at(-1) ?? '';
-    if (root === 'project' && path.length === 1) return [...keys].some(([key, value]) => (key === 'dependencies' && !emptyValue(value)) || (key === 'dynamic' && /["']dependencies["']|["']optional-dependencies["']/.test(value)) || (key === 'optional-dependencies' && !emptyValue(value)));
-    if (root === 'project' && second === 'optional-dependencies') return [...keys.values()].some((value) => !emptyValue(value));
-    if (root === 'dependency-groups') return [...keys.values()].some((value) => !emptyValue(value));
-    if (root === 'tool' && second === 'poetry' && (last === 'dependencies' || last === 'dev-dependencies')) return [...keys.keys()].some((key) => key !== 'python');
-    if (root === 'tool' && second === 'poetry' && path.at(-2) === 'group') return false; // the group table itself holds [..group.x.dependencies]
-    if (root === 'tool' && (second === 'pdm' || second === 'uv') && (last === 'dev-dependencies' || keys.has('dev-dependencies'))) return last === 'dev-dependencies' ? keys.size > 0 : !emptyValue(keys.get('dev-dependencies') ?? '');
-    return false;
-  });
-}
+const POETRY_PYTHON_ONLY = /^\{\s*python\s*=\s*(?:"[^"]*"|'[^']*')\s*\}$/;
 
+/** One path of pyproject.toml: PEP 621 dependencies and optional-dependencies, PEP 735 groups, Poetry (also groups), PDM and uv dev dependencies. Anything built at run time (dynamic) counts. */
+function pyprojectPath([root = '', second = '', ...rest]: string[], value: string | null): boolean {
+  if (root === 'project') {
+    if (second === 'dynamic') return /["']dependencies["']|["']optional-dependencies["']/.test(value ?? '');
+    return (second === 'dependencies' || second === 'optional-dependencies') && nonEmpty(value);
+  }
+  if (root === 'dependency-groups') return nonEmpty(value);
+  if (root !== 'tool') return false;
+  if (second === 'poetry') {
+    let tail = rest;
+    if (tail[0] === 'group') tail = tail.slice(2);
+    if (tail[0] !== 'dependencies' && tail[0] !== 'dev-dependencies') return false;
+    if (tail.length > 1) return tail[1] !== 'python';
+    return nonEmpty(value) && !POETRY_PYTHON_ONLY.test((value ?? '').trim());
+  }
+  if (second === 'pdm' || second === 'uv') return rest[0] === 'dev-dependencies' && nonEmpty(value);
+  return false;
+}
+const pyprojectDeclares = (text: string): boolean => paths(text).some(({ path, value }) => pyprojectPath(path, value));
+
+/** Pipfile: a package under [packages] or [dev-packages], as a key, a dotted key or a table of its own. */
 function pipfileDeclares(text: string): boolean {
-  return tomlTables(text).some(({ path, keys }) => path.length === 1 && (path[0] === 'packages' || path[0] === 'dev-packages') && keys.size > 0);
+  return paths(text).some(({ path, value }) => (path[0] === 'packages' || path[0] === 'dev-packages') && (path.length > 1 || nonEmpty(value)));
 }
 
-/** setuptools: install_requires, extras_require, setup_requires or tests_require with anything but an empty list, tuple or dict. A name or call as the value is built at run time, so it counts. */
+/** setuptools: install_requires, extras_require, setup_requires or tests_require with anything but an empty list, tuple or dict. A name or call as the value is built at run time, so it counts. Each keyword is tested on its own, so an empty one never hides a later one. */
 function setupPyDeclares(text: string): boolean {
   const body = text.split(/\r?\n/).filter((line) => !/^\s*#/.test(line)).join('\n');
-  return [...body.matchAll(/\b(?:install_requires|extras_require|setup_requires|tests_require)\s*=\s*([^\n]*)/g)].some((match) => !/^[[({]\s*[\])}]/.test((match[1] ?? '').trim()));
+  return /\b(?:install_requires|extras_require|setup_requires|tests_require)\s*=\s*(?![[({]\s*[\])}])\S/.test(body);
 }
 
 /** Bundler: gem "x" or gem("x") at the start of a line (not a comment), or the gemspec directive, which reads the dependencies from the gemspec. */
@@ -172,7 +200,7 @@ export function remedyFor(name: string, text: string | undefined): Remedy | null
     case 'mix.exs': return { lockfile: 'mix.lock', command: 'mix deps.get' };
     case 'build.gradle': case 'build.gradle.kts': return { lockfile: 'gradle.lockfile', command: './gradlew dependencies --write-locks' };
     case 'pyproject.toml': {
-      const tools = new Set(tomlTables(text ?? '').flatMap(({ path }) => (path[0] === 'tool' ? [path[1] ?? ''] : [])));
+      const tools = new Set(paths(text ?? '').flatMap(({ path }) => (path[0] === 'tool' ? [path[1] ?? ''] : [])));
       if (tools.has('poetry')) return { lockfile: 'poetry.lock', command: 'poetry lock' };
       if (tools.has('pdm')) return { lockfile: 'pdm.lock', command: 'pdm lock' };
       if (tools.has('uv')) return { lockfile: 'uv.lock', command: 'uv lock' };

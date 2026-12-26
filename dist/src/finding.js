@@ -22,7 +22,9 @@ export const isTestPath = (rel) => TEST_DIR.test(rel) || TEST_FILE.test(rel) || 
  * The production-path rule, one classifier for every caller. A path is non-production, and an AI finding there is capped at low, when it is in a test, spec, fixture or
  * mock folder or has a test-style file name, unless one of these keeps it in production: "prod" anywhere in it, or it is a seed, factory or compose file
  * (a seed can create an admin in production, a factory can be reused by one, and a compose file can be the deploy file). Backslashes are read as slashes,
- * so a Windows-style path is classified like its normalised form. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
+ * so a Windows-style path is classified like its normalised form.
+ * Precedence, on purpose: the keep-in-production names win over the test markers, so tests/seeds.test.rb stays in production and its findings are not capped
+ * (a seed test can still run the real seeding code, and a false alarm there costs less than a hidden one). test/production-reach.test.ts holds that row. Scanners scope the same way: gitleaks allowlists paths, semgrep skips test and fixture folders by default.
  */
 const CAPPED_DIR = /(^|\/)(tests?|__tests__|spec|specs|fixtures?|__fixtures__|mocks?|__mocks__)\//i;
 const PRODUCTION_NAME = /prod/i;

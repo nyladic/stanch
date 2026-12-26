@@ -19,5 +19,5 @@ for (const audit of [true, false]) {
 }
 test('root shrinkwrap is scanned, so it gets no nested-shrinkwrap note', { skip: process.platform === 'win32' }, () => {
   const r = run({ 'package.json': '{"dependencies":{"a":"1"}}\n', 'npm-shrinkwrap.json': '{}\n' }, true);
-  assert.equal(r.scan.notRun.filter((n: Raw) => /not checked for advisories/.test(String(n.why)) && /shrinkwrap/.test(String(n.why))).length, 0);
+  assert.equal(r.scan.notRun.filter((n: Raw) => String(n.why).includes('not checked for advisories') && String(n.why).includes('shrinkwrap')).length, 0);
 });

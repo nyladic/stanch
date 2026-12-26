@@ -43,10 +43,13 @@ export function isFileName(key) {
         return true;
     return parts.length >= 3 && FILE_SUFFIXES.has(last) && FILE_EXTENSIONS.has(parts.at(-2) ?? '');
 }
-/** Digits, optionally :digits (a column), then at most the punctuation a diagnostic puts after a location (":", ".", ",", ";", "!", "?"). Letters after the digits make it a value. */
-const LINE_REFERENCE = /^\d+(?::\d+)?[:.,;!?]*$/;
-/** The one place that decides a value after a file-named key is not a secret: it is a line (and column) reference. */
-export const isLineReference = (key, value) => isFileName(key) && LINE_REFERENCE.test(value);
+/** Digits, optionally :digits (a column), then at most one ":" or "." (a diagnostic's colon, or the end of a sentence). Any other character after the digits makes it a value. */
+const LINE_REFERENCE = /^\d+(?::\d+)?[:.]?$/;
+/**
+ * The one place that decides a value after a file-named key is not a secret: it is a bare line (and column) reference written after a colon ("auth.ts:47", "auth.ts: 47:9").
+ * A quoted value or an = assignment is data, never a location, so it is not exempt whatever it holds.
+ */
+export const isLineReference = (key, value, separator, quoted) => !quoted && separator.includes(':') && !separator.includes('=') && isFileName(key) && LINE_REFERENCE.test(value);
 // key, optional quotes (also JSON escaped inside a string), separator, then a quoted value of any length or a bare one.
 // Quoted values are escape-aware: inside them \" and \' never end the value, only the first unescaped matching quote does
 // (a value opened with \" inside a JSON string ends at \" and skips \\\"). A quote that never closes masks to the end of the line.
@@ -160,7 +163,7 @@ export function sweepSecrets(text, onHit) {
         const bare = g['bare'];
         const open = g['aq'] ? ['\\', g['aq'], g['av'] ?? '', '\\'] : g['bq'] ? ['', g['bq'], g['bv'] ?? '', ''] : g['cq'] ? [g['ce'] ?? '', g['cq'], g['cv'] ?? '', null] : null;
         const v = tok ?? open?.[2] ?? bare ?? '';
-        if ((bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v) || isLineReference(key, v)) {
+        if ((bare != null && /^(?:true|false|null|undefined)$/.test(bare)) || done(v) || ENV_REFERENCE.test(v) || isPlaceholderValue(v) || isLineReference(key, v, sep, open !== null || tok !== undefined)) {
             keys.lastIndex = resume;
             continue;
         }
