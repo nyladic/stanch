@@ -49,3 +49,20 @@ test('pem scan: a file over the cap puts a not-checked line in the scan, with th
   assert.equal((note as { file?: string }).file, 'src/keys: odd.txt');
   assert.ok(!res.scan.checked.includes('secrets.key_pattern'), 'a check that did not finish is not listed as run');
 });
+
+// A body line of 50,000 spaces once took about 8 seconds: the spaced-join pattern backtracked over every run of spaces.
+test('pem scan: a body line of 50,000 spaces is judged at once, not in quadratic time', () => {
+  const text = `-----BEGIN PRIVATE KEY-----\n${' '.repeat(50_000)}x\n-----END PRIVATE KEY-----\n`;
+  const began = process.hrtime.bigint();
+  const r = keyStructure.pemScan(text);
+  const ms = Number(process.hrtime.bigint() - began) / 1e6;
+  assert.equal(r.structures.size, 1);
+  assert.ok(ms < 1000, `took ${ms} ms`);
+});
+
+test('pem scan: a body joined with " + " in source still reads as one body', () => {
+  const line = 'A'.repeat(32);
+  const text = `-----BEGIN PRIVATE KEY-----\n"${line}" + "${line}"\n-----END PRIVATE KEY-----\n`;
+  const [only] = [...keyStructure.pemScan(text).structures.values()];
+  assert.equal(only?.ok, true, only?.why);
+});
