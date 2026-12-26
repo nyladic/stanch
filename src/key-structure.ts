@@ -77,10 +77,12 @@ const isBase64Body = (joined: string): boolean => joined.length % 4 === 0 && PEM
 const PEM_FIELD_LINE = /^[A-Za-z][A-Za-z-]*: .*$/;
 /** The text a source file puts around a block: escaped newlines, quotes, commas and line continuations are not part of the body, and neither is a spaced join (" + "). */
 const SOURCE_PUNCTUATION = /\\[nr]|["'`,\\]/g;
-const SPACED_JOIN = /\s+\+\s+/g;
+/** A spaced join in source text. Spaces are first folded to one, so the match never rescans a run of spaces (linear time). */
+const FOLD_SPACE = /\s+/g;
+const SPACED_JOIN = / \+ /g;
 
 function pemBody(body: string): Structure {
-  const lines = body.split(/\r?\n|\\r?\\n/).map((line) => line.replace(SOURCE_PUNCTUATION, '').replace(SPACED_JOIN, '').trim()).filter((line) => line !== '' && !PEM_FIELD_LINE.test(line));
+  const lines = body.split(/\r?\n|\\r?\\n/).map((line) => line.replace(SOURCE_PUNCTUATION, '').replace(FOLD_SPACE, ' ').replace(SPACED_JOIN, '').trim()).filter((line) => line !== '' && !PEM_FIELD_LINE.test(line));
   const joined = lines.join('');
   if (joined.length < PEM_BODY_MIN) return { ok: false, why: `the body between BEGIN and END is ${joined.length} characters, a real private key has at least ${PEM_BODY_MIN}` };
   if (!isBase64Body(joined)) return { ok: false, why: 'the body is not valid base64 (RFC 4648: its length must be a multiple of 4 and padding only at the end)' };
