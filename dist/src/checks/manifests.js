@@ -12,6 +12,10 @@
 //           Pipenv [packages] (https://pipenv.pypa.io/en/latest/pipfile.html)
 // A manifest that cannot be read or parsed, or that builds its list at run time, counts as declaring dependencies: the answer fails closed.
 import { isRecord, parseJson } from '../parse.js';
+const pathOf = (table, key) => ({
+    length: table.length + key.length,
+    at: (index) => (index < table.length ? table[index] : key[index - table.length]) ?? '',
+});
 /** Split a dotted TOML key at the dots that are outside quotes, and unquote each part. */
 function splitKey(raw) {
     const parts = [];
@@ -100,13 +104,19 @@ export function tomlTables(text, stats) {
         const table = tables.at(-1);
         const parts = splitKey(line.slice(0, eq));
         table?.keys.set(parts.join('.'), value);
-        table?.entries.push({ path: [...table.path, ...parts], value });
+        table?.entries.push({ key: parts, value });
     }
     return tables;
 }
 /** Every dotted path a text assigns or declares: the full path and its value (null for a table header with nothing under it). Decisions are made on these, so `[a] b.c = 1` and `[a.b] c = 1` read the same. */
 function paths(text) {
-    return tomlTables(text).flatMap((table) => [{ path: table.path, value: null }, ...table.entries]);
+    const out = [];
+    for (const table of tomlTables(text)) {
+        out.push({ path: pathOf(table.path, []), value: null });
+        for (const entry of table.entries)
+            out.push({ path: pathOf(table.path, entry.key), value: entry.value });
+    }
+    return out;
 }
 const DEP_TABLES = new Set(['dependencies', 'dev-dependencies', 'build-dependencies']);
 const emptyValue = (value) => /^(?:\[\s*\]|\{\s*\}|""|'')$/.test(value.trim());
@@ -118,15 +128,18 @@ const nonEmpty = (value) => value !== null && !emptyValue(value);
  */
 function cargoDeclares(text) {
     return paths(text).some(({ path, value }) => {
-        const at = DEP_TABLES.has(path[0] ?? '') ? 0 : path[0] === 'workspace' && path[1] === 'dependencies' ? 1 : path[0] === 'target' && DEP_TABLES.has(path[2] ?? '') ? 2 : -1;
+        const at = DEP_TABLES.has(path.at(0)) ? 0 : path.at(0) === 'workspace' && path.at(1) === 'dependencies' ? 1 : path.at(0) === 'target' && DEP_TABLES.has(path.at(2)) ? 2 : -1;
         if (at < 0)
             return false;
         return path.length > at + 1 || nonEmpty(value); // a named dependency, or an inline table of them
     });
 }
-const POETRY_PYTHON_ONLY = /^\{\s*python\s*=\s*(?:"[^"]*"|'[^']*')\s*\}$/;
+/** A Poetry inline table naming only the interpreter; the key may be bare or quoted, as TOML reads both the same. */
+const POETRY_PYTHON_ONLY = /^\{\s*(?:python|"python"|'python')\s*=\s*(?:"[^"]*"|'[^']*')\s*\}$/;
 /** One path of pyproject.toml: PEP 621 dependencies and optional-dependencies, PEP 735 groups, Poetry (also groups), PDM and uv dev dependencies. Anything built at run time (dynamic) counts. */
-function pyprojectPath([root = '', second = '', ...rest], value) {
+function pyprojectPath(path, value) {
+    const root = path.at(0);
+    const second = path.at(1);
     if (root === 'project') {
         if (second === 'dynamic')
             return /["']dependencies["']|["']optional-dependencies["']/.test(value ?? '');
@@ -137,28 +150,45 @@ function pyprojectPath([root = '', second = '', ...rest], value) {
     if (root !== 'tool')
         return false;
     if (second === 'poetry') {
-        let tail = rest;
-        if (tail[0] === 'group')
-            tail = tail.slice(2);
-        if (tail[0] !== 'dependencies' && tail[0] !== 'dev-dependencies')
+        const from = path.at(2) === 'group' ? 4 : 2; // where the dependencies table name sits, after an optional group.<name>
+        if (path.at(from) !== 'dependencies' && path.at(from) !== 'dev-dependencies')
             return false;
-        if (tail.length > 1)
-            return tail[1] !== 'python';
+        if (path.length > from + 1)
+            return path.at(from + 1) !== 'python';
         return nonEmpty(value) && !POETRY_PYTHON_ONLY.test((value ?? '').trim());
     }
     if (second === 'pdm' || second === 'uv')
-        return rest[0] === 'dev-dependencies' && nonEmpty(value);
+        return path.at(2) === 'dev-dependencies' && nonEmpty(value);
     return false;
 }
 const pyprojectDeclares = (text) => paths(text).some(({ path, value }) => pyprojectPath(path, value));
 /** Pipfile: a package under [packages] or [dev-packages], as a key, a dotted key or a table of its own. */
 function pipfileDeclares(text) {
-    return paths(text).some(({ path, value }) => (path[0] === 'packages' || path[0] === 'dev-packages') && (path.length > 1 || nonEmpty(value)));
+    return paths(text).some(({ path, value }) => (path.at(0) === 'packages' || path.at(0) === 'dev-packages') && (path.length > 1 || nonEmpty(value)));
 }
 /** setuptools: install_requires, extras_require, setup_requires or tests_require with anything but an empty list, tuple or dict. A name or call as the value is built at run time, so it counts. Each keyword is tested on its own, so an empty one never hides a later one. */
 function setupPyDeclares(text) {
-    const body = text.split(/\r?\n/).filter((line) => !/^\s*#/.test(line)).join('\n');
-    return /\b(?:install_requires|extras_require|setup_requires|tests_require)\s*=\s*(?![[({]\s*[\])}])\S/.test(body);
+    const body = text.split(/\r?\n/).map(stripPyComment).join('\n');
+    return /\b(?:install_requires|extras_require|setup_requires|tests_require)["']?\s*[=:]\s*(?![[({]\s*[\])}])\S/.test(body);
+}
+/** A Python line without its trailing comment: a hash inside a string is text, and an unclosed string keeps the rest of the line (so the answer fails closed). */
+function stripPyComment(line) {
+    let quote = '';
+    for (let i = 0; i < line.length; i++) {
+        const ch = line.charAt(i);
+        if (quote) {
+            if (ch === '\\')
+                i++;
+            else if (ch === quote)
+                quote = '';
+            continue;
+        }
+        if (ch === '"' || ch === "'")
+            quote = ch;
+        else if (ch === '#')
+            return line.slice(0, i);
+    }
+    return line;
 }
 /** Bundler: gem "x" or gem("x") at the start of a line (not a comment), or the gemspec directive, which reads the dependencies from the gemspec. */
 function gemfileDeclares(text) {
@@ -223,7 +253,7 @@ export function remedyFor(name, text) {
         case 'build.gradle':
         case 'build.gradle.kts': return { lockfile: 'gradle.lockfile', command: './gradlew dependencies --write-locks' };
         case 'pyproject.toml': {
-            const tools = new Set(paths(text ?? '').flatMap(({ path }) => (path[0] === 'tool' ? [path[1] ?? ''] : [])));
+            const tools = new Set(paths(text ?? '').flatMap(({ path }) => (path.at(0) === 'tool' ? [path.at(1)] : [])));
             if (tools.has('poetry'))
                 return { lockfile: 'poetry.lock', command: 'poetry lock' };
             if (tools.has('pdm'))
