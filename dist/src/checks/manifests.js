@@ -166,30 +166,6 @@ const pyprojectDeclares = (text) => paths(text).some(({ path, value }) => pyproj
 function pipfileDeclares(text) {
     return paths(text).some(({ path, value }) => (path.at(0) === 'packages' || path.at(0) === 'dev-packages') && (path.length > 1 || nonEmpty(value)));
 }
-/** setuptools: install_requires, extras_require, setup_requires or tests_require with anything but an empty list, tuple or dict. A name or call as the value is built at run time, so it counts. Each keyword is tested on its own, so an empty one never hides a later one. */
-function setupPyDeclares(text) {
-    const body = text.split(/\r?\n/).map(stripPyComment).join('\n');
-    return /\b(?:install_requires|extras_require|setup_requires|tests_require)["']?\s*[=:]\s*(?![[({]\s*[\])}])\S/.test(body);
-}
-/** A Python line without its trailing comment: a hash inside a string is text, and an unclosed string keeps the rest of the line (so the answer fails closed). */
-function stripPyComment(line) {
-    let quote = '';
-    for (let i = 0; i < line.length; i++) {
-        const ch = line.charAt(i);
-        if (quote) {
-            if (ch === '\\')
-                i++;
-            else if (ch === quote)
-                quote = '';
-            continue;
-        }
-        if (ch === '"' || ch === "'")
-            quote = ch;
-        else if (ch === '#')
-            return line.slice(0, i);
-    }
-    return line;
-}
 /** Bundler: gem "x" or gem("x") at the start of a line (not a comment), or the gemspec directive, which reads the dependencies from the gemspec. */
 function gemfileDeclares(text) {
     return /^[ \t]*gem(?:[ \t]+|[ \t]*\([ \t]*)['"]/m.test(text) || /^[ \t]*gemspec\b/m.test(text);
@@ -209,7 +185,7 @@ function jsonDeclares(text, sections, isPackage) {
         return true;
     return sections.some((key) => { const section = doc[key]; return isRecord(section) && Object.keys(section).some(isPackage); });
 }
-/** Whether a manifest lists packages, so a missing lockfile leaves real versions unpinned. Unreadable text (undefined) and unparsed manifest kinds count as listing some. */
+/** Whether a manifest lists packages, so a missing lockfile leaves real versions unpinned. Unreadable text (undefined) and unparsed manifest kinds, setup.py, setup.cfg and requirements.txt among them, count as listing some. */
 export function declaresDependencies(text, name) {
     if (text === undefined)
         return true;
@@ -219,7 +195,6 @@ export function declaresDependencies(text, name) {
         case 'Gemfile': return gemfileDeclares(text);
         case 'Cargo.toml': return cargoDeclares(text);
         case 'pyproject.toml': return pyprojectDeclares(text);
-        case 'setup.py': return setupPyDeclares(text);
         case 'Pipfile': return pipfileDeclares(text);
         default: return true;
     }
