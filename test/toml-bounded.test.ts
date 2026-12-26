@@ -30,3 +30,37 @@ for (const row of NESTING) {
     assert.equal([...(tomlTables(row.text)[0]?.keys.keys() ?? [])].join('|'), row.want);
   });
 }
+
+// Packet 3, finding 1: a table path is stored once and shared by its assignments. The test counts the elements of every distinct array
+// reachable from the result, whatever the result's shape, so a copied path per assignment shows as a count that grows with paths x assignments.
+function storedElements(root: unknown): number {
+  const seen = new Set<unknown>();
+  let total = 0;
+  const walk = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) { total += node.length; node.forEach(walk); return; }
+    if (node instanceof Map) { for (const [k, v] of node) { walk(k); walk(v); } return; }
+    Object.values(node).forEach(walk);
+  };
+  walk(root);
+  return total;
+}
+
+const deep = (parts: number, assignments: number): string =>
+  `[${Array.from({ length: parts }, (_, i) => `p${i}`).join('.')}]\n${Array.from({ length: assignments }, (_, i) => `k${i} = 1`).join('\n')}\n`;
+
+for (const n of [500, 1000, 2000]) {
+  test(`toml reader: ${n} assignments under a ${n}-part table path store each path element once`, () => {
+    const stored = storedElements(tomlTables(deep(n, n)));
+    // the table path (n) plus one key part per assignment (n), with room for small constants; a copied path per assignment stores about n * n
+    assert.ok(stored <= 4 * n + 100, `${stored} path elements stored for ${n} parts and ${n} assignments`);
+  });
+}
+
+test('toml reader: dotted keys store only their own parts under a long table path', () => {
+  const n = 1000;
+  const text = `[${Array.from({ length: n }, (_, i) => `p${i}`).join('.')}]\n${Array.from({ length: n }, (_, i) => `a${i}.b.c = 1`).join('\n')}\n`;
+  const stored = storedElements(tomlTables(text));
+  assert.ok(stored <= 6 * n + 100, `${stored} path elements stored`);
+});

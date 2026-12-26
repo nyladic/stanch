@@ -99,6 +99,35 @@ const ROWS: Row[] = [
   ['setup.py', 'nested', 'three empty sections then a setup_requires', 'setup.py', 'setup(install_requires=[], extras_require={}, tests_require=[], setup_requires=["wheel"])\n', true],
   ['setup.py', 'odd quoting', 'spaces around the equals sign and inside the brackets', 'setup.py', 'setup(install_requires = [ ], extras_require = { "a" : ["b"] })\n', true],
   ['setup.py', 'odd quoting', 'the value on the next line', 'setup.py', 'setup(install_requires=\n  ["a"])\n', true],
+  // packet 3, findings 2 and 3: quoted keys read like bare keys, and a comment is never code
+  ['pyproject', 'odd quoting', 'poetry inline table with a quoted python key', 'pyproject.toml', '[tool.poetry]\ndependencies = { "python" = "^3.12" }\n', false],
+  ['pyproject', 'odd quoting', 'poetry dotted key with a quoted python key', 'pyproject.toml', 'tool.poetry.dependencies = { "python" = "^3.12" }\n', false],
+  ['pyproject', 'odd quoting', 'poetry inline table with a single-quoted python key', 'pyproject.toml', "tool.poetry.dependencies = { 'python' = \"^3.12\" }\n", false],
+  ['pyproject', 'odd quoting', 'poetry table with a quoted python key', 'pyproject.toml', '[tool.poetry.dependencies]\n"python" = "^3.12"\n', false],
+  ['pyproject', 'odd quoting', 'poetry inline table, quoted python and a quoted package', 'pyproject.toml', 'tool.poetry.dependencies = { "python" = "^3.12", "requests" = "^2" }\n', true],
+  ['pyproject', 'odd quoting', 'quoted project dependencies key', 'pyproject.toml', '[project]\n"dependencies" = ["flask"]\n', true],
+  ['pyproject', 'commented', 'a commented dependency list', 'pyproject.toml', '[project]\n# dependencies = ["flask"]\n', false],
+  ['pyproject', 'commented', 'an empty list with a comment holding a package', 'pyproject.toml', '[project]\ndependencies = [] # ["flask"]\n', false],
+  ['pyproject', 'commented', 'a list opened with a comment after the bracket', 'pyproject.toml', '[project]\ndependencies = [ # runtime\n  "flask",\n]\n', true],
+  ['pyproject', 'commented', 'poetry python only with a comment holding a package', 'pyproject.toml', 'tool.poetry.dependencies = { python = "^3.12" } # { requests = "^2" }\n', false],
+  ['cargo', 'odd quoting', 'quoted inline dependencies key', 'Cargo.toml', '"dependencies" = { serde = "1" }\n', true],
+  ['cargo', 'commented', 'a commented dependency', 'Cargo.toml', '[dependencies]\n# serde = "1"\n', false],
+  ['cargo', 'commented', 'a dependency with a trailing comment', 'Cargo.toml', '[dependencies]\nserde = "1" # pinned\n', true],
+  ['cargo', 'commented', 'an empty table with a comment holding a package', 'Cargo.toml', 'dependencies = {} # { serde = "1" }\n', false],
+  ['cargo', 'commented', 'a header with a trailing comment', 'Cargo.toml', '[dependencies] # none yet\n', false],
+  ['pipfile', 'odd quoting', 'quoted package key', 'Pipfile', '[packages]\n"flask" = "*"\n', true],
+  ['pipfile', 'commented', 'a commented package', 'Pipfile', '[packages]\n# flask = "*"\n', false],
+  ['pipfile', 'commented', 'a header with a trailing comment', 'Pipfile', '[packages] # none yet\n', false],
+  ['setup.py', 'commented', 'an empty keyword followed by a commented keyword', 'setup.py', 'setup(install_requires=[], # tests_require=["pytest"]\n)\n', false],
+  ['setup.py', 'commented', 'a commented keyword on its own line inside the call', 'setup.py', 'setup(\n  install_requires=[],\n  # tests_require=["pytest"],\n)\n', false],
+  ['setup.py', 'commented', 'a real keyword after a commented one', 'setup.py', 'setup(install_requires=[], # tests_require=["pytest"]\n  extras_require={"dev": ["x"]})\n', true],
+  ['setup.py', 'commented', 'a real keyword with a trailing comment', 'setup.py', 'setup(install_requires=["a"]) # runtime\n', true],
+  ['setup.py', 'commented', 'a hash inside a string before the keyword', 'setup.py', 'setup(name="a#b", install_requires=["x"])\n', true],
+  ['setup.py', 'odd quoting', 'a quoted keyword in a dict with a package', 'setup.py', 'setup(**{"install_requires": ["a"]})\n', true],
+  ['setup.py', 'odd quoting', 'a quoted keyword in a dict, empty', 'setup.py', 'setup(**{"install_requires": []})\n', false],
+  ['setup.py', 'odd quoting', 'a single-quoted keyword in a dict with a package', 'setup.py', "setup(**{'tests_require': ['a']})\n", true],
+  ['gemfile', 'commented', 'a gem with a trailing comment', 'Gemfile', "gem 'rake' # build\n", true],
+  ['gemfile', 'commented', 'a commented gemspec', 'Gemfile', '# gemspec\n', false],
   // setup.cfg and requirements.txt are not read, so they always count as listing packages
   ['setup.cfg', 'accepted', 'not parsed, fails closed', 'setup.cfg', '[options]\ninstall_requires =\n    flask\n', true],
   ['setup.cfg', 'empty', 'not parsed, fails closed even when empty', 'setup.cfg', '[metadata]\nname = a\n', true],
@@ -121,5 +150,5 @@ test('manifest kinds table: every manifest kind and every row group is present',
   for (const kind of ['npm', 'composer', 'gemfile', 'cargo', 'pyproject', 'setup.py', 'pipfile']) {
     for (const group of ['accepted', 'empty']) assert.ok(ROWS.some((r) => r[0] === kind && r[1] === group), `${kind} ${group}`);
   }
-  for (const group of ['dotted', 'nested', 'metadata', 'odd quoting']) assert.ok(ROWS.some((r) => r[1] === group), group);
+  for (const group of ['dotted', 'nested', 'metadata', 'odd quoting', 'commented']) assert.ok(ROWS.some((r) => r[1] === group), group);
 });
