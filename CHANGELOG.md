@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 1. Fix: a key-shaped string is checked for key structure (the provider's prefix, alphabet and length, and placeholder words, repeated characters and alphabet runs; entropy is not a test, so a short real key with a known prefix keeps its severity) before it is called a leaked key, and a private key block is checked as a whole (BEGIN line, base64 body of at least 64 characters, matching END line). A match with an invalid structure is low and says so. A key of valid structure keeps its severity, also in a test, fixture or documentation file, and only gets a note that it was found there. This is for scan findings. AI findings in a test, spec, fixture or mock path are capped at low (item 5). A file with more than 200 private key BEGIN lines is judged for the first 200 only: it is listed as not fully checked and the rest keep their severity. Why: a cut paste after a BEGIN line inside a masking test was raised as critical.
 2. A project with a dependency manifest and no lockfile now gets one plain line naming the manifest, "advisories were not checked because there is no lockfile", with the lockfile names that would fix it. The verdict stays inconclusive, never go. `setup.py` counts as a Python manifest. Why: a Python repository with no lockfile was reported as "no coverage finished", which did not say why.
 3. The logic pass prompt has a fixed checklist: validated once, used twice, an empty filter means all, and read then write. Why: a dogfood run on a real project missed an empty filter that returned every row. It adds no AI call.
