@@ -344,7 +344,7 @@ test('using (true) on catalogue tables is at most low; private tables stay mediu
 test('test keys in example files and fixtures are at most low', () => {
   const k = 'sk_' + 'test_' + 'abcdefghijklmnop1234';
   const r = run({ 'package.json': PKG, '.env.example': `STRIPE=${k}\n`, 'fixtures/cfg.js': `export const k = "${k}";\n` });
-  assert.ok(r.scan.findings.every((x) => x.severity === 'low'));
+  assert.ok(r.scan.findings.filter((x) => x.check !== 'config.no_lockfile').every((x) => x.severity === 'low'));
 });
 
 // ---- 6. history

@@ -63,7 +63,8 @@ export interface Finding {
 export interface ClaimAnswer { claim_id: string; outcome: ClaimOutcome; evidence?: unknown[]; [k: string]: unknown }
 export interface Claim { claim_id: string; file: string; line: number; text: string; category?: string; [k: string]: unknown }
 export interface Excluded { path: string; why: string }
-export interface NotRun { check: string; why: string }
+/** A check that did not run (or not fully). `file` names the file it concerns, so a reader never has to cut the path out of `why`. */
+export interface NotRun { check: string; why: string; file?: string }
 
 interface EnvelopeBase {
   stanch: string;
@@ -367,6 +368,8 @@ export interface ReportInput {
   findings: Finding[];
   checked?: string[];
   notRun?: string[];
+  /** The scan's own not-run notes with the check id each one names: the one source of "did this check run" (see report/coverage-truth.ts). */
+  scanNotRun?: { check: string; why: string }[];
   /** Notes to check by hand: shown in their own section, never counted in the verdict. */
   byHand?: string[];
   claims?: JudgedClaim[];

@@ -59,6 +59,14 @@ test('coverage: dependency files appear with their outcome in the language row',
   assert.ok(row(res, 'Swift').ruleChecked.some((x: string) => x.startsWith("Package.resolved: not checked")), JSON.stringify(row(res, 'Swift').ruleChecked));
 });
 
+test('coverage: a manifest path that contains ": " keeps its row, the path is carried as a field, not read back from the text', { skip: process.platform === 'win32' && 'Windows does not allow a colon in a file name' }, () => {
+  const rel = 'we: ird/composer.json';
+  const res = scan(repo({ 'a.php': '<?php\n', [rel]: '{"require":{"a/b":"1"}}\n' }), { audit: true, history: false, npmBin: '/nonexistent/npm', osvBin: '/nonexistent/osv' });
+  const note = res.scan.notRun.find((n) => n.check === 'config.dependency_advisory' && n.why.includes('there is no lockfile'));
+  assert.equal((note as { file?: string } | undefined)?.file, rel);
+  assert.ok(row(res, 'PHP').ruleChecked.some((x: string) => x.startsWith(`${rel}: `)), JSON.stringify(row(res, 'PHP').ruleChecked));
+});
+
 test('report: markdown and html show the coverage table and the files not read', () => {
   const dir = fxFilled('lang-all');
   writeOutputs(dir, scan(dir, { audit: false, history: false, light: true }));

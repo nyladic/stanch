@@ -2,6 +2,7 @@ import { asText, codeRef } from '../text.js';
 import { claimCategory } from '../checks/claims.js';
 import type { Claim, ClaimAnswer, Finding } from '../types.js';
 import { MIN_WHY_NOT_PUBLIC_LENGTH, MIN_SCENARIO_LENGTH, MAX_SCENARIO_LENGTH, MAX_QUOTE_LENGTH, MAX_LISTED_CLAIMS } from '../config.js';
+import { isNonProductionPath } from '../finding.js';
 import { maskThenCut } from '../secret.js';
 
 /** Categories where an unprovable promise is a finding. */
@@ -30,6 +31,13 @@ export function capUncitedPublic(g: AiFinding): AiFinding {
   if (g.severity !== 'high' && g.severity !== 'critical') return g;
   if (typeof g.why_not_public === 'string' && g.why_not_public.trim().length >= MIN_WHY_NOT_PUBLIC_LENGTH) return g;
   return { ...g, severity: 'medium', evidence: `${g.evidence} (capped at medium: no why_not_public given)`.trim() };
+}
+
+// An AI finding in a test, spec, fixture or mock file does not run in production, so it is at most low (the production-reach rule). Seeds, factories and compose files keep their severity.
+// Scan findings are not touched: the secrets check already judges a live key in a test path by its own structure.
+export function capNonProductionPath(g: AiFinding): AiFinding {
+  if (!isAiSourced(g) || !isNonProductionPath(g.file) || g.severity === 'low') return g;
+  return { ...g, severity: 'low', evidence: `${g.evidence} (capped at low: in a test, spec, fixture or mock file)`.trim() };
 }
 
 // A logic finding must carry a concrete failing scenario (`scenario`). The scenario is shown as evidence;

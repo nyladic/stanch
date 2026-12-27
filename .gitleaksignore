@@ -1,0 +1,3 @@
+# A doc comment in 8202f14 shows a made-up PEM header to explain why a header alone is not a key. Not a key.
+8202f142d812a3437f26464f9f52ef8120db2f9b:src/key-structure.ts:private-key:73
+8202f142d812a3437f26464f9f52ef8120db2f9b:dist/src/key-structure.js:private-key:73

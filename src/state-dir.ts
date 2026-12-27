@@ -34,13 +34,55 @@ function privateToUser(dir: string): boolean {
   return st.uid === uid() && (st.mode & OTHERS_WRITE) === 0;
 }
 
+/** What the kernel says about user ids here: the id it shows for an owner it cannot map, and the ranges this process can see. Empty when unreadable, which refuses. */
+export interface UserNamespace { overflowUid?: number; uidMap?: string }
+function readText(file: string): string | undefined { try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; } }
+function namespaceInfo(): UserNamespace {
+  if (process.platform !== 'linux') return {};
+  const overflow = Number(readText('/proc/sys/kernel/overflowuid')?.trim());
+  const info: UserNamespace = {};
+  if (Number.isInteger(overflow)) info.overflowUid = overflow;
+  const map = readText('/proc/self/uid_map');
+  if (map !== undefined) info.uidMap = map;
+  return info;
+}
+/** True when the uid map (lines of `inside outside count`) shows this id as one of its own. A line that does not parse makes the whole map unreadable (undefined). */
+function mapsUid(uidMap: string, id: number): boolean | undefined {
+  let mapped = false;
+  for (const line of uidMap.split('\n').filter((l) => l.trim() !== '')) {
+    const parts = line.trim().split(/\s+/).map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n) || n < 0)) return undefined;
+    const [inside = 0, , count = 0] = parts;
+    if (id >= inside && id < inside + count) mapped = true;
+  }
+  return mapped;
+}
+/** The sticky bit: only a folder's owner or the entry's owner can rename or remove an entry, so others cannot swap the folder below it. OpenSSH (safe_path in misc.c, behind sshd StrictModes) and systemd (its safe path checks) treat a sticky world-writable folder as a safe ancestor for the same reason. */
+const STICKY = 0o1000;
+
+/**
+ * Who may own a folder on the way to the state folder: this user, root, or, inside a sandbox (bubblewrap, a user namespace), the
+ * overflow user "nobody" that every owner the sandbox cannot map shows as, root-owned system folders included. The sandbox cannot say
+ * which unmapped owner it is, so that case is accepted only when the id really is the unmapped overflow id (never a mapped account such as the host's own nobody)
+ * and the folder cannot be written by group or others, unless it is the top-level /tmp or /var/tmp with the sticky bit (mode 1777), whose entries other users cannot rename. The state folder and its project folder still must be this user's.
+ */
+export function ownerAllowed(st: { uid: number; mode: number }, self: number | undefined, ns: UserNamespace, dir?: string): boolean {
+  if (st.uid === self || st.uid === 0) return true;
+  if (ns.overflowUid === undefined || ns.uidMap === undefined || st.uid !== ns.overflowUid) return false;
+  if (mapsUid(ns.uidMap, st.uid) !== false) return false;
+  if ((st.mode & 0o022) === 0) return true;
+  // A group or world writable folder owned by an unmapped user is the standard sticky tmp only at these two places. The owner of any other sticky folder can still rename what is in it.
+  return (st.mode & STICKY) !== 0 && dir !== undefined && STICKY_TMP.has(dir);
+}
+const STICKY_TMP: ReadonlySet<string> = new Set(['/tmp', '/var/tmp']);
+
 /** Another user who can write to a folder on the way to the state folder can rename it away and put their own in its place, unless the folder is sticky. Root and this user are the only trusted owners. */
 function ancestorUnsafe(abs: string): string | null {
   if (process.platform === 'win32') return null;
   let cur = path.dirname(abs);
   for (;;) {
     const st = fs.statSync(cur);
-    if ((st.uid !== uid() && st.uid !== 0) || ((st.mode & OTHERS_WRITE) !== 0 && (st.mode & 0o1000) === 0)) return cur;
+    if (!ownerAllowed(st, uid(), namespaceInfo(), cur) || ((st.mode & OTHERS_WRITE) !== 0 && (st.mode & STICKY) === 0)) return cur;
     const up = path.dirname(cur);
     if (up === cur) return null;
     cur = up;

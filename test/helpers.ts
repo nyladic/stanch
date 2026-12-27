@@ -26,6 +26,12 @@ export function tempDir(prefix: string): string {
   made.add(d);
   return d;
 }
+/** Like tempDir, in a chosen parent (a test that needs the system /tmp itself, not TMPDIR). Removed at exit the same way. */
+export function tempDirIn(parent: string, prefix: string): string {
+  const d = fs.mkdtempSync(path.join(parent, `stanch-${prefix}-`));
+  made.add(d);
+  return d;
+}
 /** Make `link` point at a folder. On Windows it is a junction, which needs no privilege and is a link like any other. */
 export const linkFolder = (folder: string, link: string): void => { fs.symlinkSync(folder, link, 'junction'); };
 /** Remove one temp folder early (a test that is done with a big tree). */

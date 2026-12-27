@@ -111,7 +111,7 @@ export function parseClaimAnswer(v, where = 'claim answer') {
 }
 // ---- envelopes
 const parseExcluded = (v, where) => { const o = obj(v, where); return { path: str(o['path'], `${where}.path`), why: str(o['why'], `${where}.why`) }; };
-const parseNotRun = (v, where) => { const o = obj(v, where); return { check: str(o['check'], `${where}.check`), why: str(o['why'], `${where}.why`) }; };
+const parseNotRun = (v, where) => { const o = obj(v, where); return { check: str(o['check'], `${where}.check`), why: str(o['why'], `${where}.why`), ...(o['file'] === undefined ? {} : { file: str(o['file'], `${where}.file`) }) }; };
 /** An envelope from a scan or an agent, checked against what the reader expects of it. */
 export function parseEnvelope(v, spec, where = 'envelope') {
     const o = obj(v, where);

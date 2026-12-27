@@ -16,7 +16,7 @@ import { privateDir, privateFile, harden } from '../fsutil.js';
 import { normalizePath } from '../paths.js';
 import { asText, ownGet } from '../text.js';
 import { FILES, STANCH_DIR } from '../config.js';
-import { capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
+import { capNonProductionPath, capUncitedPublic, capUnscenarioedLogic, claimsProblems, synthesizeClaims, contradictions } from './ai-rules.js';
 import fs from 'node:fs';
 import { isAiRecord, isOpenRecord, hashFiles, toMap, readEarlier, windowHash, writeBaseline, COVERAGE_VERSION } from '../recheck.js';
 import { REPORT_FILES, MAX_SHOWN_PROBLEMS, MAX_SHOWN_CLAIM_INDEXES, AI_PASSES } from '../config.js';
@@ -168,9 +168,9 @@ function readChecklistAnswers(fields, planned, items, moved) {
 }
 function describeNotRun(entry) {
     if (isText(entry))
-        return { check: entry, line: entry };
+        return { check: entry, why: entry, line: entry };
     const { check, why } = fieldsOf(entry);
-    return { check: asText(check), line: `${asText(check)}: ${asText(why)}` };
+    return { check: asText(check), why: asText(why), line: `${asText(check)}: ${asText(why)}` };
 }
 function readFinishedScan(shape) {
     const fields = shape.fields;
@@ -193,6 +193,7 @@ function readFinishedScan(shape) {
         devTools: findings.filter((finding) => finding.devOnly),
         noted: findings.filter((finding) => finding.noted && !finding.devOnly),
         checked: Array.isArray(fields['checked']) ? textList(fields['checked']) : [DEFAULT_CHECKED],
+        notRunChecks: notRun.map(({ check, why }) => ({ check, why })),
         scope: textList(shape.scope),
         fingerprint: shape.fingerprint,
         run: isText(fields['run']) ? fields['run'] : null,
@@ -201,7 +202,7 @@ function readFinishedScan(shape) {
 function readScan(stanchDir, currentFingerprint) {
     const read = readMaskedValue(path.join(stanchDir, FILES.scan));
     const footer = fieldsOf(read.data)['footer'];
-    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], byHand: [], scope: [], fingerprint: null, run: null, footer: isText(footer) ? footer : '' });
+    const unread = (gaps) => ({ gaps, findings: [], devTools: [], noted: [], checked: [], notRunChecks: [], byHand: [], scope: [], fingerprint: null, run: null, footer: isText(footer) ? footer : '' });
     const envelope = read.error ? { ok: false, problems: [read.error] } : readEnvelope(read.data, { kind: 'scan', pass: 'scan' });
     if (!envelope.ok)
         return unread(didNotFinish('scan', `invalid: ${envelope.problems.slice(0, MAX_SHOWN_PROBLEMS).join('; ')}`));
@@ -575,7 +576,8 @@ export function buildReport(dir = '.', options = {}) {
             const g = links.get(claim.claim_id);
             return g ? { ...claim, outcome: 'broken', evidence: [{ file: g.file, line: g.line }], note: `Contradicted by a finding: "${g.title}" (${g.check})` } : claim;
         });
-    const findings = mergeFindings(allFindings);
+    // The production-path cap runs here, once, on the merged list: fresh shard findings, carried and restored ones, checklist confirmations and synthesized claim findings all pass through it.
+    const findings = mergeFindings(allFindings.map(capNonProductionPath));
     const verdictInfo = verdictFor(findings, { unfinished: [...new Set(gaps.unfinished)], cannotTell, light: map.light });
     // A re-check only proves a finding gone in the files it looked at again: changed, importing and deleted files.
     const lookedAt = map.recheck?.state === 'active' ? new Set([...map.recheck.reviewed, ...map.recheck.deleted]) : null;
@@ -595,7 +597,7 @@ export function buildReport(dir = '.', options = {}) {
         : undefined;
     const view = structuredClone({
         meta: metaFor(dir, options), light: map.light, skipped: passes.skipped, stuck, devTools: scan.devTools, noted: scan.noted, findings,
-        checked: [...scan.checked, ...passes.checked], byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes, ...unconfirmedNotes, ...repeats.notes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
+        checked: [...scan.checked, ...passes.checked], scanNotRun: scan.notRunChecks, byHand: scan.byHand, notRun: [...gaps.notRun, ...hiddenNotes, ...unconfirmedNotes, ...repeats.notes], claims: passes.claims, answers: passes.answers, unread: passes.unread,
         ...(map.coverage ? { coverage: map.coverage } : {}),
         ...(rv ? { recheck: rv } : {}),
         ...(run ? { run } : {}),

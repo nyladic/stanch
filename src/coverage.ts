@@ -8,6 +8,12 @@ import { isTestPath } from './finding.js';
 import { maskThenCut } from './secret.js';
 
 const ADVISORY_CHECK = 'config.dependency_advisory';
+
+/** The language a dependency manifest belongs to, for the manifests whose lockfile is missing. */
+const MANIFEST_LANGUAGES: Readonly<Record<string, readonly string[]>> = {
+  'package.json': ['JavaScript/TypeScript'], 'pyproject.toml': ['Python'], 'setup.py': ['Python'], Pipfile: ['Python'], 'composer.json': ['PHP'], Gemfile: ['Ruby'], 'Cargo.toml': ['Rust'],
+  'pubspec.yaml': ['Dart'], 'mix.exs': ['Elixir'], 'build.gradle': ['Java', 'Kotlin', 'Scala'], 'build.gradle.kts': ['Java', 'Kotlin', 'Scala'],
+};
 const REASON_MAX = 140;
 
 const MOBILE_LANGUAGES: Readonly<Record<string, readonly string[]>> = {
@@ -17,11 +23,11 @@ const MOBILE_LANGUAGES: Readonly<Record<string, readonly string[]>> = {
 /** What happened to one dependency file: it was asked of a scanner, or the reason it was not. */
 function dependencyStatus(ctx: Ctx, rel: string): string {
   if (ctx.opts.audit === false) return `${rel}: not checked (advisory lookup disabled)`;
-  const note = ctx.notRun.find((n) => n.check === ADVISORY_CHECK && n.why.startsWith(`${rel}: `));
+  const note = ctx.notRun.find((n) => n.check === ADVISORY_CHECK && n.file === rel);
   const byHand = (ctx.notApplicable ?? []).find((n) => n.check === 'dependency_advisory_by_hand' && n.why.startsWith(`${rel}: `));
   if (byHand && !note) return `${rel}: check by hand (run "cd android && ./gradlew dependencies --write-locks" and scan again)`;
   if (!note) return `${rel}: checked`;
-  const reason = note.why.slice(rel.length + 2).replace(/^not checked: /, '');
+  const reason = (note.why.startsWith(`${rel}: `) ? note.why.slice(rel.length + 2) : note.why).replace(/^not checked: /, '');
   return `${rel}: not checked (${maskThenCut(reason, REASON_MAX)})`;
 }
 
@@ -37,6 +43,7 @@ export function buildCoverage(ctx: Ctx, light = false): { languages: CoverageRow
     if (language) counts.set(language.name, (counts.get(language.name) ?? 0) + 1);
   }
   const mobileLanguages = new Set(collectMobile(ctx).platforms.flatMap((platform) => MOBILE_LANGUAGES[platform] ?? []));
+  const unlockedManifestFiles = ctx.notRun.flatMap((n) => (n.check === ADVISORY_CHECK && n.why.includes('there is no lockfile') && n.file !== undefined ? [n.file] : []));
   const dependencyFiles = ctx.allPaths.filter((rel) => Object.hasOwn(DEPENDENCY_LANGUAGES, path.posix.basename(rel)));
   // Markup pages are read by the flows pass only, which a light check skips; with no page holding a link or text, none is read.
   const markupReview: CoverageRow['aiReviewed'] = light ? 'no' : ctx.files.some((f) => !isTestPath(f.rel) && isMarkupPage(f)) ? 'flows only' : 'none qualified';
@@ -44,6 +51,7 @@ export function buildCoverage(ctx: Ctx, light = false): { languages: CoverageRow
     const rules = [
       'secrets',
       ...dependencyFiles.filter((rel) => DEPENDENCY_LANGUAGES[path.posix.basename(rel)]?.includes(language.name)).map((rel) => dependencyStatus(ctx, rel)),
+      ...unlockedManifestFiles.filter((rel) => MANIFEST_LANGUAGES[path.posix.basename(rel)]?.includes(language.name)).map((rel) => dependencyStatus(ctx, rel)),
       ...(mobileLanguages.has(language.name) ? ['mobile source checks'] : []),
     ];
     const known = frameworksFor(language.name);
