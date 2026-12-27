@@ -57,7 +57,7 @@ export function keyStructure(type, value) {
     return OK;
 }
 // ---- PEM private key blocks
-// The header alone proves nothing: a test that pastes "-----BEGIN PRIVATE KEY-----\nMIIEabc" is not a key. A real block is the header, base64 lines
+// The header alone proves nothing: a test that pastes a BEGIN header and a few letters after it is not a key. A real block is the header, base64 lines
 // and the END line with the same label. The gitleaks private-key rule asks for at least 64 characters of body and the closing KEY----- line:
 // https://github.com/gitleaks/gitleaks/blob/master/cmd/generate/config/rules/privatekey.go
 // The shortest real body is an Ed25519 key in PKCS#8, 64 base64 characters, so 64 is the minimum here too.
